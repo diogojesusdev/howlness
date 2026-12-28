@@ -13,6 +13,7 @@ import { githubNames } from '../githubNames.svelte';
 import { findingComment, findingQuote, threadQuote } from '../reviewLinks';
 import { store } from '../store.svelte';
 import { ACTIVE_RUN, defaultRun, findingStanding, fromFinding, listedFiles, patchMark, sortFindings, type Standing } from './model';
+import { treeOrder } from './fileTree';
 import { linesRef } from './selectionQuote';
 
 export type PanelTab = 'findings' | 'conversation' | 'chat';
@@ -30,6 +31,8 @@ interface Local {
   open: Record<string, boolean>;
   /** Files folded or unfolded by hand; a viewed file is folded unless it is here. */
   folded: Record<string, boolean>;
+  /** Folders of the file list folded or unfolded by hand; a folder whose files are all viewed is folded unless it is here. */
+  dirs: Record<string, boolean>;
 }
 
 /** What the user is writing on a line of the diff. */
@@ -38,7 +41,7 @@ export interface LineComment { path: string; line: number; startLine: number | n
 /** A file with more changed lines than this starts folded: a lock file must not stand between two real ones. */
 const LARGE_FILE = 1200;
 
-const newLocal = (): Local => ({ summary: null, event: 'COMMENT', texts: {}, replies: {}, runId: null, open: {}, folded: {} });
+const newLocal = (): Local => ({ summary: null, event: 'COMMENT', texts: {}, replies: {}, runId: null, open: {}, folded: {}, dirs: {} });
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 class ReviewDesk {
@@ -153,8 +156,10 @@ class ReviewDesk {
     try {
       const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`);
       if (!this.#isOpen(id)) return;
-      this.files = diff.files;
-      this.#diffs = { ...this.#diffs, [id]: diff.files };
+      // The diff reads in the order of the file tree: the suggested reading order when the engine has one (ADR-0059).
+      const files = treeOrder(diff.files);
+      this.files = files;
+      this.#diffs = { ...this.#diffs, [id]: files };
       this.diffError = null;
     } catch (error) {
       if (this.#isOpen(id)) this.diffError = errorText(error);
@@ -305,6 +310,33 @@ class ReviewDesk {
   goToFile(path: string): void {
     this.currentFile = path;
     void this.#scrollTo(`[data-file="${CSS.escape(path)}"]`, 'start');
+  }
+
+  /** A folder of a listed pull request's file list folded or unfolded by hand; undefined when the user left it. */
+  dirFolded(reviewId: string, key: string): boolean | undefined {
+    return this.#locals[reviewId]?.dirs[key];
+  }
+
+  foldDir(reviewId: string, key: string, folded: boolean): void {
+    (this.#locals[reviewId] ??= newLocal()).dirs[key] = folded;
+  }
+
+  /** The first file after the one on screen that is not marked as viewed, going round to the top; null when all are. */
+  nextUnviewed(): DiffFile | null {
+    const files = this.files ?? [];
+    const at = files.findIndex((file) => file.path === this.currentFile);
+    for (let step = 1; step <= files.length; step += 1) {
+      const file = files[(at + step + files.length) % files.length]!;
+      if (!this.isViewed(file)) return file;
+    }
+    return null;
+  }
+
+  goToNextUnviewed(): void {
+    const file = this.nextUnviewed();
+    if (!file) return;
+    this.unfold(file.path);
+    this.goToFile(file.path);
   }
 
   /** Opens a card in the diff and brings it into view. */

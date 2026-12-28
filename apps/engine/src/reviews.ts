@@ -6,6 +6,7 @@ import type {
   AddressedStatus,
   AddressedVerdict,
   DiffFile,
+  FileOrder,
   Finding,
   FindingSnippet,
   PostedReviewComment,
@@ -32,6 +33,8 @@ import * as github from './github.js';
 import { exec } from './exec.js';
 import { openTarget } from './open-target.js';
 import { jiraKeyFromInput } from './jira-key.js';
+import { createHash } from 'node:crypto';
+import { ORDER_FILE_LIMIT, isCode as isOrderCode, readingOrder, type OrderInput } from './reviewOrder.js';
 
 interface StoredReview extends Review {
   scopeId: string;
@@ -50,7 +53,7 @@ interface ReviewsFile {
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
   | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'> & Partial<Pick<typeof github,
-  'fileAtCommit' | 'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
+  'fileAtCommit' | 'filesAtCommit' | 'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -145,6 +148,9 @@ export class ReviewStore {
   #draftWrites = new Map<string, Promise<unknown>>();
   /** Files read for the lines a diff leaves out, by `<repo>:<sha>:<path>`: a commit never changes. */
   #files = new Map<string, ReviewFile>();
+  /** Reading orders by head commit and file list (ADR-0059), worked out once each. */
+  #orders = new Map<string, Promise<Map<string, FileOrder> | null>>();
+  #orderWaitMs: number;
   /** The review-finding agentic hooks: the ids of findings to drop (features/hooks). */
   #onFindings: ReviewFindingsHook | null;
   /** The Jira key search across the configured GitHub hosts (PR Reviews' Jira PBI add mode). */
@@ -153,10 +159,11 @@ export class ReviewStore {
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>,
     sessions: ReviewSessionPort,
-    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch } = {},
+    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch; orderWaitMs?: number } = {},
   ) {
     this.#scopes = scopes;
     this.#sessions = sessions;
+    this.#orderWaitMs = options.orderWaitMs ?? 10_000;
     this.#onFindings = options.onFindings ?? null;
     this.#searchJira = options.searchJira ?? null;
     this.#github = options.github ?? github;
@@ -317,7 +324,47 @@ export class ReviewStore {
 
   async diff(id: string): Promise<DiffFile[]> {
     const review = this.get(id);
-    return this.#github.prDiff(ref(review));
+    const files = await this.#github.prDiff(ref(review));
+    const order = await this.#readingOrder(review, files);
+    return order?.size ? files.map((file) => (order.has(file.path) ? { ...file, order: order.get(file.path)! } : file)) : files;
+  }
+
+  /**
+   * The suggested reading order of the diff's files (ADR-0059). It waits up to `orderWaitMs` for the head files; a
+   * slower read keeps going and is cached, so this answer has no order (path order) and the next one does.
+   */
+  async #readingOrder(review: StoredReview, files: readonly DiffFile[]): Promise<Map<string, FileOrder> | null> {
+    if (!files.length || files.length > ORDER_FILE_LIMIT) return null;
+    const sha = review.headSha ?? (await this.#github.prView(ref(review)).catch(() => null))?.headRefOid ?? null;
+    const key = `${review.host}/${review.repo}:${sha}:${createHash('sha1').update(files.map((file) => file.path).join('\n')).digest('hex')}`;
+    let pending = this.#orders.get(key);
+    if (!pending) {
+      pending = this.#workOutOrder(review, sha, files).catch(() => {
+        this.#orders.delete(key);
+        return null;
+      });
+      if (this.#orders.size >= 20) this.#orders.delete(this.#orders.keys().next().value!);
+      this.#orders.set(key, pending);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), this.#orderWaitMs); });
+    try {
+      return await Promise.race([pending, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #workOutOrder(review: StoredReview, sha: string | null, files: readonly DiffFile[]): Promise<Map<string, FileOrder>> {
+    const inputs: OrderInput[] = files.map((file) => ({ path: file.path, status: patchStatus(file.patch) }));
+    // A new file is all in its patch; the others are read at the head commit, code files only.
+    for (const input of inputs) if (input.status === 'A') input.content = addedText(files.find((file) => file.path === input.path)!.patch);
+    const wanted = inputs.filter((input) => input.content === undefined && input.status !== 'D' && isOrderCode(input.path)).map((input) => input.path);
+    if (wanted.length && sha && this.#github.filesAtCommit) {
+      const read = await this.#github.filesAtCommit({ host: review.host, repo: review.repo, sha, paths: wanted });
+      for (const input of inputs) if (read.has(input.path)) input.content = read.get(input.path);
+    }
+    return readingOrder(inputs);
   }
 
   /** The whole new version of one changed file, for the lines the diff leaves out. */
@@ -1326,6 +1373,21 @@ function normalize<T extends Review & { scopeId: string }>(review: T): T & Store
 }
 
 const ref = (review: Review) => ({ host: review.host, repo: review.repo, number: review.number });
+
+/** Added, deleted, renamed or modified, from the header of a file's patch. */
+export function patchStatus(patch: string): OrderInput['status'] {
+  const head = patch.slice(0, patch.search(/^@@ /m) >>> 0);
+  if (/^new file mode/m.test(head)) return 'A';
+  if (/^deleted file mode/m.test(head)) return 'D';
+  return /^rename from /m.test(head) ? 'R' : 'M';
+}
+
+/** The text of a new file: the added lines of its patch; undefined for a binary file. */
+export function addedText(patch: string): string | undefined {
+  const at = patch.search(/^@@ /m);
+  if (at < 0) return /^Binary files /m.test(patch) ? undefined : '';
+  return patch.slice(at).split('\n').filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
+}
 const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
 const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
 

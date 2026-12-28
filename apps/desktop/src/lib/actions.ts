@@ -57,6 +57,8 @@ export const ACTIONS = {
   settings: { icon: 'settings', words: /^Manage\b/ },
   stop: { icon: 'square', words: /^Stop(?! tracking)\b/, also: ['circle-stop'] /* in a list with ticks, where a hollow square reads as a checkbox */ },
   view: { icon: 'eye', words: /^View\b/ },
+  /** Moves down the review to the next file not marked as viewed. */
+  'next-unviewed': { icon: 'arrow-down', words: /^(?:Go to )?(?:the )?next (?:file|unviewed)\b/i },
   /** Closes, clears or cancels; it never deletes. */
   close: { icon: 'x', words: /^(?:Close|Dismiss)\b/, also: ['circle-slash'] /* a finding that is judged, not closed */ },
 } as const satisfies Record<string, ActionLook>;

@@ -57,15 +57,24 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-pull.listed.on { border-left-color: var(--primary); }
 .rv-pull.listed .rv-row-main { border-left: 0; padding-left: 10px; }
 .rv-files { padding: 0 0 4px 12px; }
-.rv .rv-files-count { display: flex; justify-content: space-between; gap: 8px; padding: 3px 10px 1px 6px; color: var(--faint); }
-.rv-file-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 10px 2px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rv .rv-files-count { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 26px; padding: 0 10px 0 6px; color: var(--faint); }
+.rv-files-viewed { display: inline-flex; align-items: center; gap: 2px; }
+.rv-file-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 10px 2px calc(6px + var(--depth, 0) * 12px); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rv-file-row:hover { background: var(--surface-hover); }
 .rv-file-row.on { background: var(--surface-selected); }
 .rv-file-row.viewed .rv-path { opacity: .6; }
+.rv-folder-row { color: var(--muted); }
+.rv-folder-row > svg { flex: none; width: 13px; }
 .rv-tick { flex: none; width: 13px; display: inline-flex; color: var(--ok); }
 .rv-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-name { display: flex; }
+.rv-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rv-tail { flex: none; }
 .rv-dir { color: var(--faint); }
+.rv-folder-row .rv-dir { color: var(--muted); }
+.rv-progress, .rv-change { flex: none; color: var(--faint); font-size: var(--type-hint); }
 .rv-dot { flex: none; min-width: 16px; text-align: center; font-size: var(--type-hint); font-weight: 700; }
+.rv-layer { flex: none; display: inline-flex; justify-content: flex-end; min-width: 24px; }
 
 /* ---- the pull request ---- */
 .rv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; container: rv-main / inline-size; }
@@ -123,7 +132,7 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: var(--type-hint); line-height: 1.4; }
 
 /* ---- the diff ---- */
-.rv-scroll { flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; container: rv-diff / inline-size; }
+.rv-scroll { --rv-band: 26px; flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; container: rv-diff / inline-size; }
 .rv-intro { display: grid; gap: 8px; padding: 12px 16px; max-width: 92ch; }
 .rv-verdict { display: flex; align-items: center; gap: 6px; }
 .rv-verdict .ok { color: var(--ok); }
@@ -134,7 +143,17 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 16px !important; color: var(--muted); }
 p.rv-empty { display: flex; justify-content: center; }
 .rv-file { border-top: 1px solid var(--border); }
-.rv-file-head { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 0; background: var(--surface-panel); border-bottom: 1px solid var(--border); }
+.rv-file-head, .rv-folder-band { position: sticky; top: 0; z-index: 4; }
+.rv-file-head { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 0; background: var(--surface-panel); border-bottom: 1px solid var(--border); }
+/* Files of one folder sit under a band naming it; the band stays at the top while they scroll, their headers under it. */
+.rv-folder-band { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: var(--rv-band); padding: 0 12px 0 10px; border-top: 1px solid var(--border); background: var(--surface-field); color: var(--muted); font-size: var(--type-hint); }
+/* One above the file headers, so the header of a file scrolling out never covers the band. */
+.rv-folder-band { z-index: calc(4 + var(--layer-raised)); }
+.rv-folder-band .rv-path { flex: 1; }
+.rv-folder-band .rv-base { color: var(--text); font-weight: 600; }
+.rv-folder-band + .rv-file { border-top-color: var(--hairline); }
+.rv-folder.banded .rv-file-head { top: var(--rv-band); }
+.rv-folder.banded .rv-file { scroll-margin-top: var(--rv-band); }
 .rv-file.folded .rv-file-head { border-bottom: 0; }
 .rv-file-name { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 7px; padding: 0 0 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rv-file-name:hover .rv-base { text-decoration: underline; }

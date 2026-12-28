@@ -795,6 +795,36 @@ export async function fileAtCommit({ host, repo, path, sha }: { host: string; re
   return result.stdout;
 }
 
+/**
+ * The text of many files at one commit, a few dozen per GraphQL request, so working out a reading order costs a
+ * handful of round trips rather than one per file. A file that is binary, too large, missing, or in a batch that
+ * failed is left out; the caller treats it as unreadable.
+ */
+export async function filesAtCommit({ host, repo, sha, paths, maxBytes = 1_000_000 }: { host: string; repo: string; sha: string; paths: readonly string[]; maxBytes?: number }): Promise<Map<string, string>> {
+  const [owner, name] = repo.split('/');
+  const found = new Map<string, string>();
+  const batches: string[][] = [];
+  for (let at = 0; at < paths.length; at += 40) batches.push(paths.slice(at, at + 40));
+  type Blob = { text?: string | null; isBinary?: boolean; byteSize?: number } | null;
+  const read = async (batch: string[]) => {
+    const fields = batch.map((_, index) => `f${index}: object(expression: $e${index}) { ... on Blob { text isBinary byteSize } }`).join(' ');
+    const query = `query(${['$owner: String!', '$name: String!', ...batch.map((_, index) => `$e${index}: String!`)].join(', ')}) { repository(owner: $owner, name: $name) { ${fields} } }`;
+    const variables: Record<string, unknown> = { owner, name };
+    batch.forEach((file, index) => { variables[`e${index}`] = `${sha}:${file}`; });
+    try {
+      const data = await ghGraphql<{ repository?: Record<string, Blob> }>({ host, query, variables });
+      batch.forEach((file, index) => {
+        const blob = data.repository?.[`f${index}`];
+        if (blob && typeof blob.text === 'string' && !blob.isBinary && (blob.byteSize ?? 0) <= maxBytes) found.set(file, blob.text);
+      });
+    } catch {
+      // A batch GitHub refused only leaves its files unread.
+    }
+  };
+  for (let at = 0; at < batches.length; at += 4) await Promise.all(batches.slice(at, at + 4).map(read));
+  return found;
+}
+
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {
   const text = String(input ?? '').trim();
   const url = /^https?:\/\/([^/]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(text);

@@ -12,7 +12,9 @@ import { githubBlobUrl } from '../../reviewLinks';
 import { openExternal } from '../../shell';
 import { store } from '../../store.svelte';
 import Button from '../../ui/Button.svelte';
+import Chip from '../../ui/Chip.svelte';
 import IconButton from '../../ui/IconButton.svelte';
+import { orderTip } from '../../review/fileTree';
 import Icon from '../Icon.svelte';
 import CommentBox from './CommentBox.svelte';
 import DraftCard from './DraftCard.svelte';
@@ -142,6 +144,7 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
       {#if change}<span class="rv-quiet">{change.word}</span>{/if}
       <span class="rv-stat"><span class="plus">+{file.added}</span> <span class="minus">−{file.removed}</span></span>
     </button>
+    {#if file.order && file.order.layer !== null}<Chip variant="count" quiet class="rv-file-layer" title={orderTip(file)}>L{file.order.layer}</Chip>{/if}
     <span class="rv-file-tools">
       <IconButton bare size="sm" action="open-vscode" label="Open this file in VS Code, in a separate copy of the pull request" onclick={openCode} />
       {#if blob}<IconButton bare size="sm" action="open-github" label="Open this file on GitHub" onclick={() => openExternal(blob!)} />{/if}

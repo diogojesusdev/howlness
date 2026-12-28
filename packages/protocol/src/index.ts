@@ -3395,6 +3395,23 @@ export interface DiffFile {
   added: number;
   removed: number;
   patch: string;
+  /** Where the file sits in the suggested reading order of the pull request; absent when none was worked out. */
+  order?: FileOrder;
+}
+
+/**
+ * A suggested place to read a changed file, worked out from what the changed code files import (ADR-0059). Layer 0 is
+ * specs and docs, then the code from the files that use the others down to what they use; null when it could not be placed.
+ */
+export interface FileOrder {
+  layer: number | null;
+  /** Position in the whole reading order, from 0: a file's companions (template, style, test) follow it. */
+  rank: number;
+  /** Why it sits there, in one sentence. */
+  why: string;
+  /** Other changed files this one uses, and the ones that use it. */
+  uses: string[];
+  usedBy: string[];
 }
 
 export interface Review {

@@ -147,6 +147,7 @@ function setup(options: { folderFor?: { scope: Scope; host: string; repo: string
     } as never, port, {
       github: fakeGithub,
       pollMs: 5,
+      orderWaitMs: 50,
       searchJira: async (key) => {
         jiraSearches.push(key);
         return jiraHits;
@@ -784,6 +785,48 @@ describe('submitting and the posted list', () => {
     await t.store.submit(review.id, { event: 'COMMENT', force: true });
     expect(t.submitted).toHaveLength(1);
     expect(t.store.get(review.id).posted[0]!.sha).toBe(NEW_SHA);
+  });
+});
+
+describe('reading order of the diff', () => {
+  const diffOf = (file: string, body: string[], added = false) => ({
+    path: file, added: body.length, removed: 0,
+    patch: [`diff --git a/${file} b/${file}`, ...(added ? ['new file mode 100644'] : []), `--- a/${file}`, `+++ b/${file}`, `@@ -1,1 +1,${body.length} @@`, ...body.map((line) => `+${line}`)].join('\n'),
+  });
+  const pr = () => [
+    diffOf('src/a.ts', ['export const c = 1;']),
+    diffOf('src/b.ts', ['export const b = () => 2;'], true),
+    diffOf('README.md', ['# Widgets'], true),
+  ];
+
+  it('attaches the order, reading only the changed code files that are not new at the head commit', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const asked: Array<{ sha: string; paths: readonly string[] }> = [];
+    t.fakeGithub.prDiff = async () => pr();
+    t.fakeGithub.filesAtCommit = async ({ sha, paths: wanted }) => {
+      asked.push({ sha, paths: wanted });
+      return new Map([['src/a.ts', "import { b } from './b';\nexport const a = b;\n"]]);
+    };
+    const files = await t.store.diff(review.id);
+    expect(asked).toEqual([{ sha: SHA, paths: ['src/a.ts'] }]);
+    expect(files.map((file) => [file.path, file.order?.layer, file.order?.rank])).toEqual([['src/a.ts', 1, 1], ['src/b.ts', 2, 2], ['README.md', 0, 0]]);
+  });
+
+  it('answers in path order when the head files are slow, then has the order on the next load', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    let reads = 0;
+    t.fakeGithub.prDiff = async () => pr();
+    t.fakeGithub.filesAtCommit = async () => {
+      reads += 1;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return new Map();
+    };
+    expect((await t.store.diff(review.id)).some((file) => file.order)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await t.store.diff(review.id)).every((file) => file.order)).toBe(true);
+    expect(reads).toBe(1);
   });
 });
 
