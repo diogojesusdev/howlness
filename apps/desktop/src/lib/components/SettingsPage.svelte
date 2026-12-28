@@ -31,7 +31,7 @@ import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
-import { backendDefaults, backendRunbookGenerator, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
+import { backendAutoApprover, backendDefaults, backendRunbookGenerator, updateBackendAutoApprover, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
 import { settingsTargetBackend } from '../settingsTarget';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
@@ -223,6 +223,22 @@ const runbookModelOptions = $derived([
 ]);
 /** The context size the generator starts on; "Last used" is only offered while the default context is last used too. */
 const runbookContextOptions = $derived(contextOptions(targetRunbook.context ?? {}, runbookModel, runbookContext === '' ? 'Last used' : null, runbookContext));
+/** The `auto` permission mode's classifier (ADR-0057): "Auto" is the backend's fastest good model. */
+const targetAutoApprover = $derived(backendAutoApprover(settings, targetBackend));
+const autoApproverModel = $derived(targetAutoApprover.model ?? '');
+/** A saved pick this backend no longer offers or allows: the engine runs the classifier on the fastest model instead. */
+const autoApproverUnavailable = $derived(!!autoApproverModel && targetCatalogue.length > 0 && !targetModels.some((model) => `${model.provider}/${model.id}` === autoApproverModel));
+const autoApproverOptions = $derived([
+  { value: '', label: 'Auto', hint: 'fastest model' },
+  ...targetModels.map((model) => ({
+    value: `${model.provider}/${model.id}`,
+    label: model.name,
+    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
+    keywords: `${model.provider}/${model.id}`,
+  })),
+  ...(autoApproverUnavailable ? [{ value: autoApproverModel, label: autoApproverModel }] : []),
+]);
+const autoStats = $derived(settings?.autoApproveStats ?? { allowed: 0, blocked: 0, fellBack: 0 });
 const ALL_BACKEND_OPTIONS = [
   { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed by OpenRouter in USD.' },
   { id: 'deepseek' as const, label: 'DeepSeek', icon: 'key-round' as const, note: 'PI SDK, billed directly by DeepSeek in USD.' },
@@ -354,7 +370,7 @@ async function chooseBackend(id: BackendId): Promise<void> {
   }
 }
 
-const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, denyPatterns: [], alwaysAllow: [] });
+const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, denyPatterns: [], alwaysAllow: [] });
 </script>
 
 <SettingsLayout level="app" groups={APP_SETTINGS} {section} onpick={(id) => store.openSettingsTab(id)} saving={!!saving || keyBusy || deepseekKeyBusy}>
@@ -556,6 +572,30 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
       </div>
     </section>
 
+    <section class="backend-sub" aria-label="Auto approval">
+      <div class="sub-head"><span class="sub-title"><Icon name="shield-half" size={13} />Auto approval</span></div>
+      <p class="ws-faint small">In the Auto permission mode this model checks each tool call that would otherwise ask you. It sees your messages and the calls already made, never the agent's own text. When it is unsure, fails or takes longer than 15 seconds, you get the approval card.</p>
+      <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div class="hl-field" style="min-width:280px">
+          <span>Model</span>
+          <SearchSelect
+            options={autoApproverOptions}
+            value={autoApproverModel}
+            placeholder="Auto"
+            searchPlaceholder="Search models"
+            ariaLabel="Model of auto approval"
+            onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { model: next || 'auto' }) }, 'autoApprover')} />
+        </div>
+        <Field label="Effort" style="min-width:160px">
+          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={targetAutoApprover.thinking} onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { thinking: next }) }, 'autoApprover')} ariaLabel="Effort of auto approval" />
+        </Field>
+      </div>
+      {#if autoApproverUnavailable}
+        <div><Chip tone="warn"><Icon name="circle-alert" size={11} />{shortModel(autoApproverModel)} is not offered or allowed here, so the fastest model is used</Chip></div>
+      {/if}
+      <small class="ws-faint">So far: {autoStats.allowed} allowed, {autoStats.blocked} blocked, {autoStats.fellBack} sent to you.</small>
+    </section>
+
   </Card>
   {:else if section === 'github'}
   <Card as="section" aria-label="GitHub hosts" icon="github" title="GitHub">
@@ -602,7 +642,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
 
   {:else if section === 'permissions'}
   <Card as="section" aria-label="Permissions" icon="shield-check" title="Permissions">
-    <Segmented label="Permissions" value={policy.mode} disabled={saving === 'mode'} onchange={(mode) => void patch({ approvalPolicy: { ...policy, mode } }, 'mode')}
+    <Segmented label="Permissions" value={policy.mode} disabled={saving === 'mode'} onchange={(mode) => void patch({ approvalPolicy: { ...policy, mode, modeChosen: true } }, 'mode')}
       options={APPROVAL_MODES.map((mode) => ({ value: mode.value, label: mode.label, icon: mode.icon, title: mode.hint }))} />
     <small class="ws-faint">{approvalMode(policy.mode).hint} A session can change this for itself.</small>
     <Field label="Always denied (one pattern per line, * wildcard; matches from the start of a word, start with * to match inside one)">

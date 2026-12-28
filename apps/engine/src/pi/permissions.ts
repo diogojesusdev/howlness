@@ -10,6 +10,7 @@ import {
   type PermissionRequest,
 } from '../policy.js';
 import { taintAsks } from '../taint.js';
+import type { AutoDecision } from '../auto-approve.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from '../untrusted.js';
 
 export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, policyFor } from '../policy.js';
@@ -21,9 +22,15 @@ export type { ApprovalAnswer, PermissionDecision, PermissionRequest } from '../p
  */
 export function permissionExtension(options: {
   runId: () => string;
-  policy: import('@howlness/protocol').ApprovalPolicy;
+  /** The policy in force: a function is read at every call, so a mode changed while the session is open binds it. */
+  policy: import('@howlness/protocol').ApprovalPolicy | (() => import('@howlness/protocol').ApprovalPolicy);
   classify: (toolName: string, input: Record<string, unknown>) => PermissionDecision;
   request: (request: PermissionRequest) => Promise<ApprovalAnswer>;
+  /**
+   * The `auto` mode's classifier (ADR-0057): asked instead of the card for a call that would ask, or that untrusted
+   * content makes ask. `ask` (it failed, or blocked too often) shows the card after all, with the reason on it.
+   */
+  autoApprove?: (call: { toolName: string; input: Record<string, unknown>; title: string; taint: string | null }) => Promise<AutoDecision>;
   /** Absolute path of the app's My Notes folder; no tool may write there. */
   notesDir?: string | null;
   /** Why a tool may not run whatever the policy (a disabled MCP tool), or null. */
@@ -46,6 +53,7 @@ export function permissionExtension(options: {
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
+      const policy = typeof options.policy === 'function' ? options.policy() : options.policy;
       const calledName = (event as { toolName?: string }).toolName ?? 'unknown';
       const toolName = gatedToolName(calledName);
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
@@ -64,22 +72,37 @@ export function permissionExtension(options: {
       // A hook may pre-approve a call the policy would ask about, never one the policy denies.
       const classified = policyDecision === 'ask' && hooked.allow && !hooked.ask ? 'allow' : hooked.ask && policyDecision === 'allow' ? 'ask' : policyDecision;
       // Say what denied it: a deny pattern the user cannot see in the message is a deny list they cannot debug.
-      if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}): ${denialReason(toolName, input, options.policy)}.` };
+      if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}): ${denialReason(toolName, input, policy)}.` };
       // A tainted session asks even where the policy would allow — except in "allow all", which is the user's own
       // standing answer to every card and therefore answers this one too: that mode never asks.
-      const taint = taintAsks(options.policy.mode) ? (options.taintReason?.(toolName, input) ?? null) : null;
+      const taint = taintAsks(policy.mode) ? (options.taintReason?.(toolName, input) ?? null) : null;
       if (classified !== 'ask' && !taint) {
         options.onApproved?.(toolName, input);
         return undefined;
       }
       const title = calledName === toolName ? describeTool(toolName, input) : `In the background: ${describeTool(toolName, input)}`;
+      // A card a hook asked for stays a card: the hook's author wanted a person to look.
+      const auto = policy.mode === 'auto' && !hooked.ask && options.autoApprove
+        ? await options.autoApprove({ toolName, input, title, taint }).catch((error: unknown) => ({ verdict: 'ask' as const, reason: `Auto approval failed (${error instanceof Error ? error.message : String(error)}).` }))
+        : null;
+      if (auto?.verdict === 'allow') {
+        options.onApproved?.(toolName, input);
+        return undefined;
+      }
+      if (auto?.verdict === 'block') {
+        return {
+          block: true,
+          reason: `Auto approval blocked this call: ${auto.reason ?? 'it looked risky'}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`,
+        };
+      }
+      const reason = [taint, auto?.reason].filter(Boolean).join(' ');
       const answer = await options.request({
         toolName,
         input,
         title,
         runId: options.runId(),
         callId,
-        ...(taint ? { reason: taint } : {}),
+        ...(reason ? { reason } : {}),
       });
       if (answer === 'deny') {
         return {

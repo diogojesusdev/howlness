@@ -46,7 +46,7 @@ describe('the panel under a reply', () => {
   it('says a permission that no session picked comes from Settings', () => {
     const rows = detailRows(reply({ settings: { approvals: null, presetName: 'Default' } }));
     expect(value(rows, 'permissions')).toBe('from Settings');
-    expect(APPROVAL_LABELS).toEqual({ all: 'Allow all', safe: 'Allow reads', ask: 'Always ask' });
+    expect(APPROVAL_LABELS).toEqual({ all: 'Allow all', auto: 'Auto', safe: 'Allow reads', ask: 'Always ask' });
   });
 
   it('shows the dollars and tokens the provider reported for that one call', () => {

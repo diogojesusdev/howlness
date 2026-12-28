@@ -174,7 +174,7 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
  * global one from Settings, so the picker shows that one rather than guessing.
  * Read-only review sessions and the My Notes guard stay enforced either way.
  */
-const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
+const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'auto');
 const approvalsLabel = $derived(approvalMode(approvals));
 
 /** The current value of each setting. */

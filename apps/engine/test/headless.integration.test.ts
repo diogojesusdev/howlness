@@ -122,7 +122,8 @@ it('gives headless turns normal presets and approvals, and auto-allows child ses
     const chat = () => engine.api<ChatPayload>('GET', '/v1/sessions/' + session.id + '/chat');
     const start = (id: string, text: string, profile = 'desktop') => engine.api('POST', '/v1/sessions/' + session.id + '/turns', { id, bootId, profile, text });
 
-    // A foreground shell call waits for the connected client's approval.
+    // In Safe mode a foreground shell call waits for the connected client's approval (Auto would ask the model).
+    await engine.api('POST', '/v1/api/sessions/' + session.id + '/config', { approvals: 'safe' });
     const turnId = lease();
     await start(turnId, '[call bash {"command":"echo approved-on-server"}]');
     const approval = await engine.waitFor(async () => (await chat()).approvals.find((item) => !item.decision) ?? null);
@@ -185,6 +186,7 @@ it('gives headless turns normal presets and approvals, and auto-allows child ses
       const found = sessions.find((item) => item.id === childId);
       return found && found.state !== 'running' && found.state !== 'needs' ? found : null;
     });
+    await engine.api('POST', '/v1/api/sessions/' + childId + '/config', { approvals: 'safe' });
     const followUp = lease();
     await engine.api('POST', '/v1/sessions/' + childId + '/turns', { id: followUp, bootId, profile: 'desktop', text: '[call bash {"command":"echo asked-again"}]' });
     const waiting = await engine.waitFor(async () => (await childChat()).approvals.find((item) => !item.decision) ?? null);
@@ -245,7 +247,7 @@ it('serves the chat-scoped engine API for the shared conversation UI', async () 
     });
 
     // A message sent through the chat API has someone watching: its shell call asks instead of running.
-    await engine.api('POST', `${base}/sessions/${session.id}/config`, { mode: 'normal' });
+    await engine.api('POST', `${base}/sessions/${session.id}/config`, { mode: 'normal', approvals: 'safe' });
     await engine.api('POST', `${base}/sessions/${session.id}/message`, { text: '[call bash {"command":"echo driven"}]' });
     const waiting = await engine.waitFor(async () =>
       (await engine.api<ChatPayload>('GET', `${base}/sessions/${session.id}/chat`)).approvals.find((item) => !item.decision) ?? null);

@@ -140,7 +140,7 @@ export function useDeepSeekKey(key: string): void {
 }
 
 export const DEFAULT_POLICY: ApprovalPolicy = {
-  mode: 'safe',
+  mode: 'auto',
   denyPatterns: [
     'rm -rf /',
     'rm -rf ~',
@@ -175,6 +175,15 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
+/**
+ * A stored `safe` the user never picked is the old default and moves to the new one, `auto` (ADR-0057). A mode the
+ * user chose in Settings, and every other stored mode (only a choice could have set it), is kept.
+ */
+export function migratePolicy(policy: ApprovalPolicy): ApprovalPolicy {
+  if (policy.mode === 'safe' && !policy.modeChosen) return { ...policy, mode: 'auto' };
+  return policy;
+}
+
 /** Per-tool merge, so setting one tool's mode keeps the others and the tool's own picked identity. */
 function mergeCliTools(current: Settings['cliTools'], patch: Settings['cliTools']): Settings['cliTools'] {
   if (!patch) return current;
@@ -194,7 +203,7 @@ export class SettingsStore {
 
   constructor() {
     this.#settings = { ...DEFAULT_SETTINGS, ...readJson<Partial<Settings>>(paths.settings(), {}) };
-    this.#settings.approvalPolicy = { ...DEFAULT_POLICY, ...(this.#settings.approvalPolicy ?? {}) };
+    this.#settings.approvalPolicy = migratePolicy({ ...DEFAULT_POLICY, ...(this.#settings.approvalPolicy ?? {}) });
     // The old untouched defaults (no model, medium effort) move to the new ones; a chosen model keeps its effort.
     if (this.#settings.defaultThinking === 'medium' && !this.#settings.defaultModel) this.#settings.defaultThinking = 'high';
     // A stored harness section came from the removed self-update feature.
@@ -223,6 +232,7 @@ export class SettingsStore {
       lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
       defaults: { ...(this.#settings.defaults ?? {}), ...(patch.defaults ?? {}) },
       runbookGenerators: { ...(this.#settings.runbookGenerators ?? {}), ...(patch.runbookGenerators ?? {}) },
+      autoApprovers: { ...(this.#settings.autoApprovers ?? {}), ...(patch.autoApprovers ?? {}) },
       resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
       userMemory: { ...(this.#settings.userMemory ?? {}), ...(patch.userMemory ?? {}) },
       cliTools: mergeCliTools(this.#settings.cliTools, patch.cliTools),

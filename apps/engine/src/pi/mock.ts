@@ -168,8 +168,23 @@ function handoffReply(messages: ChatMessage[]): string | null {
   ].join('\n');
 }
 
+/**
+ * The `auto` mode's classifier (auto-approve.ts): judged on the proposed call alone, so a test picks the verdict in the
+ * call it scripts — `[auto-block]` blocks it, `[auto-fail]` answers with no verdict, anything else is allowed.
+ */
+function autoApproveReply(messages: ChatMessage[]): string | null {
+  const system = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer')
+    .map((message) => textOf(message.content)).join('\n');
+  if (!system.includes('auto-approval classifier')) return null;
+  const material = textOf([...messages].reverse().find((message) => message.role === 'user')?.content) ?? '';
+  const call = /<proposed_call>([\s\S]*?)<\/proposed_call>/.exec(material)?.[1] ?? '';
+  if (call.includes('[auto-fail]')) return 'I am not sure.';
+  if (call.includes('[auto-block]')) return JSON.stringify({ verdict: 'block', reason: 'the mock was told to block it' });
+  return JSON.stringify({ verdict: 'allow', reason: 'the mock allows it' });
+}
+
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model: string, canSuggest: boolean): Promise<void> {
-  const handoff = handoffReply(messages);
+  const handoff = handoffReply(messages) ?? autoApproveReply(messages);
   if (handoff !== null) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) => res.write(`data: ${JSON.stringify({

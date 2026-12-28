@@ -24,7 +24,7 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 export type ApprovalAnswer = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
 
 /** The modes a session can be pinned to, in order of how much they ask. */
-export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'all']);
+export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'auto', 'all']);
 
 /**
  * The policy a session runs under: the global settings, with the session's own
@@ -34,8 +34,8 @@ export function policyFor(policy: ApprovalPolicy, approvals: ApprovalMode | null
   return approvals ? { ...policy, mode: approvals } : policy;
 }
 
-/** How much each mode lets run without asking: ask < safe < all. */
-const MODE_RANK: Record<ApprovalMode, number> = { ask: 0, safe: 1, all: 2 };
+/** How much each mode lets run without asking: ask < safe < auto < all. */
+const MODE_RANK: Record<ApprovalMode, number> = { ask: 0, safe: 1, auto: 2, all: 3 };
 
 /**
  * Whether moving a session from `current` to `next` lets more tools run without asking. Only the user
@@ -46,8 +46,8 @@ export function loosensApprovals(current: ApprovalMode, next: ApprovalMode): boo
   return MODE_RANK[next] > MODE_RANK[current];
 }
 
-const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
-const SHELL = new Set(['bash', 'powershell']);
+export const READ_ONLY: ReadonlySet<string> = new Set(['read', 'grep', 'find', 'ls']);
+export const SHELL: ReadonlySet<string> = new Set(['bash', 'powershell']);
 
 /**
  * The tool whose rules a call follows: a background command is a shell command, so every gate (the approval mode, deny
@@ -56,7 +56,7 @@ const SHELL = new Set(['bash', 'powershell']);
 export const gatedToolName = (toolName: string): string => (toolName === 'start_command' ? 'bash' : toolName);
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
 /** Tools whose `path` argument names a file they are about to change. */
-const WRITE_PATH_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
+export const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
   'ask_user',
@@ -255,17 +255,21 @@ export function classify(
     return policy.mode === 'ask' ? 'ask' : 'deny';
   }
 
-  if (sessionAllowed.has(toolName) || policy.alwaysAllow.includes(toolName)) return 'allow';
+  // In auto a broad "always allow bash" would let every command past the classifier, so it is ignored there; the
+  // classifier decides each command instead. Allowing a tool for this session still lets it run.
+  if (sessionAllowed.has(toolName)) return 'allow';
+  if (policy.alwaysAllow.includes(toolName) && !(policy.mode === 'auto' && SHELL.has(toolName))) return 'allow';
 
   if (toolName.startsWith('howlness_')) return 'allow';
   if (INTERNAL_TOOLS.has(toolName)) return 'allow';
   if (UI_TOOLS.has(toolName)) return 'allow';
   if (toolName.startsWith('mcp__')) {
     if (policy.mode === 'all') return 'allow';
-    return policy.mode === 'safe' ? 'ask' : 'ask';
+    return 'ask';
   }
   if (policy.mode === 'all') return 'allow';
-  if (policy.mode === 'safe') {
+  // `auto` decides like `safe` here; the gate then sends its `ask` to the classifier instead of a card.
+  if (policy.mode === 'safe' || policy.mode === 'auto') {
     if (READ_ONLY.has(toolName)) return 'allow';
     return 'ask';
   }

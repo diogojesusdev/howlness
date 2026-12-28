@@ -3291,6 +3291,25 @@ export interface Settings {
   runbookGenerator?: { model?: string | null; thinking?: string | null } & ContextSetting;
   /** The runbook generator picks per backend. */
   runbookGenerators?: Partial<Record<BackendId, BackendRunbookGenerator>>;
+  /** The auto-approval classifier's model and effort per backend (ADR-0057); a session uses its own backend's. */
+  autoApprovers?: Partial<Record<BackendId, BackendAutoApprover>>;
+  /** What the auto-approval classifier decided so far. Written by the engine, never by the Settings page. */
+  autoApproveStats?: AutoApproveStats;
+}
+
+/** One backend's auto-approval classifier: `auto` (or nothing) is the backend's fastest good model. */
+export interface BackendAutoApprover {
+  model?: string | null;
+  thinking?: string | null;
+}
+
+export interface AutoApproveStats {
+  /** Calls the classifier let run. */
+  allowed: number;
+  /** Calls it refused, with a reason the agent got back. */
+  blocked: number;
+  /** Calls that showed the approval card because the classifier failed or blocked too often. */
+  fellBack: number;
 }
 
 export interface ResilienceSettings {
@@ -3317,10 +3336,16 @@ export interface SessionRecovery {
   cap?: number;
 }
 
-export type ApprovalMode = 'ask' | 'safe' | 'all';
+/**
+ * `auto` (the default, ADR-0057): what `safe` would ask about goes to a model classifier instead of a card; the card
+ * only appears when the classifier fails, or after it blocked too often.
+ */
+export type ApprovalMode = 'ask' | 'safe' | 'auto' | 'all';
 
 export interface ApprovalPolicy {
   mode: ApprovalMode;
+  /** The user picked the mode in Settings; an install that never did moves to a new default (`safe` → `auto`). */
+  modeChosen?: boolean;
   /** Shell commands matching these patterns are always denied. */
   denyPatterns: string[];
   /** Tool names always allowed. */

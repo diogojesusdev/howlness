@@ -1,4 +1,5 @@
 import type {
+  BackendAutoApprover,
   BackendDefaults,
   BackendId,
   BackendRunbookGenerator,
@@ -153,6 +154,32 @@ export function updateBackendRunbookGenerator(
       return { model: resolved.model, thinking: resolved.thinking, context: resolved.context ?? {} };
     })();
   return { ...(settings?.runbookGenerators ?? {}), [backend]: { ...base, ...patch } };
+}
+
+/** The auto-approval classifier's default effort (ADR-0057): one short verdict needs little thinking. */
+export const AUTO_APPROVER_EFFORT = 'low';
+
+export interface ResolvedAutoApprover {
+  /** A model reference of that backend, or null for `auto` (the backend's fastest good model). */
+  model: string | null;
+  thinking: string;
+}
+
+/** The auto-approval classifier picks for one backend; a model of another backend, or `auto`, reads as null. */
+export function backendAutoApprover(settings: Partial<Pick<Settings, 'autoApprovers'>> | null | undefined, backend: BackendId): ResolvedAutoApprover {
+  const stored = settings?.autoApprovers?.[backend];
+  const model = stored?.model && stored.model !== 'auto' ? modelFor(stored.model, backend) : null;
+  const thinking = typeof stored?.thinking === 'string' && stored.thinking.trim() ? stored.thinking.trim() : AUTO_APPROVER_EFFORT;
+  return { model, thinking };
+}
+
+/** Saves a backend's classifier picks, keeping every other backend's entry. */
+export function updateBackendAutoApprover(
+  settings: Partial<Pick<Settings, 'autoApprovers'>> | null | undefined,
+  backend: BackendId,
+  patch: Partial<BackendAutoApprover>,
+): Partial<Record<BackendId, BackendAutoApprover>> {
+  return { ...(settings?.autoApprovers ?? {}), [backend]: { ...(settings?.autoApprovers?.[backend] ?? {}), ...patch } };
 }
 
 /** One stage choice, only when its model (if any) belongs to `backend`. */

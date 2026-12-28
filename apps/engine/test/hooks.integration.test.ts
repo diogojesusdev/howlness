@@ -130,7 +130,7 @@ describe('agentic hooks', () => {
   it('skips a hook that is out of scope', async () => {
     await harness.api('DELETE', '/api/hooks/no-shell');
     await save(hook({ name: 'Elsewhere', triggers: [{ on: 'before-tool-call', tools: ['bash'] }], actions: ['deny'], reason: 'nope', scope: { mode: 'include', folders: [path.join(harness.dataDir, 'not-this-one')] } }));
-    const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] run something' });
+    const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] run something', approvals: 'safe' });
     // Not refused by the hook: the call goes on to the approval policy, which asks the user.
     await waitForItem(harness, session.id, (item) => item.kind === 'approval', 45_000);
     const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);

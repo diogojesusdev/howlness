@@ -19,7 +19,8 @@ tested.
   resend. Send while the agent works: messages queue, or steer the running turn. Continue a session on another model or
   backend from a hand-off summary.
 - **Questions and approvals** — the agent asks with choice cards, and every tool call can be gated (allow once, for the
-  session, always, or deny) with deny-by-default rules for dangerous commands and secret paths.
+  session, always, or deny) with deny-by-default rules for dangerous commands and secret paths. The default Auto mode
+  lets a fast model approve routine calls and block risky ones, and asks you when it is unsure.
 - **Visible plan** — the goal and todo progress stay above the chat. Expand the bar to see the steps.
 - **Sub-agents and Workspace Master** — delegate to child sessions, or let a Workspace Master start, message and link the
   sessions of a workspace.

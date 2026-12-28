@@ -57,7 +57,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendAutoApprover, backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -92,6 +92,10 @@ import { midTaskId, midTaskPrompt } from './mid-task.js';
 import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/session-inbox.js';
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
+import {
+  AUTO_APPROVE_SYSTEM, AUTO_APPROVE_TIMEOUT_MS, AutoApproveTally, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
+  skipsClassifier, type AutoApproveCall, type AutoDecision,
+} from './auto-approve.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -160,7 +164,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -1457,6 +1461,8 @@ export class SessionHost {
   // ---------- agentic hooks (features/hooks) ----------
 
   #hooks: HookEngine | null = null;
+  /** Blocks of the `auto` mode's classifier per session, so a stuck agent hands over to the card (ADR-0057). */
+  #autoTally = new AutoApproveTally();
 
   /** Turns agentic hooks on: from now on every trigger point asks the engine. */
   setHooks(engine: HookEngine | null): void {
@@ -1731,22 +1737,143 @@ export class SessionHost {
 
   /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6). */
   async #hookModel(hook: HookInfo, backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
-    const piReady = !COPILOT_ONLY && !!this.#models.runtime;
-    const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
-      if (isPiBackend(backend)) {
-        if (!piReady) return null;
-        const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
-        const models = allowedCatalog(this.#settings.get(), backend, piModelsFor(listed, backend, this.#models.fake));
-        const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
-          ?? this.#models.defaultModelReference(models);
-        return found ? { backend, ref: found } : null;
-      }
-      if (!(await this.#copilot.ready().catch(() => false))) return null;
-      const models = this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
-      const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
-      return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
+    return selectHookModel(hook.model, backend, (backend) => this.#fastestModel(backend));
+  }
+
+  /** The fastest good model a backend offers, or null when it offers none (not signed in, no key). */
+  async #fastestModel(backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
+    if (isPiBackend(backend)) {
+      if (COPILOT_ONLY || !this.#models.runtime) return null;
+      const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
+      const models = allowedCatalog(this.#settings.get(), backend, piModelsFor(listed, backend, this.#models.fake));
+      const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
+        ?? this.#models.defaultModelReference(models);
+      return found ? { backend, ref: found } : null;
+    }
+    if (!(await this.#copilot.ready().catch(() => false))) return null;
+    const models = this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
+    const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
+    return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
+  }
+
+  /** The `auto` mode's classifier model: the one Settings names when this backend still offers and allows it, else the fastest. */
+  async #autoApproverModel(backend: BackendId): Promise<{ backend: BackendId; ref: string; thinking: string } | null> {
+    const settings = this.#settings.get();
+    const { model, thinking } = backendAutoApprover(settings, backend);
+    if (model && allowsModel(settings, backend, model)) {
+      const offered = isPiBackend(backend)
+        ? !COPILOT_ONLY && !!this.#models.find(model)
+        : this.#copilot.cachedModels().some((item) => `copilot/${item.id}` === model);
+      if (offered) return { backend, ref: model, thinking };
+    }
+    const fastest = await this.#fastestModel(backend);
+    return fastest ? { ...fastest, thinking } : null;
+  }
+
+  /** Counts one outcome of the `auto` mode in Settings, where the Models tab shows them. */
+  #countAuto(outcome: 'allowed' | 'blocked' | 'fellBack'): void {
+    const stats = this.#settings.get().autoApproveStats ?? { allowed: 0, blocked: 0, fellBack: 0 };
+    this.#settings.save({ autoApproveStats: { ...stats, [outcome]: (stats[outcome] ?? 0) + 1 } });
+  }
+
+  /**
+   * The `auto` approval mode (ADR-0057): a call that would show a card goes to a model on the session's own backend.
+   * It fails closed — no model, an error, a timeout or an unclear answer shows the card — and after too many blocks the
+   * card takes over, since an agent that keeps being refused needs a person.
+   */
+  async #autoApprove(record: SessionRecord, call: AutoApproveCall): Promise<AutoDecision> {
+    // A hidden hook run refuses what would ask, and a headless run nobody watches allows it: neither needs a verdict.
+    if (record.hookRun || (this.#headless && !this.#headless.hasTurn(record.id))) return { verdict: 'ask' };
+    if (skipsClassifier(call, this.#taintContext(record))) return { verdict: 'allow' };
+    const fellBack = (reason: string): AutoDecision => {
+      this.#countAuto('fellBack');
+      return { verdict: 'ask', reason };
     };
-    return selectHookModel(hook.model, backend, pick);
+    const stuck = this.#autoTally.fallBackReason(record.id);
+    if (stuck) return fellBack(stuck);
+    const target = await this.#autoApproverModel(record.backend ?? 'openrouter');
+    if (!target) return fellBack('Auto approval has no model to use on this backend, so it is asking you.');
+    const prompt = classifierPrompt({
+      call,
+      conversation: classifierConversation(this.#timeline.list(record.id)),
+      instructions: instructionFiles(record.cwd),
+      cwd: record.cwd,
+    });
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('timed out'));
+      }, AUTO_APPROVE_TIMEOUT_MS);
+    });
+    let text: string;
+    try {
+      const answer = await Promise.race([this.#runAutoApprover(record, target, prompt, controller.signal), timedOut]);
+      text = answer.text;
+      if (answer.costUsd > 0) {
+        record.costUsd = Number((record.costUsd + answer.costUsd).toFixed(6));
+        this.#save();
+        this.#publishSummary(record);
+      }
+    } catch (error) {
+      return fellBack(controller.signal.aborted
+        ? 'Auto approval took too long, so it is asking you.'
+        : `Auto approval failed (${oneLine(error instanceof Error ? error.message : String(error), 160)}), so it is asking you.`);
+    } finally {
+      clearTimeout(timer);
+    }
+    const verdict = parseVerdict(text);
+    if (!verdict) return fellBack('Auto approval gave no clear answer, so it is asking you.');
+    if (verdict.verdict === 'allow') {
+      this.#autoTally.allowed(record.id);
+      this.#countAuto('allowed');
+      return { verdict: 'allow' };
+    }
+    this.#autoTally.blocked(record.id);
+    this.#countAuto('blocked');
+    this.#appendNote(record.id, `Auto approval blocked ${oneLine(call.title, 160)}: ${verdict.reason}`);
+    return { verdict: 'block', reason: verdict.reason };
+  }
+
+  /** One classifier call: a plain model call on PI, a hidden read-only session on Copilot (removed when it is done). */
+  async #runAutoApprover(
+    record: SessionRecord,
+    target: { backend: BackendId; ref: string; thinking: string },
+    prompt: string,
+    signal: AbortSignal,
+  ): Promise<{ text: string; costUsd: number }> {
+    if (isPiBackend(target.backend)) {
+      return this.#models.completeText(this.#models.find(target.ref), { system: AUTO_APPROVE_SYSTEM, prompt, signal, reasoning: target.thinking });
+    }
+    const scope = this.#scopes.get(record.scopeId) ?? null;
+    if (!scope) throw new Error('the session has no workspace');
+    const child = await this.create({
+      scope,
+      title: 'Auto approval',
+      kind: 'temporary',
+      cwd: record.cwd,
+      presetId: 'read-only',
+      model: target.ref,
+      thinking: target.thinking,
+      backend: target.backend,
+      prompt: `${AUTO_APPROVE_SYSTEM}\n\n${prompt}`,
+      approvals: 'safe',
+      wait: true,
+      from: 'hook',
+      remember: false,
+      hookRun: { hookId: 'auto-approve', hookName: 'Auto approval', sessionId: record.id },
+    });
+    const onAbort = () => void this.abort(child.record.id);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await child.settled;
+      const text = this.#live.get(child.record.id)?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+      return { text, costUsd: child.record.costUsd };
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      void this.#closeLive(child.record.id).then(() => this.remove(child.record.id)).catch(() => undefined);
+    }
   }
 
   /** Closes a live session's process (a hidden hook run that is done). */
@@ -2688,7 +2815,8 @@ export class SessionHost {
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
-          policy: permissionPolicy(),
+          policy: permissionPolicy,
+          autoApprove: (call) => this.#autoApprove(record, call),
           classify: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? 'allow' // The initiating client enforces its own tool authority and approvals.
             : classify(toolName, input, permissionPolicy(), sessionAllowed),
@@ -6409,15 +6537,33 @@ export class SessionHost {
       });
       return 'deny';
     }
+    const title = permissionPreview(request.toolCall) || request.toolCall.title || toolName;
+    // A card a hook asked for stays a card (ADR-0057).
+    const auto = policy.mode === 'auto' && !hooked.ask
+      ? await this.#autoApprove(live.record, { toolName, input: args, title, taint }).catch(() => ({ verdict: 'ask' as const, reason: undefined }))
+      : null;
+    if (auto?.verdict === 'allow') {
+      noteHosts(live.taint, taintTool, args);
+      return 'allow_once';
+    }
+    if (auto?.verdict === 'block') {
+      const reason = `auto approval blocked it: ${auto.reason ?? 'it looked risky'}`;
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
+      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`);
+      return 'deny';
+    }
+    const reason = [taint, auto?.reason].filter(Boolean).join(' ');
     const answer = await this.#requestApproval(live, {
       toolName,
       input: args,
-      title: permissionPreview(request.toolCall) || request.toolCall.title || toolName,
+      title,
       runId: live.runId ?? '',
       callId: request.toolCall.toolCallId ?? 'copilot-call',
-      ...(taint ? { reason: taint } : {}),
+      ...(reason ? { reason } : {}),
     });
     if (answer !== 'deny') noteHosts(live.taint, taintTool, args);
+    // In auto, "always" for a shell tool cannot reach the CLI: it would stop asking, and auto keeps judging each command.
+    if (answer === 'allow_always' && policy.mode === 'auto' && SHELL.has(toolName)) return 'allow_once';
     if (answer === 'allow_session' && taint) return 'allow_once';
     if (answer === 'allow_always' && taint) return 'allow_once';
     if (answer === 'allow_session') {
@@ -7002,6 +7148,8 @@ export class SessionHost {
     const pending = live.approvals.get(approvalId);
     if (!pending) throw fail('that approval is not waiting', 409);
     pending.approval.decision = decision;
+    // The user let one through: the classifier's run of blocks is over.
+    if (decision !== 'deny') this.#autoTally.allowed(sessionId);
     if (decision === 'allow_session') live.sessionAllowed.add(pending.approval.toolName);
     if (decision === 'allow_always') {
       // Global: the tool is allowed for every session, whatever mode each one runs.
@@ -7380,6 +7528,7 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) return;
     if (leadRole(record)) throw fail(LEAD_KEPT, 409);
+    this.#autoTally.forget(sessionId);
     // A cascade can never take a lead either: a lead is kept whatever points at it.
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);
@@ -8081,7 +8230,7 @@ export class SessionHost {
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
           const choices = this.validChoices({ model, effort, mode }, target.backend ?? 'openrouter');
-          if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, all`);
+          if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, auto, all`);
           if (approvals && loosensApprovals(this.#policyFor(target).mode, approvals as ApprovalMode)) {
             throw new Error(`only the user can let a session run more tools without asking: it runs with approvals ${this.#policyFor(target).mode}, `
               + `and an agent may only make that stricter (${approvals} is looser). Ask the user to change it in that session's perm picker`);

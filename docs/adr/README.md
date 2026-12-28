@@ -102,6 +102,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0042](0042-mac-smoke-set-reports-only.md) | Run the browser smoke set on macOS on every push, reporting only | Accepted | 2026-12-22 |
 
 | [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted | 2026-12-27 |
+| [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted | 2026-12-28 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |
