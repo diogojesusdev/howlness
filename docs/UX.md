@@ -451,6 +451,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
+- **The Session artifacts list deletes in bulk, with a count.** Select ticks cards (Select all / Select none, Esc or
+  Cancel leaves) and Delete removes them; Delete all removes every artifact the panel lists. Both ask first through
+  `confirmAction`, naming the count, and delete nothing without a yes. The toolbar shows only while the index has
+  two or more artifacts; the Workspace artifacts tab has no bulk controls.
 - **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
   Clear… (the same Clear view / Delete history dialog as the chat header's Clear… button): they cannot be archived or deleted, and Delete
   history clears the conversation in place so the lead stays in the rail, empty, with its place and settings; its own

@@ -969,6 +969,12 @@ async function main(): Promise<void> {
       return artifacts.write(params.id!, params.artifactId!, { content: input.content, etag: input.etag, force: input.force === true }, { by: 'user', sessionId });
     })
     .delete('/api/scopes/:id/artifacts/:artifactId', ({ params }) => artifacts.remove(params.id!, params.artifactId!))
+    // Several at once (select mode, Delete all): one write and one `artifacts` event instead of one per artifact.
+    .post('/api/scopes/:id/artifacts/delete', ({ params, body }) => {
+      const input = jsonBody<{ ids?: unknown }>(body);
+      if (!Array.isArray(input.ids) || input.ids.some((id) => typeof id !== 'string')) throw new HttpError(400, 'ids must be a list of artifact ids');
+      return artifacts.removeMany(params.id!, input.ids as string[]);
+    })
 
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))

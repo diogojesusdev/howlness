@@ -2332,6 +2332,16 @@ export class Store {
     }
   }
 
+  /** Deletes several artifacts in one call (select mode, Delete all in the Session artifacts panel). */
+  async deleteArtifacts(scopeId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const data = await this.api.post<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/delete`, { ids });
+    if (this.artifactsScope === scopeId) {
+      this.repoArtifacts = data.artifacts;
+      this.deletedArtifacts = data.deleted;
+    }
+  }
+
   /** A download URL (the engine checks the app token in the query, like attachments). */
   artifactDownloadUrl(scopeId: string, id: string): string {
     return `${this.api.base}/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}/raw?download=1&token=${encodeURIComponent(this.api.token)}`;

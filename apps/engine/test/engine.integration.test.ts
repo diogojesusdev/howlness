@@ -1241,7 +1241,11 @@ describe('engine and chat flows (mock provider)', () => {
     expect(after.artifacts.map((item) => item.id)).toEqual([mockup.id]);
     expect(after.deleted.map((item) => item.id)).toContain(plan.id);
     await expect(harness.api('GET', `/api/scopes/${scopeId}/artifacts/${plan.id}`)).rejects.toThrow(/deleted/);
-    await harness.api('DELETE', `/api/scopes/${scopeId}/artifacts/${mockup.id}`);
+    // Several at once: one call, unknown ids skipped, a malformed list refused.
+    await expect(harness.api('POST', `/api/scopes/${scopeId}/artifacts/delete`, { ids: 'nope' })).rejects.toThrow(/400|ids/);
+    const bulk = await harness.api<Listed>('POST', `/api/scopes/${scopeId}/artifacts/delete`, { ids: [mockup.id, 'nope'] });
+    expect(bulk.artifacts).toEqual([]);
+    expect(bulk.deleted.map((item) => item.id)).toContain(mockup.id);
   }, 90_000);
 
   it('refuses artifacts it cannot show: a path outside the folder, a missing file, both or neither of content and path', async () => {

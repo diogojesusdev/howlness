@@ -63,6 +63,26 @@ describe('RepoArtifactStore', () => {
     expect(() => store.get('s', artifact.id)).toThrow(/deleted/);
   });
 
+  it('deletes several at once with one change event, skipping ids that are already gone', () => {
+    const changes: number[] = [];
+    const store = new RepoArtifactStore({ onChange: (_scope, list) => changes.push(list.artifacts.length) });
+    const a = store.publish('s', { title: 'A', content: 'a' }, ai('s1')).artifact;
+    const b = store.publish('s', { title: 'B', content: 'b' }, ai('s1')).artifact;
+    const c = store.publish('s', { title: 'C', content: 'c' }, ai('s1')).artifact;
+    changes.length = 0;
+
+    const after = store.removeMany('s', [a.id, b.id, 'missing']);
+    expect(after.artifacts.map((item) => item.id)).toEqual([c.id]);
+    expect(after.deleted.map((item) => item.id).sort()).toEqual([a.id, b.id].sort());
+    expect(changes).toEqual([1]);
+    expect(fs.existsSync(path.join(dataDir, 'repo-artifacts', 's', a.id))).toBe(false);
+    expect(() => store.get('s', b.id)).toThrow(/deleted/);
+
+    changes.length = 0;
+    expect(store.removeMany('s', [a.id]).artifacts).toHaveLength(1);
+    expect(changes).toEqual([]);
+  });
+
   it('marks artifacts of deleted sessions as orphans', () => {
     const store = new RepoArtifactStore({ sessionExists: (id) => id === 'alive' });
     store.publish('s', { title: 'A', content: 'a' }, ai('alive'));
