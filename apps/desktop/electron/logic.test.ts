@@ -17,6 +17,7 @@ import {
   isSafeExternalUrl,
   nextZoomLevel,
   parseNotificationRef,
+  parseAttention,
   parseReadyLine,
   parseVersion,
   trayIconSize,
@@ -74,6 +75,16 @@ describe('the tray', () => {
     expect(trayLabel(2, 0)).toBe('howlness — 2 waiting');
     expect(trayLabel(0, 3)).toBe('howlness — 3 running');
     expect(trayLabel(1, 4)).toBe('howlness — 1 waiting, 4 running');
+    expect(trayLabel(1, 0, 3)).toBe('howlness — 1 waiting, 3 unread');
+  });
+
+  it('keeps only three whole counts from the page', () => {
+    expect(parseAttention({ running: 1, waiting: 2, unread: 3 })).toEqual({ running: 1, waiting: 2, unread: 3 });
+    expect(parseAttention({ running: -4, waiting: 2.9, unread: 99999 })).toEqual({ running: 0, waiting: 2, unread: 9999 });
+    expect(parseAttention({ running: 1, waiting: 2 })).toBeNull();
+    expect(parseAttention({ running: 1, waiting: '2', unread: 3 })).toBeNull();
+    expect(parseAttention({ running: Number.NaN, waiting: 0, unread: 0 })).toBeNull();
+    expect(parseAttention(null)).toBeNull();
   });
 });
 

@@ -105,8 +105,20 @@ describe('who may be messaged, renamed or archived', () => {
     expect(stopRefusal(me, target())).toBe('it is not running a turn right now, so there is nothing to stop');
     expect(stopRefusal(me, target({ running: true, temporary: true }))).toMatch(/^it is a temporary session/);
     expect(stopRefusal(me, target({ running: true, archivedAt: NOW }))).toMatch(/archived/);
-    expect(stopRefusal(me, target({ running: true, scopeId: 'other' }))).toBe('no session with this id belongs to this repo or folder');
-    expect(stopRefusal(me, null)).toBe('no session with this id belongs to this repo or folder');
+    expect(stopRefusal(me, target({ running: true, scopeId: 'other' }))).toBe('no session with this id belongs to this repo or folder (or its multi-repo workspace)');
+    expect(stopRefusal(me, null)).toBe('no session with this id belongs to this repo or folder (or its multi-repo workspace)');
+  });
+
+  it('treats every repo of a multi-repo workspace as its own for stop, rename and archive', () => {
+    const inGroup = { ...me, workspace: 'g' };
+    const there = target({ scopeId: 'other', workspace: 'g', running: true });
+    expect(stopRefusal(inGroup, there)).toBeNull();
+    expect(renameRefusal(inGroup, there)).toBeNull();
+    expect(archiveRefusal(inGroup, { ...there, running: false })).toBeNull();
+    // Another workspace, or a repo in none, stays foreign.
+    expect(stopRefusal(inGroup, target({ scopeId: 'other', workspace: 'h', running: true }))).toMatch(/^no session with this id/);
+    expect(stopRefusal(inGroup, target({ scopeId: 'other', running: true }))).toMatch(/^no session with this id/);
+    expect(stopRefusal(me, target({ scopeId: 'other', workspace: null, running: true }))).toMatch(/^no session with this id/);
   });
 
   it('never archives a running or waiting session or itself; renames any of its scope itself included', () => {

@@ -57,7 +57,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendAutoApprover, backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -68,6 +68,7 @@ import { paths, shortId, uuid } from './paths.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
 import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, personaChangeNote, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
+import { memberRepo, membersOf, readInstructions, workspaceBlock, workspaceOf } from './multi-repo.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
@@ -92,6 +93,10 @@ import { midTaskId, midTaskPrompt } from './mid-task.js';
 import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/session-inbox.js';
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
+import {
+  AUTO_APPROVE_SYSTEM, AUTO_APPROVE_TIMEOUT_MS, AutoApproveTally, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
+  skipsClassifier, type AutoApproveCall, type AutoDecision,
+} from './auto-approve.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -131,6 +136,7 @@ import {
   senderNote,
   sessionAnswer,
   transcriptText,
+  UNLIMITED_IN_WORKSPACE,
   WaitGraph,
   waitReport,
   type CoordinatedSession,
@@ -160,12 +166,13 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
 import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
+import { searchTools, visibleTools, type GatewayServer, type GatewayTransport } from './copilot/lazy-mcp.js';
 import type { CopilotSession } from './copilot/session.js';
 import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
 import type { HookInfo, HookRunSummary, HookTriggerId, SubagentOutcome } from '@howlness/protocol';
@@ -177,6 +184,7 @@ import {
   mapToolName,
   permissionPreview,
   toolArgs,
+  windowOf,
   type CopilotElicitationRequest,
   type CopilotEvent,
   type CopilotPermissionRequest,
@@ -229,11 +237,11 @@ export interface SessionRecord {
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
-  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | null;
+  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | null;
   /** PI starts a fresh conversation on the next prompt (after a move from another backend): it carries a recap too. */
   piRecap?: boolean;
   /** Why the PI recap is sent: another backend moved it here, or it was copied from another session. */
-  piRecapReason?: 'switch' | 'imported' | null;
+  piRecapReason?: 'switch' | 'imported' | 'side' | null;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
   copilotRewound?: boolean;
   /**
@@ -300,6 +308,8 @@ export interface SessionRecord {
   /** Workspace Masters: when the user last wrote to it. */
   requestAt?: string | null;
   reviewId?: string | null;
+  /** The review group (ADR-0065) whose comparing session this is. */
+  groupId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
   /** On-request MCP servers attached to this session, by name (see sessionMcpConfig). */
@@ -328,6 +338,8 @@ export interface SessionRecord {
   compactions?: number;
   /** A hidden run of an agentic hook: never listed, opened only from the hook's row. */
   hookRun?: { hookId: string; hookName: string; sessionId: string | null } | null;
+  /** A side chat (ADR-0058): the session it was asked beside. Never listed or counted; read-only; goes with its session. */
+  sideOf?: string | null;
 }
 
 /** The stored attachment numbers: attachment id to a positive whole number; anything else is dropped. */
@@ -455,6 +467,8 @@ interface LiveSession {
   cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
+  /** The last <multi_repo_workspace> block sent (ADR-0062), so an unchanged one is not repeated every turn. */
+  lastWorkspace?: string;
   /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
   /** Copilot needs the engine's MCP endpoint to call the finish check; PI supplies it as a local tool. */
@@ -511,6 +525,8 @@ interface LiveSession {
   hookNotes?: string[];
   /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
   hookFollowUp?: string[];
+  /** Follow-ups sent after a turn the CLI ended on a refusal, since the user last wrote: capped, so a stubborn agent cannot loop. */
+  refusalFollowUps?: number;
   /** A finalization check or before-agent-output hook is trying to settle the turn. */
   hookSettling?: boolean;
   /** The final answer stays private until the finish checks pass. Tool-call commentary is still published live. */
@@ -546,6 +562,8 @@ const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const SUMMARY_COALESCE_MS = 250;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
+/** Turns in a row the engine restarts, after the CLI ended one on a refused call, to hand the agent the refusal's note. */
+const MAX_REFUSAL_FOLLOW_UPS = 3;
 /** Tools that change files: a successful call fires the `file-changed` hooks. */
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'multi_edit', 'apply_patch', 'delete', 'move', 'create', 'str_replace', 'str_replace_editor']);
 /** What `auto` means for a hook (AGENTIC-HOOKS.md H6): fast and cheap, smart enough to judge. First present wins. */
@@ -632,7 +650,11 @@ const COPILOT_MCP_TOOLS = new Set([
   'web_search', 'web_fetch',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
+  // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
+  'mcp_find_tools', 'mcp_call_tool',
 ]);
+
+const GATEWAY_TOOLS = new Set(['mcp_find_tools', 'mcp_call_tool']);
 
 /**
  * One of the engine's own MCP tools named without its server: a permission request can carry just `set_goal`, where the
@@ -1451,6 +1473,8 @@ export class SessionHost {
   // ---------- agentic hooks (features/hooks) ----------
 
   #hooks: HookEngine | null = null;
+  /** Blocks of the `auto` mode's classifier per session, so a stuck agent hands over to the card (ADR-0057). */
+  #autoTally = new AutoApproveTally();
 
   /** Turns agentic hooks on: from now on every trigger point asks the engine. */
   setHooks(engine: HookEngine | null): void {
@@ -1725,22 +1749,143 @@ export class SessionHost {
 
   /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6). */
   async #hookModel(hook: HookInfo, backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
-    const piReady = !COPILOT_ONLY && !!this.#models.runtime;
-    const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
-      if (isPiBackend(backend)) {
-        if (!piReady) return null;
-        const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
-        const models = allowedCatalog(this.#settings.get(), backend, piModelsFor(listed, backend, this.#models.fake));
-        const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
-          ?? this.#models.defaultModelReference(models);
-        return found ? { backend, ref: found } : null;
-      }
-      if (!(await this.#copilot.ready().catch(() => false))) return null;
-      const models = this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
-      const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
-      return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
+    return selectHookModel(hook.model, backend, (backend) => this.#fastestModel(backend));
+  }
+
+  /** The fastest good model a backend offers, or null when it offers none (not signed in, no key). */
+  async #fastestModel(backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
+    if (isPiBackend(backend)) {
+      if (COPILOT_ONLY || !this.#models.runtime) return null;
+      const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
+      const models = allowedCatalog(this.#settings.get(), backend, piModelsFor(listed, backend, this.#models.fake));
+      const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
+        ?? this.#models.defaultModelReference(models);
+      return found ? { backend, ref: found } : null;
+    }
+    if (!(await this.#copilot.ready().catch(() => false))) return null;
+    const models = this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
+    const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
+    return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
+  }
+
+  /** The `auto` mode's classifier model: the one Settings names when this backend still offers and allows it, else the fastest. */
+  async #autoApproverModel(backend: BackendId): Promise<{ backend: BackendId; ref: string; thinking: string } | null> {
+    const settings = this.#settings.get();
+    const { model, thinking } = backendAutoApprover(settings, backend);
+    if (model && allowsModel(settings, backend, model)) {
+      const offered = isPiBackend(backend)
+        ? !COPILOT_ONLY && !!this.#models.find(model)
+        : this.#copilot.cachedModels().some((item) => `copilot/${item.id}` === model);
+      if (offered) return { backend, ref: model, thinking };
+    }
+    const fastest = await this.#fastestModel(backend);
+    return fastest ? { ...fastest, thinking } : null;
+  }
+
+  /** Counts one outcome of the `auto` mode in Settings, where the Models tab shows them. */
+  #countAuto(outcome: 'allowed' | 'blocked' | 'fellBack'): void {
+    const stats = this.#settings.get().autoApproveStats ?? { allowed: 0, blocked: 0, fellBack: 0 };
+    this.#settings.save({ autoApproveStats: { ...stats, [outcome]: (stats[outcome] ?? 0) + 1 } });
+  }
+
+  /**
+   * The `auto` approval mode (ADR-0057): a call that would show a card goes to a model on the session's own backend.
+   * It fails closed — no model, an error, a timeout or an unclear answer shows the card — and after too many blocks the
+   * card takes over, since an agent that keeps being refused needs a person.
+   */
+  async #autoApprove(record: SessionRecord, call: AutoApproveCall): Promise<AutoDecision> {
+    // A hidden hook run refuses what would ask, and a headless run nobody watches allows it: neither needs a verdict.
+    if (record.hookRun || (this.#headless && !this.#headless.hasTurn(record.id))) return { verdict: 'ask' };
+    if (skipsClassifier(call, this.#taintContext(record))) return { verdict: 'allow' };
+    const fellBack = (reason: string): AutoDecision => {
+      this.#countAuto('fellBack');
+      return { verdict: 'ask', reason };
     };
-    return selectHookModel(hook.model, backend, pick);
+    const stuck = this.#autoTally.fallBackReason(record.id);
+    if (stuck) return fellBack(stuck);
+    const target = await this.#autoApproverModel(record.backend ?? 'openrouter');
+    if (!target) return fellBack('Auto approval has no model to use on this backend, so it is asking you.');
+    const prompt = classifierPrompt({
+      call,
+      conversation: classifierConversation(this.#timeline.list(record.id)),
+      instructions: instructionFiles(record.cwd),
+      cwd: record.cwd,
+    });
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('timed out'));
+      }, AUTO_APPROVE_TIMEOUT_MS);
+    });
+    let text: string;
+    try {
+      const answer = await Promise.race([this.#runAutoApprover(record, target, prompt, controller.signal), timedOut]);
+      text = answer.text;
+      if (answer.costUsd > 0) {
+        record.costUsd = Number((record.costUsd + answer.costUsd).toFixed(6));
+        this.#save();
+        this.#publishSummary(record);
+      }
+    } catch (error) {
+      return fellBack(controller.signal.aborted
+        ? 'Auto approval took too long, so it is asking you.'
+        : `Auto approval failed (${oneLine(error instanceof Error ? error.message : String(error), 160)}), so it is asking you.`);
+    } finally {
+      clearTimeout(timer);
+    }
+    const verdict = parseVerdict(text);
+    if (!verdict) return fellBack('Auto approval gave no clear answer, so it is asking you.');
+    if (verdict.verdict === 'allow') {
+      this.#autoTally.allowed(record.id);
+      this.#countAuto('allowed');
+      return { verdict: 'allow' };
+    }
+    this.#autoTally.blocked(record.id);
+    this.#countAuto('blocked');
+    this.#appendNote(record.id, `Auto approval blocked ${oneLine(call.title, 160)}: ${verdict.reason}`);
+    return { verdict: 'block', reason: verdict.reason };
+  }
+
+  /** One classifier call: a plain model call on PI, a hidden read-only session on Copilot (removed when it is done). */
+  async #runAutoApprover(
+    record: SessionRecord,
+    target: { backend: BackendId; ref: string; thinking: string },
+    prompt: string,
+    signal: AbortSignal,
+  ): Promise<{ text: string; costUsd: number }> {
+    if (isPiBackend(target.backend)) {
+      return this.#models.completeText(this.#models.find(target.ref), { system: AUTO_APPROVE_SYSTEM, prompt, signal, reasoning: target.thinking });
+    }
+    const scope = this.#scopes.get(record.scopeId) ?? null;
+    if (!scope) throw new Error('the session has no workspace');
+    const child = await this.create({
+      scope,
+      title: 'Auto approval',
+      kind: 'temporary',
+      cwd: record.cwd,
+      presetId: 'read-only',
+      model: target.ref,
+      thinking: target.thinking,
+      backend: target.backend,
+      prompt: `${AUTO_APPROVE_SYSTEM}\n\n${prompt}`,
+      approvals: 'safe',
+      wait: true,
+      from: 'hook',
+      remember: false,
+      hookRun: { hookId: 'auto-approve', hookName: 'Auto approval', sessionId: record.id },
+    });
+    const onAbort = () => void this.abort(child.record.id);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await child.settled;
+      const text = this.#live.get(child.record.id)?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+      return { text, costUsd: child.record.costUsd };
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      void this.#closeLive(child.record.id).then(() => this.remove(child.record.id)).catch(() => undefined);
+    }
   }
 
   /** Closes a live session's process (a hidden hook run that is done). */
@@ -1782,7 +1927,7 @@ export class SessionHost {
 
   records(): SessionRecord[] {
     // A hook's hidden run is not a session the user or a lead works with: only its hook row opens it.
-    return [...this.#records.values()].filter((record) => !record.hookRun);
+    return [...this.#records.values()].filter((record) => !record.hookRun && !record.sideOf);
   }
 
   record(id: string): SessionRecord | null {
@@ -1798,13 +1943,19 @@ export class SessionHost {
     return getAgent(id, cwd, scopeId);
   }
 
+  /** The preset a session runs with: its own, or for a side chat that one without the tools that change anything. */
+  #presetFor(record: SessionRecord): Preset {
+    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    return record.sideOf ? sideChatPreset(preset) : preset;
+  }
+
   presets(cwd = '', scopeId?: string | null): Preset[] {
     return listAgents(cwd, scopeId);
   }
 
   /** What a session cannot do (its preset's tool list), for the leads that hand it work. */
   #limitsOf(record: SessionRecord): string[] {
-    return presetLimits(this.preset(record.presetId, record.cwd, record.scopeId));
+    return presetLimits(this.#presetFor(record));
   }
 
   /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
@@ -1895,10 +2046,12 @@ export class SessionHost {
       parentId: record.parentId ?? null,
       ...(record.hookRun?.sessionId ? { hookOf: record.hookRun.sessionId } : {}),
       ...(record.hookRun ? { hookRun: true as const } : {}),
+      ...(record.sideOf ? { sideOf: record.sideOf } : {}),
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
       ...(record.sharedId ? { sharedId: record.sharedId } : {}),
       reviewId: record.reviewId ?? null,
+      ...(record.groupId ? { groupId: record.groupId } : {}),
       ...(record.openspec ? { openspec: currentStage(record.openspec)! } : {}),
       ...(record.archivedWhy ? { archivedWhy: record.archivedWhy } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
@@ -2098,6 +2251,7 @@ export class SessionHost {
     /** A foreground sub-agent: its parent waits for it inside the task call, so it cannot answer a question. */
     parentWaits?: boolean;
     reviewId?: string | null;
+    groupId?: string | null;
     openspec?: OpenSpecSessionTag | null;
     /**
      * On-request MCP servers (`McpServerConfig.onRequest`) this session connects, by
@@ -2112,6 +2266,8 @@ export class SessionHost {
     hookRun?: SessionRecord['hookRun'];
     /** An imported session keeps its own model picks instead of making them the last used on this backend. */
     remember?: boolean;
+    /** A side chat (ADR-0058): the session it is asked beside. */
+    sideOf?: string;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const id = input.id ?? uuid();
@@ -2245,6 +2401,7 @@ export class SessionHost {
       launchedBy: input.launchedBy ?? null,
       ...(input.parentWaits === true ? { parentWaits: true } : {}),
       reviewId: input.reviewId ?? null,
+      ...(input.groupId ? { groupId: input.groupId } : {}),
       ...(input.openspec
         ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.stage && cleanStageSubject(input.openspec.subject) ? { subject: cleanStageSubject(input.openspec.subject) } : {}) } }
         : {}),
@@ -2264,9 +2421,10 @@ export class SessionHost {
       contextTokens: 0,
       compactions: 0,
       ...(input.hookRun ? { hookRun: input.hookRun } : {}),
+      ...(input.sideOf ? { sideOf: input.sideOf } : {}),
     };
     this.#records.set(record.id, record);
-    if (!input.parentId && input.remember !== false) this.#remember(record);
+    if (!input.parentId && !input.sideOf && input.remember !== false) this.#remember(record);
     // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
@@ -2274,7 +2432,7 @@ export class SessionHost {
 
     let live: LiveSession;
     try {
-      live = await this.#open(record, preset, model);
+      live = await this.#open(record, this.#presetFor(record), model);
     } catch (error) {
       this.#records.delete(record.id);
       this.#save();
@@ -2283,7 +2441,7 @@ export class SessionHost {
     this.#live.set(record.id, live);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
-    this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, sessionLabel(record));
+    if (!record.sideOf) this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, sessionLabel(record));
     if (worktree) this.#fireHooksLater(record, { trigger: 'git-worktree-created', text: branch ?? '' });
 
     let settled: Promise<void> | undefined;
@@ -2419,7 +2577,7 @@ export class SessionHost {
     if (!record) throw fail('session not found', 404);
     if (leadRole(record)) throw fail('A Workspace Master or Change Master cannot be moved or copied.', 409);
     if (record.kind === 'review' || record.reviewId) throw fail('A review cannot be moved or copied.', 409);
-    if (record.parentId || record.hookRun) throw fail('A sub-agent or a hidden hook run cannot be moved or copied.', 409);
+    if (record.parentId || record.hookRun || record.sideOf) throw fail('A sub-agent, a side chat or a hidden hook run cannot be moved or copied.', 409);
     if (record.archivedAt) throw fail('An archived session cannot be moved or copied.', 409);
     const live = this.#live.get(sessionId);
     if (live?.running || live?.starting || record.state === 'running') {
@@ -2567,6 +2725,79 @@ export class SessionHost {
     return this.summary(record);
   }
 
+  // ---------- side chats (ADR-0058) ----------
+
+  /** The side chats, newest first: kept out of every list, so the state carries them on their own. */
+  sideChats(): SessionSummary[] {
+    return [...this.#records.values()].filter((record) => record.sideOf).map((record) => this.summary(record));
+  }
+
+  /**
+   * Starts the side chat of a session: a copy of its conversation to ask a quick question in (or a blank one), read-only,
+   * out of every list and never written into the session. A session has one: the old one is discarded first.
+   */
+  async startSideChat(parentId: string, options: { blank?: boolean } = {}): Promise<SessionSummary> {
+    const parent = this.#records.get(parentId);
+    if (!parent) throw fail('session not found', 404);
+    if (parent.hookRun || parent.sideOf) throw fail('A side chat cannot be opened beside a hidden run or another side chat.', 409);
+    if (parent.sharedId) throw fail('A session that lives on the shared server cannot have a side chat here.', 409);
+    const scope = this.#scopes.get(parent.scopeId);
+    if (!scope) throw fail('The workspace of this session is gone.', 409);
+    for (const old of [...this.#records.values()].filter((item) => item.sideOf === parentId)) await this.remove(old.id);
+    const created = await this.create({
+      scope,
+      title: `Side chat · ${sessionLabel(parent)}`.slice(0, 120),
+      kind: 'work',
+      backend: parent.backend,
+      model: parent.model,
+      thinking: parent.thinking,
+      presetId: parent.presetId,
+      skills: parent.skills,
+      mode: parent.mode,
+      approvals: parent.approvals ?? null,
+      contextLimit: parent.contextLimit,
+      contextTier: parent.contextTier,
+      softContext: true,
+      remember: false,
+      cwd: parent.cwd,
+      sideOf: parentId,
+    });
+    const record = created.record;
+    record.emoji = '💬';
+    if (!options.blank) {
+      const items = settleBundleItems(this.#timeline.list(parentId));
+      if (items.length) {
+        if (record.backend === 'copilot') {
+          record.copilotRecap = true;
+          record.copilotRecapReason = 'side';
+        } else {
+          record.piRecap = true;
+          record.piRecapReason = 'side';
+        }
+        const lastAssistant = [...items].reverse().find((item) => item.kind === 'assistant');
+        if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+        this.#timeline.seed(record.id, items);
+      }
+    }
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
+  /** "Keep as a normal session": the side chat becomes an ordinary session of the workspace, with the full tools from its next prompt. */
+  async keepSideChat(sideId: string): Promise<SessionSummary> {
+    const record = this.#records.get(sideId);
+    if (!record?.sideOf) throw fail('That is not a side chat.', 404);
+    if (this.#live.get(sideId)?.running) throw fail('Wait for the answer to finish, or stop it, before keeping this chat.', 409);
+    record.sideOf = null;
+    record.updatedAt = nowIso();
+    // The open agent holds the read-only tools: the next prompt reopens it with the tools of the session's own agent.
+    await this.#closeLive(sideId);
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
   /**
    * Makes a local session a pointer row to its copy on the shared server: the local conversation goes (it now lives on
    * the server), while the record keeps its scope, title, timestamps and totals, and the row opens the shared session.
@@ -2628,7 +2859,7 @@ export class SessionHost {
     const taint = into?.taint ?? newTaint();
     if (!into) for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
-    const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
+    const uiTools = this.#ui && !record.sideOf && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     // A lead (Workspace Master, Change Master) has no emoji at all, so it neither gets the tool nor the guidance.
@@ -2682,7 +2913,8 @@ export class SessionHost {
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
-          policy: permissionPolicy(),
+          policy: permissionPolicy,
+          autoApprove: (call) => this.#autoApprove(record, call),
           classify: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? 'allow' // The initiating client enforces its own tool authority and approvals.
             : classify(toolName, input, permissionPolicy(), sessionAllowed),
@@ -2715,7 +2947,7 @@ export class SessionHost {
             return denial;
           },
         }),
-        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
+        ...(await mcpExtensionFactories(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId)),
         ...(this.#headless ? [(pi: ExtensionAPI) => {
           pi.on('before_agent_start', (event) => ({
             systemPrompt: `${event.systemPrompt}\n\n${this.#headless!.guidance(record.id)}`,
@@ -2731,6 +2963,7 @@ export class SessionHost {
 
     const host = this.#toolHost(record);
     let customTools = [...createCustomTools(host), ...uiTools];
+    if (record.sideOf) customTools = customTools.filter((tool) => !SIDE_CHAT_BLOCKED.has(tool.name));
     const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
     let allowedTools = configuredTools;
     if (!cardsAllowed) {
@@ -2827,7 +3060,7 @@ export class SessionHost {
       // Its MCP servers are its own processes: they close with it, the new session starts its own.
       await into.session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' }).catch(() => undefined);
       into.session?.dispose();
-      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined });
+      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined, lastWorkspace: undefined });
     }
     liveRef.current = live;
 
@@ -2854,7 +3087,7 @@ export class SessionHost {
       model: model?.id ?? null,
       thinking: record.thinking,
       contextTier: record.contextTier,
-      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
+      mcpServers: [...copilotMcpServers(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -2931,7 +3164,7 @@ export class SessionHost {
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
     const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
-    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
     this.#save();
     return live;
   }
@@ -2970,7 +3203,7 @@ export class SessionHost {
       }
       model = this.#models.find(record.model);
     }
-    const opened = this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model).then((live) => {
+    const opened = this.#open(record, this.#presetFor(record), model).then((live) => {
       this.#live.set(record.id, live);
       return live;
     }).finally(() => this.#opening.delete(record.id));
@@ -3014,6 +3247,7 @@ export class SessionHost {
     ({ text, attachments } = this.numberAttachments(sessionId, attachments, text));
     const live = await this.#ensureLive(record);
     if (options.canStart && !options.canStart()) throw fail('This turn was cancelled before it could start.', 409);
+    if (options.from !== 'hook') live.refusalFollowUps = 0;
     if (!options.from && !options.sender) {
       this.#remember(record);
       this.#backgroundWakes.delete(sessionId);
@@ -3462,6 +3696,7 @@ export class SessionHost {
     if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
     if (record.kind === 'review') throw fail('A review cannot move to another backend.', 409);
     if (record.hookRun) throw fail('The run of an agentic hook cannot move to another backend.', 409);
+    if (record.sideOf) throw fail('A side chat cannot move to another backend: keep it as a session first.', 409);
     if (record.temporary) throw fail('A temporary session cannot move to another backend.', 409);
     if (record.cwd && !fs.existsSync(record.cwd)) {
       throw fail('The folder of this session is gone (its worktree was removed), so it cannot run on another backend.', 409);
@@ -4015,9 +4250,10 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('there is no session with this id', 404);
     const cards = askCardsAllowed(record.mode);
-    const shell = !presetToolDenial(this.preset(record.presetId, record.cwd, record.scopeId), 'bash');
+    const shell = !presetToolDenial(this.#presetFor(record), 'bash');
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
-      && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name)));
+      && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name))
+      && !(record.sideOf && SIDE_CHAT_BLOCKED.has(tool.name)));
     const ui = this.#copilotUiTools(record);
     const coordination: McpToolHost = {
       tools: () => [...own, ...ui].map((tool) => ({
@@ -4044,7 +4280,108 @@ export class SessionHost {
         return wrapUntrusted(text, source, nonceFor(live.runId ?? ''));
       },
     };
-    return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination);
+   return record.sideOf ? coordination : combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
+  }
+
+  /** The MCP servers this session reaches on demand (ADR-0061): the CLI's large ones and the user's own set to deferred. */
+  #gatewayServers(record: SessionRecord): GatewayServer[] {
+    if (record.sideOf) return [];
+    const off = new Set(scopeCopilotOff('mcp', record.scopeId).map((name) => name.toLowerCase()));
+    const own = copilotGatewayServers(record.cwd, record.mcp ?? [], record.scopeId);
+    const cli = (this.#copilot.gateway?.().launchedCli() ?? []).filter((server) => !off.has(server.name.toLowerCase()) && !own.some((item) => item.name === server.name));
+    return [...own, ...cli];
+  }
+
+  /**
+   * `mcp_find_tools` and `mcp_call_tool`: the agent searches the on-demand servers for the tools it needs and calls
+   * one. Each call is judged as the server's own tool (`<server>-<tool>`): policy, workspace switches, disabled
+   * tools, hooks and the approval card, as for a server the CLI loads itself.
+   */
+  #gatewayMcpTools(record: SessionRecord): McpToolHost {
+    const servers = this.#gatewayServers(record);
+    const gateway = this.#copilot.gateway?.();
+    if (!servers.length || !gateway) return { tools: () => [], call: async (name) => { throw new Error(`Unknown tool: ${name}`); } };
+    const named = servers.map((server) => {
+      const cached = gateway.cachedTools(server);
+      return cached ? `${server.name} (${visibleTools(server, cached).length} tools)` : server.name;
+    }).join(', ');
+    const serverOf = (name: unknown): GatewayServer => {
+      const server = servers.find((item) => item.name.toLowerCase() === String(name ?? '').trim().toLowerCase());
+      if (!server) throw new Error(`no MCP server "${String(name ?? '')}" is loaded on demand here; these are: ${servers.map((item) => item.name).join(', ')}`);
+      return server;
+    };
+    return {
+      tools: () => [
+        {
+          name: 'mcp_find_tools',
+          description: `Search the tools of MCP servers loaded on demand: ${named}. Their tools are not in your tool list; `
+            + 'use this first whenever a task needs one of these servers (Jira, Confluence, a cluster, ...). Describe what you want to do in `query` '
+            + '(and optionally pick a `server`); you get the matching tools with their input schemas. Then run one with mcp_call_tool. '
+            + 'With only `server`, it lists all of that server\'s tool names.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: 'What you want to do, in a few words (e.g. "get jira issue comments").' },
+              server: { type: 'string', description: 'Only search this server.' },
+              limit: { type: 'number', description: 'How many tools to return with schemas (default 8, at most 25).' },
+            },
+          },
+        },
+        {
+          name: 'mcp_call_tool',
+          description: `Run a tool of an MCP server loaded on demand (${servers.map((server) => server.name).join(', ')}). `
+            + 'Find the tool and its input schema with mcp_find_tools first.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              server: { type: 'string', description: 'The server, as mcp_find_tools named it.' },
+              tool: { type: 'string', description: 'The tool name, as mcp_find_tools named it.' },
+              arguments: { type: 'object', description: 'The tool\'s arguments, matching its input schema.' },
+            },
+            required: ['server', 'tool'],
+          },
+        },
+      ],
+      call: async (name, args, signal) => {
+        const input = (args ?? {}) as Record<string, unknown>;
+        if (name === 'mcp_find_tools') {
+          const scope = input.server ? [serverOf(input.server)] : servers;
+          const lists = await Promise.allSettled(scope.map(async (server) => ({ server, tools: await gateway.tools(server) })));
+          const failed = lists.flatMap((entry, index) => (entry.status === 'rejected' ? [`${scope[index]!.name}: ${messageOf(entry.reason)}`] : []));
+          const entries = lists.flatMap((entry) => (entry.status === 'fulfilled' ? entry.value.tools.map((tool) => ({ server: entry.value.server.name, tool })) : []));
+          const query = typeof input.query === 'string' ? input.query.trim() : '';
+          const notes = failed.length ? `\n\nNot reachable: ${failed.join('; ')}` : '';
+          if (!query) {
+            const lines = entries.map((entry) => `- ${entry.server} / ${entry.tool.name}: ${oneLine(entry.tool.description.split(/(?<=\.)\s/)[0] ?? '', 140)}`);
+            return `${lines.join('\n') || 'No tools.'}\n\nCall mcp_find_tools with a query to get the input schemas.${notes}`;
+          }
+          const limit = Math.max(1, Math.min(25, Number(input.limit) || 8));
+          const hits = searchTools(entries, query, limit);
+          if (!hits.length) return `No tool matches "${query}". Try other words, or call mcp_find_tools with only a server to list its tools.${notes}`;
+          return hits.map((entry) => `## ${entry.server} / ${entry.tool.name}\n${entry.tool.description.trim()}\nInput schema: ${JSON.stringify(entry.tool.inputSchema)}`).join('\n\n') + notes;
+        }
+        if (name !== 'mcp_call_tool') throw new Error(`Unknown tool: ${name}`);
+        const server = serverOf(input.server);
+        const tool = String(input.tool ?? '').trim();
+        const known = await gateway.tools(server);
+        if (!known.some((item) => item.name === tool)) {
+          throw new Error(`${server.name} has no tool "${tool}". Find it with mcp_find_tools.`);
+        }
+        const toolArgs = input.arguments && typeof input.arguments === 'object' && !Array.isArray(input.arguments) ? input.arguments as Record<string, unknown> : {};
+        const live = this.#live.get(record.id);
+        if (!live?.running || live.stopBy) throw new Error('MCP tools can only be called during a turn.');
+        const run = live.runId;
+        const answer = await this.#copilotToolApproval(live, {
+          sessionId: record.id,
+          toolCall: { toolCallId: shortId('mcp'), name: `${server.name}-${tool}`, title: `${server.name}-${tool}`, kind: 'other', rawInput: toolArgs },
+          options: [],
+        }, null);
+        if (answer === 'deny' || live.runId !== run || live.stopBy) {
+          throw new Error('the call was refused by the user or their approval settings. Do not make it another way.');
+        }
+        return gateway.call(server, tool, toolArgs, signal);
+      },
+    };
   }
 
   /**
@@ -4418,13 +4755,18 @@ export class SessionHost {
       prompt = `${context}\n\n${prompt}`;
       live.lastContext = context;
     }
+    const workspace = this.#workspaceBlock(record);
+    if (workspace && workspace !== live.lastWorkspace) {
+      prompt = `${workspace}\n\n${prompt}`;
+      live.lastWorkspace = workspace;
+    }
     if (record.backend === 'copilot' && !record.copilotGreeted) {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
       // The engine's MCP endpoint serves howlness's own tools (see copilotMcpTools); without it the CLI has none of them.
       const mcp = this.#engineUrl() !== null;
       const sections = harnessSections({
         backend: 'copilot',
-        presetPrompt: this.preset(record.presetId, record.cwd, record.scopeId).systemPromptAppend,
+        presetPrompt: this.#presetFor(record).systemPromptAppend,
         artifacts: mcp,
         rename: mcp && !leadRole(record),
         emoji: mcp && !leadRole(record),
@@ -4452,13 +4794,13 @@ export class SessionHost {
           offMcp.length ? `- MCP servers: ${offMcp.join(', ')}. Their tools are refused here; do not call them.` : '',
         ].filter(Boolean).join('\n'));
       }
-      const persona = this.preset(record.presetId, record.cwd, record.scopeId);
+      const persona = this.#presetFor(record);
       // A CLI conversation started over (a recap) never heard the earlier persona: nothing to replace.
       if (!record.copilotRecap && record.copilotPersona && record.copilotPersona !== persona.id) sections.unshift(personaChangeNote(persona.name));
       record.copilotPersona = persona.id;
       if (record.copilotRecap) {
         const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
-        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp }) + prompt;
+        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp, of: record.sideOf }) + prompt;
         record.copilotRecap = false;
         record.copilotRecapReason = null;
         record.copilotRewound = false;
@@ -4471,7 +4813,7 @@ export class SessionHost {
     } else if (record.backend !== 'copilot' && record.piRecap) {
       // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
       // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
-      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true }) + prompt;
+      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true, of: record.sideOf }) + prompt;
       record.piRecap = false;
       record.piRecapReason = null;
       this.#save();
@@ -4597,6 +4939,7 @@ export class SessionHost {
       const blocked = this.#blockedTurn(live, result.stopReason === 'cancelled');
       if (blocked) {
         this.#failRun(live, new Error(blocked));
+        this.#followUpAfterRefusal(live);
         return;
       }
       this.#settle(live, result.stopReason === 'cancelled');
@@ -4614,6 +4957,24 @@ export class SessionHost {
   #blockedTurn(live: LiveSession, cancelled: boolean): string | null {
     if (live.stopBy) return null;
     return refusedTurnMessage(live.turnDenials ?? [], live.lastText, cancelled);
+  }
+
+  /**
+   * A refused turn goes through `#failRun`, which skips `#afterTurnHooks`, so the note a refusal queued ("take another
+   * way") would wait for a later turn that settles. It is sent now instead, as the next turn, and the agent can try again
+   * with a safer call. The refusal itself stands: nothing here lets the refused call run. At most `MAX_REFUSAL_FOLLOW_UPS`
+   * in a row, until the user writes or a turn settles. A hidden hook run has no one to retry for: its refusal is "no decision".
+   */
+  #followUpAfterRefusal(live: LiveSession): void {
+    const followUp = live.hookFollowUp ?? [];
+    live.hookFollowUp = [];
+    if (!followUp.length || live.record.hookRun) return;
+    const sent = live.refusalFollowUps ?? 0;
+    if (sent >= MAX_REFUSAL_FOLLOW_UPS) return;
+    live.refusalFollowUps = sent + 1;
+    setTimeout(() => {
+      this.message(live.record.id, followUp.join('\n'), [], { from: 'hook' }).catch(() => undefined);
+    }, 0).unref?.();
   }
 
   /** Starts the clock of a turn: its queue wait and start-up are known by now, the rest accrues from events. */
@@ -4855,6 +5216,7 @@ export class SessionHost {
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) {
+      live.refusalFollowUps = 0;
       if (!live.silentPlanTurn) this.#recoverLeakedCalls(live);
       this.#nudgeStalePlan(live, turn);
       this.#afterTurnHooks(live, turn);
@@ -5303,7 +5665,7 @@ export class SessionHost {
       }
       return;
     }
-    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    const preset = this.#presetFor(record);
     try {
       await this.#open(record, preset, this.#models.find(record.model), live);
     } catch (error) {
@@ -5350,7 +5712,7 @@ export class SessionHost {
         const actualModel = restored.currentModelId();
         if (actualModel) record.model = `copilot/${actualModel}`;
         const catalogModel = actualModel ? restored.catalog().models.find((entry) => entry.id === actualModel) : null;
-        record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+        record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
       }
       this.#save();
       throw error;
@@ -5373,7 +5735,7 @@ export class SessionHost {
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
     const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
-    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
     this.#save();
   }
 
@@ -5384,7 +5746,7 @@ export class SessionHost {
    */
   async #applyPersona(live: LiveSession): Promise<void> {
     const record = live.record;
-    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    const preset = this.#presetFor(record);
     if (live.copilot) {
       live.presetId = preset.id;
       live.canPlan = canPlanWith(preset);
@@ -5448,7 +5810,7 @@ export class SessionHost {
       const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
       // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
       // the tool.
-      const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
+      const tools = this.#presetFor(record).tools;
       const asks = !this.#headless && askCardsAllowed(record.mode) && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
       const guidance = modeGuidance(mode, record.modeAnnounced, asks);
       if (guidance) parts.push(guidance);
@@ -6055,6 +6417,7 @@ export class SessionHost {
       case 'compaction': {
         record.copilotGreeted = false;
         live.lastContext = undefined;
+        live.lastWorkspace = undefined;
         return;
       }
       case 'context': {
@@ -6225,6 +6588,8 @@ export class SessionHost {
     request: CopilotPermissionRequest,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
+    // The gateway (ADR-0061) judges each call it passes on as the server's own tool, when the call arrives.
+    if (GATEWAY_TOOLS.has(copilotOwnTool(request.toolCall) ?? '')) return 'allow_once';
     if (copilotOwnTool(request.toolCall) !== 'start_command') return this.#copilotToolApproval(live, request, copilotOwnTool(request.toolCall));
     // Starting a background command is the shell by another name: it is judged, hooked and shown as `bash`.
     const command = String(toolArgs(request.toolCall).command ?? '').trim();
@@ -6253,7 +6618,7 @@ export class SessionHost {
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       // The persona in force: one picked while this turn runs binds the next one.
-      ?? presetToolDenial(this.preset(live.presetId, live.record.cwd, live.record.scopeId), toolName)
+      ?? presetToolDenial(live.record.sideOf ? sideChatPreset(this.preset(live.presetId, live.record.cwd, live.record.scopeId)) : this.preset(live.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
@@ -6300,15 +6665,33 @@ export class SessionHost {
       });
       return 'deny';
     }
+    const title = permissionPreview(request.toolCall) || request.toolCall.title || toolName;
+    // A card a hook asked for stays a card (ADR-0057).
+    const auto = policy.mode === 'auto' && !hooked.ask
+      ? await this.#autoApprove(live.record, { toolName, input: args, title, taint }).catch(() => ({ verdict: 'ask' as const, reason: undefined }))
+      : null;
+    if (auto?.verdict === 'allow') {
+      noteHosts(live.taint, taintTool, args);
+      return 'allow_once';
+    }
+    if (auto?.verdict === 'block') {
+      const reason = `auto approval blocked it: ${auto.reason ?? 'it looked risky'}`;
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
+      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`);
+      return 'deny';
+    }
+    const reason = [taint, auto?.reason].filter(Boolean).join(' ');
     const answer = await this.#requestApproval(live, {
       toolName,
       input: args,
-      title: permissionPreview(request.toolCall) || request.toolCall.title || toolName,
+      title,
       runId: live.runId ?? '',
       callId: request.toolCall.toolCallId ?? 'copilot-call',
-      ...(taint ? { reason: taint } : {}),
+      ...(reason ? { reason } : {}),
     });
     if (answer !== 'deny') noteHosts(live.taint, taintTool, args);
+    // In auto, "always" for a shell tool cannot reach the CLI: it would stop asking, and auto keeps judging each command.
+    if (answer === 'allow_always' && policy.mode === 'auto' && SHELL.has(toolName)) return 'allow_once';
     if (answer === 'allow_session' && taint) return 'allow_once';
     if (answer === 'allow_always' && taint) return 'allow_once';
     if (answer === 'allow_session') {
@@ -6319,9 +6702,10 @@ export class SessionHost {
   }
 
   /**
-   * ACP elicitation is how newer Copilot CLIs surface `ask_user`. It becomes the
-   * same choice card PI sessions use; a typed answer outside the choices is sent
-   * as typed, since Copilot treats choices as suggestions.
+   * ACP elicitation is how newer Copilot CLIs surface `ask_user`. Each field of its form becomes
+   * a question of the same card PI sessions use (several are answered one by one), so the user
+   * sees every field's title and description and each answer goes back into its own field;
+   * a typed answer outside the choices is sent as typed, since Copilot treats choices as suggestions.
    */
   async #copilotQuestion(
     live: LiveSession | null,
@@ -6330,16 +6714,19 @@ export class SessionHost {
     if (!live || !askCardsAllowed(live.record.mode)) return { action: 'decline' };
     const mapping = mapElicitation(request);
     if (!mapping) return { action: 'decline' };
-    const reply = await this.askUser(live, {
-      questions: [{
-        question: mapping.question,
-        choices: mapping.choices,
-        allowFreeform: mapping.allowFreeform,
-        ...(mapping.multiple ? { multiple: true } : {}),
-      }],
-    }, { rawAnswer: true });
+    const questions = mapping.fields.length
+      ? mapping.fields.map((field) => ({
+        question: field.question,
+        ...(field.context ? { context: field.context } : {}),
+        choices: field.choices,
+        allowFreeform: true,
+        ...(field.multiple ? { multiple: true } : {}),
+        recommended: field.recommended,
+      }))
+      : [{ question: mapping.question, choices: [], allowFreeform: true, recommended: null }];
+    const reply = await this.askUser(live, { questions }, { rawAnswer: true });
     if (isDismissedAnswer(reply.text)) return { action: 'cancel' };
-    const content = elicitationContent(mapping, reply.text);
+    const content = elicitationContent(mapping, reply.answers ?? [reply.text]);
     if (!content) {
       this.#hub.publish({
         type: 'notice',
@@ -6467,6 +6854,7 @@ export class SessionHost {
       choices: item.choices.map((label) => ({ label })),
       allowFreeform: item.allowFreeform,
       ...(item.multiple ? { multiple: true } : {}),
+      ...(item.recommended !== undefined ? { recommended: item.recommended } : {}),
       createdAt: nowIso(),
       answeredAt: null,
       answer: null,
@@ -6701,7 +7089,11 @@ export class SessionHost {
     const agentText = (agentFirst?.answer ?? '').trim();
     // One unanswered question keeps exactly the tool result it always had; a batch gets one summary.
     const reply = pending.raw
-      ? { text, images: [] as AskUserReply['images'] }
+      ? {
+        text,
+        images: [] as AskUserReply['images'],
+        answers: batch.map((question) => (given.get(question.id)?.answer ?? '').trim()),
+      }
       : batch.length === 1
         ? await this.#answerReply(agentText, agentFirst?.attachments ?? [])
         : await this.#batchReply(batch, forAgent);
@@ -6884,6 +7276,8 @@ export class SessionHost {
     const pending = live.approvals.get(approvalId);
     if (!pending) throw fail('that approval is not waiting', 409);
     pending.approval.decision = decision;
+    // The user let one through: the classifier's run of blocks is over.
+    if (decision !== 'deny') this.#autoTally.allowed(sessionId);
     if (decision === 'allow_session') live.sessionAllowed.add(pending.approval.toolName);
     if (decision === 'allow_always') {
       // Global: the tool is allowed for every session, whatever mode each one runs.
@@ -7104,7 +7498,7 @@ export class SessionHost {
         record.model = reference;
         if (live.settings) live.settings.model = reference;
         record.contextWindow = record.backend === 'copilot'
-          ? contextWindow ?? record.contextWindow ?? null
+          ? windowOf(copilotModel, live.copilot?.contextSelection().contextTier) ?? contextWindow ?? record.contextWindow ?? null
           : record.contextLimit ?? contextWindow ?? record.contextWindow ?? null;
       }
     } else if (patch.model === null) {
@@ -7262,17 +7656,18 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) return;
     if (leadRole(record)) throw fail(LEAD_KEPT, 409);
+    this.#autoTally.forget(sessionId);
     // A cascade can never take a lead either: a lead is kept whatever points at it.
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);
     }
-    // The hidden runs of its hooks go with it.
-    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+    // The hidden runs of its hooks and its side chat go with it.
+    for (const run of [...this.#records.values()].filter((item) => (item.hookRun?.sessionId === sessionId || item.sideOf === sessionId) && !leadRole(item))) {
       await this.remove(run.id);
     }
     await this.#dropBackground(sessionId);
     this.#notifyRemoved(record, 'deleted');
-    if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
+    if (!record.archivedAt && !record.sideOf) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
     this.#turnStartedAt.delete(record.id);
     const live = this.#live.get(sessionId);
@@ -7311,7 +7706,7 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);
     }
-    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+    for (const run of [...this.#records.values()].filter((item) => (item.hookRun?.sessionId === sessionId || item.sideOf === sessionId) && !leadRole(item))) {
       await this.remove(run.id);
     }
     // Told while the totals and the Copilot conversation are still there: a feature module keeps the old spend if it counts it.
@@ -7837,8 +8232,8 @@ export class SessionHost {
       // archive sessions of its own scope. The Workspace Master preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
-        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe }) => {
-          const target = scope();
+        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo }) => {
+          const target = repo?.trim() ? this.#workspaceRepo(record, repo.trim()) : scope();
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
           if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), deepseek (PI), copilot`);
@@ -7880,7 +8275,7 @@ export class SessionHost {
         },
         messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
         stopSession: async ({ sessionId }) => {
-          const refused = stopRefusal(record, this.#coordinated(sessionId));
+          const refused = stopRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
           const title = sessionLabel(target);
@@ -7897,14 +8292,14 @@ export class SessionHost {
         renameSession: async ({ sessionId, title }) => {
           // No session id names this session itself: a name that no longer fits the work is the caller's own to fix.
           const target = sessionId || record.id;
-          const refused = renameRefusal(record, this.#coordinated(target));
+          const refused = renameRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(target));
           if (refused) throw new Error(refused);
           await this.rename(target, title);
         },
         archiveSessions: async ({ sessionIds }) => {
           const outcome: ArchiveOutcome = { archived: [], refused: [] };
           for (const id of sessionIds) {
-            const reason = archiveRefusal(record, this.#coordinated(id));
+            const reason = archiveRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(id));
             if (reason) {
               outcome.refused.push({ id, reason });
               continue;
@@ -7915,19 +8310,25 @@ export class SessionHost {
           return outcome;
         },
         coordinator: record.kind === 'workspace-master',
-        claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'workspace-master' }),
+        claim: (action, count) => (UNLIMITED_IN_WORKSPACE.has(action) && workspaceOf(this.#scopes, record.scopeId)
+          ? null
+          : this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'workspace-master' })),
         release: (action, count) => this.#limits.release(record.id, action, count),
-        sessionRoster: (input) => this.records()
-          .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
-            && (input?.allScopes || item.scopeId === record.scopeId))
-          .map((item) => {
-            const coordinated = this.#coordinated(item.id);
-            const state = coordinated?.waitingOn
-              ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
-              : coordinated?.running ? 'running' : item.state;
-            const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
-            return { id: item.id, title: sessionLabel(item), state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
-          }),
+        sessionRoster: (input) => {
+          const workspace = workspaceOf(this.#scopes, record.scopeId);
+          const home = new Set([record.scopeId, ...(workspace ? [workspace.id, ...(workspace.members ?? [])] : [])]);
+          return this.records()
+            .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
+              && (input?.allScopes || home.has(item.scopeId)))
+            .map((item) => {
+              const coordinated = this.#coordinated(item.id);
+              const state = coordinated?.waitingOn
+                ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
+                : coordinated?.running ? 'running' : item.state;
+              const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
+              return { id: item.id, title: sessionLabel(item), state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
+            });
+        },
         sessionCatalog: () => this.#catalog(record),
         readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
         readSessionArtifact: ({ sessionId, artifactId, offset, maxChars }) => this.#readSessionArtifact(sessionId, artifactId, offset ?? 0, maxChars ?? 20_000),
@@ -7963,7 +8364,7 @@ export class SessionHost {
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
           const choices = this.validChoices({ model, effort, mode }, target.backend ?? 'openrouter');
-          if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, all`);
+          if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, auto, all`);
           if (approvals && loosensApprovals(this.#policyFor(target).mode, approvals as ApprovalMode)) {
             throw new Error(`only the user can let a session run more tools without asking: it runs with approvals ${this.#policyFor(target).mode}, `
               + `and an agent may only make that stricter (${approvals} is looser). Ask the user to change it in that session's perm picker`);
@@ -8265,6 +8666,34 @@ export class SessionHost {
     return asked ? `the session "${oneLine(sessionLabel(asked), 80)}" (${asked.id})` : 'the user';
   }
 
+  /** The repo or folder `name` (its label or id) of `record`'s multi-repo workspace, for start_session's `repo`. */
+  #workspaceRepo(record: SessionRecord, name: string): Scope {
+    const group = workspaceOf(this.#scopes, record.scopeId);
+    if (!group) throw new Error('`repo` is only for sessions of a multi-repo workspace; leave it out to start a session in this repo or folder');
+    const members = membersOf(this.#scopes, group);
+    const wanted = name.toLowerCase();
+    const found = members.find((scope) => scope.id === name)
+      ?? members.find((scope) => scope.label.toLowerCase() === wanted)
+      ?? members.find((scope) => scope.kind === 'repo' && scope.repo?.toLowerCase().split('/').pop() === wanted);
+    if (!found) throw new Error(`no repo "${name}" in the multi-repo workspace ${group.label}; its repos: ${members.map((scope) => scope.label).join(', ') || 'none'}`);
+    return found;
+  }
+
+  /** The <multi_repo_workspace> block a session of a multi-repo workspace (or of one of its repos) gets, or null. */
+  #workspaceBlock(record: SessionRecord): string | null {
+    // Sub-agents get it too: a review handed to one is where the other repos most need checking.
+    if (record.hookRun) return null;
+    const group = workspaceOf(this.#scopes, record.scopeId);
+    if (!group) return null;
+    return workspaceBlock({
+      label: group.label,
+      dir: group.path,
+      repos: membersOf(this.#scopes, group).map(memberRepo),
+      here: record.scopeId === group.id ? null : record.scopeId,
+      instructions: readInstructions(group.path),
+    });
+  }
+
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
   #coordinated(id: string): CoordinatedSession | null {
     const record = this.#records.get(id);
@@ -8275,6 +8704,7 @@ export class SessionHost {
     return {
       id: record.id,
       scopeId: record.scopeId,
+      workspace: workspaceOf(this.#scopes, record.scopeId)?.id ?? null,
       kind: record.kind,
       archivedAt: record.archivedAt ?? null,
       running: this.#live.get(id)?.running ?? false,
@@ -8297,7 +8727,7 @@ export class SessionHost {
    * that is already open, which could be the user's running app.
    */
   #copilotUiTools(record: SessionRecord): ReturnType<typeof createUiTools> {
-    if (!this.#ui || !this.#uiAllowed(this.preset(record.presetId, record.cwd, record.scopeId))) return [];
+    if (!this.#ui || record.sideOf || !this.#uiAllowed(this.preset(record.presetId, record.cwd, record.scopeId))) return [];
     return this.#uiTools(record).map((tool) => {
       if (tool.name !== 'ui_open') return tool;
       const { cdp: _cdp, ...properties } = ((tool.parameters as { properties?: Record<string, unknown> }).properties ?? {});
@@ -8438,6 +8868,33 @@ const secretReplyText = (request: SecretRequest): string => {
   return parts.join(' ') || 'No secrets were saved.';
 };
 
+/** How the engine connects one of the user's own servers itself; null for one only an OAuth login reaches. */
+function gatewayTransport(config: Record<string, unknown>): GatewayTransport | null {
+  const strings = (value: unknown): Record<string, string> => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : {});
+  if (config.type === 'stdio') {
+    if (typeof config.command !== 'string' || !config.command) return null;
+    const args = Array.isArray(config.args) ? config.args.filter((value): value is string => typeof value === 'string') : [];
+    return { type: 'stdio', command: config.command, args, env: strings(config.env), ...(typeof config.cwd === 'string' && config.cwd ? { cwd: config.cwd } : {}) };
+  }
+  if (typeof config.url !== 'string' || config.oauth || config.auth) return null;
+  return { type: 'http', url: config.url, headers: strings(config.headers) };
+}
+
+/** The user's own enabled servers set to load on demand, which Copilot sessions reach through the gateway. */
+export function copilotGatewayServers(cwd: string, requested: string[] = [], scopeId?: string | null): GatewayServer[] {
+  try {
+    return sessionMcpConfig(cwd, requested, scopeId).servers.flatMap((server) => {
+      const config = server.config as Record<string, unknown>;
+      const transport = server.enabled && config.exposure === 'deferred' ? gatewayTransport(config) : null;
+      return transport ? [{ name: server.name, origin: 'howlness' as const, transport, allow: null, hidden: server.disabledTools }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The user's enabled MCP servers in the ACP `session/new` shape. Copilot CLI
  * versions before ~1.0.120 ignore this list (they load their own config); newer
@@ -8450,6 +8907,8 @@ export function copilotMcpServers(cwd: string, requested: string[] = [], scopeId
     const out: Array<Record<string, unknown>> = [];
     for (const server of servers.filter((entry) => entry.enabled)) {
       const config = server.config as Record<string, unknown>;
+      // Reached through the gateway instead (ADR-0061), when the engine can connect it itself.
+      if (config.exposure === 'deferred' && gatewayTransport(config)) continue;
       if (config.type === 'stdio') {
         const command = typeof config.command === 'string' ? config.command : '';
         if (!command) continue;

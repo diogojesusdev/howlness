@@ -19,7 +19,6 @@ import { api } from '../api';
 import { branchPrLink, sessionPrPath } from '../branchPr';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { replyTail } from '../replyTime';
-import { quotaMeter } from '../copilotQuota';
 import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
@@ -909,6 +908,46 @@ function takeQuote() {
   pendingQuote = null;
 }
 
+/** A side chat is a discardable conversation beside a session (ADR-0058): the chat of a hook run or a shared session has none. */
+const isSide = $derived(!!session?.sideOf);
+const sideParent = $derived(session ? session.sideOf ?? session.id : null);
+const canSide = $derived(!!session && !draft && !store.remote && !isHookSession(session));
+const hasSide = $derived(!!sideParent && !!(store.sideHost ?? store).sideSessions[sideParent]);
+
+/**
+ * Starts the side chat of this session (from the side chat itself: of the session it belongs to), replacing the old one
+ * after asking when that one has a conversation. A quote goes into the new chat's prompt box and is not sent.
+ */
+async function startSideChat(blank: boolean, quote?: Quote): Promise<void> {
+  const host = store.sideHost ?? store;
+  const parent = sideParent;
+  if (!parent || !session) return;
+  const scopeId = session.scopeId;
+  // A fresh side chat holds only the copy: it has something to lose once it has been used (its summary moved on).
+  const old = host.sideSessions[parent];
+  if (old && old.updatedAt !== old.createdAt
+    && !(await confirmAction({ title: 'Replace the side chat?', body: 'Its conversation is thrown away. The main session is not changed.', action: 'Replace side chat', tone: 'danger' }))) return;
+  const id = await host.startSideChat(blank, parent);
+  if (!id || !quote) return;
+  const draftState = messageDraft(id, scopeId);
+  draftState.text = insertToken(draftState.text, draftState.text.length, refToken(quoteRef(quote))).text;
+}
+
+/** The selection goes to the prompt box of a new side chat. */
+function takeSideQuote() {
+  const quote = pendingQuote;
+  window.getSelection()?.removeAllRanges();
+  quotePos = null;
+  pendingQuote = null;
+  if (quote) void startSideChat(false, quote);
+}
+
+/** Opens the side panel on the side chat of this session, or starts one (a copy of the session) when there is none. */
+function openSideChat() {
+  if (hasSide && sideParent) (store.sideHost ?? store).pendingSide = sideParent;
+  else void startSideChat(false);
+}
+
 $effect(() => {
   // hide the quote button when switching sessions
   void store.sessionId;
@@ -1423,8 +1462,6 @@ const contextPct = $derived.by(() => {
   if (!metrics.contextWindow) return null;
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
 });
-/** The account's monthly Copilot quota, only for a session that runs on Copilot (a new one runs on the app's backend). */
-const quota = $derived(((draft ? store.app?.backend : session?.backend ?? store.app?.backend) === 'copilot') ? quotaMeter(store.app?.copilotQuota) : null);
 
 /** Where Back goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
@@ -1524,7 +1561,9 @@ function returnFromFooter() {
 }
 
 const kindLabel = $derived(session && !lead && !stage
-  ? session.parentId
+  ? session.sideOf
+    ? { icon: 'message-square' as const, text: 'side chat' }
+    : session.parentId
     ? { icon: 'git-fork' as const, text: 'sub-agent', worker: true }
     : isHookSession(session)
       ? { icon: 'play' as const, text: 'hook session' }
@@ -1615,8 +1654,8 @@ const kindLabel = $derived(session && !lead && !stage
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
-          <IconButton bare action="edit" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
+          <h2 class="hl-session-title" ondblclick={() => { if (isSide) return; renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
+          {#if !isSide}<IconButton bare action="edit" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />{/if}
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
@@ -1655,18 +1694,43 @@ const kindLabel = $derived(session && !lead && !stage
             <IconButton quiet icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
           <IconButton quiet icon="search" label={keyHint('Find in session (Ctrl+F)')} active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
+          {#if !store.remote}
+            <IconButton quiet icon="link-2" label="Copy a link that opens this session" onclick={() => void copyLink()} />
+          {/if}
+          {#if !isSide}<IconButton quiet icon="eraser" label="Clear…" onclick={() => (clearOpen = true)} />{/if}
+          {#if canSide}
+            <IconButton quiet action="side-chat" label={hasSide ? 'Open the side chat of this session' : 'New side chat: a discardable copy of this session, beside it'} onclick={openSideChat} />
+          {/if}
+          {#if isSide}
+            <span class="ws-head-menu">
+              <IconButton quiet icon="more" label="More for this side chat" expanded={menu} onclick={() => (menu = !menu)} />
+              {#if menu}
+                <Menu>
+                  <MenuItem action="keep" title="Move it to the workspace's sessions, as a normal session" onclick={() => { menu = false; void (store.sideHost?.keepSideChat(session.sideOf ?? '')); }}>
+                    Keep as a normal session
+                  </MenuItem>
+                  <MenuItem action="side-chat" onclick={() => { menu = false; void startSideChat(false); }}>
+                    New side chat from the main session
+                  </MenuItem>
+                  <MenuItem action="side-chat" onclick={() => { menu = false; void startSideChat(true); }}>
+                    Start blank side chat
+                  </MenuItem>
+                  <MenuItem action="discard" onclick={() => { menu = false; void (store.sideHost?.discardSideChat(session.sideOf ?? '')); }}>
+                    Discard side chat
+                  </MenuItem>
+                </Menu>
+              {/if}
+            </span>
+          {/if}
+          <!-- What is left after Copy link and Clear: a lead has only the backend switch; nothing left, no menu. -->
+          {#if !isSide && (!lead || (switchTarget && !store.remote))}
           <span class="ws-head-menu">
-            <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
+            <IconButton quiet icon="more" label={lead ? 'Switch backend' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
                 {#if !lead && !stage}
                   <MenuItem action="edit" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                     Rename…
-                  </MenuItem>
-                {/if}
-                {#if !store.remote}
-                  <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
-                    <Icon name="link-2" size={14} />Copy link
                   </MenuItem>
                 {/if}
                 {#if switchTarget && !store.remote}
@@ -1683,9 +1747,11 @@ const kindLabel = $derived(session && !lead && !stage
                     Archive
                   </MenuItem>
                 {/if}
-                <MenuItem title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
-                  <Icon name="eraser" size={14} />Clear…
-                </MenuItem>
+                {#if canSide && !lead}
+                  <MenuItem action="side-chat" onclick={() => { menu = false; void startSideChat(true); }}>
+                    Start blank side chat
+                  </MenuItem>
+                {/if}
                 {#if !lead}
                   <MenuItem action="delete" onclick={remove}>
                     Delete…
@@ -1694,6 +1760,7 @@ const kindLabel = $derived(session && !lead && !stage
               </Menu>
             {/if}
           </span>
+          {/if}
         </div>
       </div>
       {#if head}{@render head(session)}{/if}
@@ -2067,10 +2134,18 @@ const kindLabel = $derived(session && !lead && !stage
   </div>
 
   {#if quotePos}
-    <button type="button" class="hl-quote-btn" style={`left:${quotePos.x}px; top:${quotePos.y}px`} title="Quote the selected text in your next message"
-      onmousedown={(event) => event.preventDefault()} onclick={takeQuote}>
-      <Icon name="quote" size={12} /> Quote
-    </button>
+    <div class="hl-quote-bar" style={`left:${quotePos.x}px; top:${quotePos.y}px`}>
+      <button type="button" class="hl-quote-btn" data-tip="Quote the selected text in your next message"
+        onmousedown={(event) => event.preventDefault()} onclick={takeQuote}>
+        <Icon name="quote" size={12} /> Quote
+      </button>
+      {#if canSide && !isSide}
+        <button type="button" class="hl-quote-btn" data-tip="Ask about the selected text in a side chat: a discardable conversation that does not touch this session"
+          onmousedown={(event) => event.preventDefault()} onclick={takeSideQuote}>
+          <Icon name="message-square-plus" size={12} /> Quote in new side chat
+        </button>
+      {/if}
+    </div>
   {/if}
 
   <div class="hl-composer-wrap">
@@ -2221,11 +2296,6 @@ const kindLabel = $derived(session && !lead && !stage
 {#snippet metricsBar()}
   <div class="hl-meta">
     <Switch checked={density === 'full'} label="Verbose" text="Verbose" title={densityHelp()} onchange={(next) => (density = next ? 'full' : 'focus')} />
-    {#if quota}
-      <div class={`hl-meta-quota ${quota.tone}`} title={quota.title}>
-        <span>Quota {quota.percent}% left</span><span class="hl-ctx"><i style={`width:${quota.percent}%`}></i></span>
-      </div>
-    {/if}
     <Popover label="Session details" align="end" class="hl-metrics-pop">
       {#snippet trigger({ open, toggle })}
         <button type="button" class="hl-meta-ctx" aria-expanded={open} aria-label="Token and session details" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use. Click for details` : 'Tokens in the context window. Click for details'} onclick={toggle}>
@@ -2394,14 +2464,6 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-meta-ctx .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
   .hl-meta-ctx:hover, .hl-meta-ctx[aria-expanded='true'] { color: var(--text); }
   .hl-ctx-fill { flex: 1; text-align: right; }
-  /* The quota line sits above the context line and reads like it: the bar takes what the label leaves, and it turns
-     warning and then danger as the share left runs low. */
-  .hl-meta-quota { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 0; line-height: 16px; white-space: nowrap; overflow: hidden; }
-  .hl-meta-quota .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
-  .hl-meta-quota.warn { color: var(--warn); }
-  .hl-meta-quota.warn .hl-ctx i { background: var(--warn); }
-  .hl-meta-quota.danger { color: var(--error); }
-  .hl-meta-quota.danger .hl-ctx i { background: var(--error); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. One shrinkable column, and
      items that may shrink: the head's hint is nowrap, so its min-content must not size the queue (or the composer). */
@@ -2484,9 +2546,12 @@ const kindLabel = $derived(session && !lead && !stage
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: var(--type-hint) var(--sans); padding: 2px 4px; }
   .hl-quote-chip { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
-  .hl-quote-btn {
+  .hl-quote-bar {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: stretch; gap: 4px;
+  }
+  .hl-quote-btn {
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
     background: var(--surface-highlight); color: var(--accent); border: 1px solid var(--primary);
     font: var(--type-code) var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
   }

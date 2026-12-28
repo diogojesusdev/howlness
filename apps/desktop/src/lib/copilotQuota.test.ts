@@ -7,16 +7,20 @@ const quota = (patch: Partial<CopilotQuota> = {}): CopilotQuota => ({
 });
 
 describe('quotaMeter', () => {
-  it('shows the share left with the exact figures and the reset date', () => {
+  it('shows the share used with the exact figures and the reset date', () => {
     const meter = quotaMeter(quota());
-    expect(meter).toMatchObject({ percent: 73, tone: 'ok' });
-    expect(meter?.title).toBe('Copilot monthly quota: 73% left. 40,500 of 150,000 used. Resets 1 Jan 2027');
+    expect(meter).toMatchObject({ percent: 27, tone: 'ok' });
+    expect(meter?.title).toBe('Copilot plan this month: 27% used (40,500 of 150,000). Resets 1 Jan 2027');
   });
 
   it('turns warning and then danger as the quota runs low', () => {
     expect(quotaMeter(quota({ percentLeft: 25 }))?.tone).toBe('warn');
     expect(quotaMeter(quota({ percentLeft: 10 }))?.tone).toBe('danger');
-    expect(quotaMeter(quota({ percentLeft: 0 }))).toMatchObject({ percent: 0, tone: 'danger' });
+    expect(quotaMeter(quota({ percentLeft: 0 }))).toMatchObject({ percent: 100, tone: 'danger' });
+  });
+
+  it('says 100% used only when nothing is left', () => {
+    expect(quotaMeter(quota({ percentLeft: 0.3 }))?.percent).toBe(99);
   });
 
   it('shows nothing without a figure or on an unlimited plan', () => {
@@ -27,7 +31,7 @@ describe('quotaMeter', () => {
   });
 
   it('leaves out what GitHub did not say', () => {
-    expect(quotaMeter(quota({ used: null, total: null, resetsAt: null }))?.title).toBe('Copilot monthly quota: 73% left');
+    expect(quotaMeter(quota({ used: null, total: null, resetsAt: null }))?.title).toBe('Copilot plan this month: 27% used');
   });
 });
 

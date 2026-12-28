@@ -22,6 +22,8 @@ const done = $derived(todos.filter((todo) => todo.status === 'completed').length
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
 const status = $derived(planStatus(goal?.status, todos));
 const running = $derived(todos.find((todo) => todo.status === 'in_progress'));
+// "No steps yet" is a promise that some are coming; once the session stopped working nobody is going to write them.
+const working = $derived(store.session(store.sessionId)?.state === 'running');
 
 /** The disclosure is one preference for every session (`planDisclosure`); only its "show all" window is this panel's. */
 const open = $derived(planDisclosure.open);
@@ -71,7 +73,7 @@ $effect(() => {
       </span>
     </button>
 
-    {#if open}
+    {#if open && (goal?.doneWhen || goal?.note || todos.length > 0 || working)}
       <div class="hl-plan-body">
         {#if goal?.doneWhen}<p class="hl-plan-when"><span>DoD</span>{goal.doneWhen}</p>{/if}
         {#if goal?.note}<p class="hl-plan-note">{goal.note}</p>{/if}
@@ -93,7 +95,7 @@ $effect(() => {
               {showAll ? 'Show fewer steps' : `Show all ${todos.length} steps`}
             </Button>
           {/if}
-        {:else}
+        {:else if working}
           <p class="ws-faint small">No steps written down yet.</p>
         {/if}
       </div>

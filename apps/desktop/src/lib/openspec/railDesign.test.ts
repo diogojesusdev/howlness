@@ -17,6 +17,13 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(grouper).toContain('stages: summary ? ribbonSegments(summary, list) : archivedChange ? ribbonSegments(archivedChange, archived) : null,');
   });
 
+  it('keeps a row\'s leading icon while focus sits in it, hiding it only where the select checkbox shows', () => {
+    const rule = rail.split('\n').find((line) => line.includes('.hz-sess-mark') && line.includes('visibility: hidden'));
+    expect(rule).toBeDefined();
+    expect(rule).not.toContain('focus-within');
+    expect(rule).toContain('.hz-sess-pick:focus-visible');
+  });
+
   it('folds the change meta row into the Change Master banner, before the ribbon and tiles', () => {
     const snippet = rail.indexOf('{#snippet changeGroupMeta(scope: Scope, group: RailGroup, jira: ChangeLink | null)}');
     const banner = rail.indexOf('<div class="hz-group-banner">');
@@ -93,8 +100,9 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(rail).toContain('{@render rowGlyph(session)}');
     expect(rail).toContain('<span class="hz-sess-subject">{rowSubject(shortSubjectOf(scopeId, session) ?? \'\')}</span>');
     const line = rail.slice(rail.indexOf('{@render stageTag(scopeId, session, archived)}'));
-    expect(line.indexOf('{@render stageSubject(scopeId, session)}')).toBeLessThan(line.indexOf('class="hz-sess-state"'));
-    expect(line.indexOf('class="hz-sess-state"')).toBeLessThan(line.indexOf('{@render stageAge(session)}'));
+    expect(line.indexOf('{@render stageSubject(scopeId, session)}')).toBeLessThan(line.indexOf('{@render rowTrail('));
+    const trail = rail.slice(rail.indexOf('{#snippet rowTrail('));
+    expect(trail.indexOf('class="hz-sess-state"')).toBeLessThan(trail.indexOf('{@render stageAge(session)}'));
   });
 
   it('threads sessions to their Master, only when there is one to reach', () => {

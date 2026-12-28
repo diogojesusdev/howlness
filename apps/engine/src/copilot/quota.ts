@@ -63,6 +63,8 @@ export class CopilotQuotaMeter {
   #quota: CopilotQuota | null = null;
   #lastAttempt = 0;
   #inflight: Promise<void> | null = null;
+  /** The host the cached figure was read for: a different host (signed in, out or to another account) is read at once. */
+  #cacheHost: string | null = null;
 
   constructor(options: QuotaMeterOptions) {
     this.#options = options;
@@ -72,10 +74,14 @@ export class CopilotQuotaMeter {
     return this.#quota;
   }
 
-  /** Starts a background read when the cached one is old; never waits and never throws. */
+  /**
+   * Starts a background read when the figure is missing for the signed-in host, the cached one is old, or the last
+   * read failed a moment ago; never waits and never throws.
+   */
   touch(): void {
-    const ttl = this.#options.ttlMs ?? 5 * 60_000;
-    if (this.#due(ttl)) void this.refresh();
+    if (this.#inflight) return;
+    const host = this.#options.host();
+    if (host !== this.#cacheHost || this.#due(this.#quota ? this.#options.ttlMs ?? 5 * 60_000 : this.#options.minGapMs ?? 20_000)) void this.refresh();
   }
 
   /** A turn ended: the figure moved, so read it again unless it was read a moment ago. */
@@ -90,22 +96,26 @@ export class CopilotQuotaMeter {
   refresh(): Promise<void> {
     if (this.#inflight) return this.#inflight;
     const host = this.#options.host();
-    if (!host) {
+    // Another account's figure is never shown for this one while its own is read.
+    if (host !== this.#cacheHost) {
+      this.#cacheHost = host;
       this.#set(null);
-      return Promise.resolve();
     }
+    if (!host) return Promise.resolve();
     this.#lastAttempt = this.#options.now?.() ?? Date.now();
     const read = this.#options.fetchUser ?? ((target: string) => ghApiJson<unknown>(target, 'copilot_internal/user'));
     this.#inflight = (async () => {
       try {
         const parsed = parseQuota(await read(bareHost(host)), new Date(this.#lastAttempt));
-        // An unreadable answer hides the meter instead of showing a stale figure as current.
-        this.#set(parsed);
+        // An unreadable answer hides the meter instead of showing a stale figure as current; one for a host the
+        // user has since left is dropped.
+        if (this.#options.host() === host) this.#set(parsed);
       } catch {
         // offline, gh missing or signed out: keep what we have; the next read tries again
       } finally {
         this.#inflight = null;
       }
+      if (this.#options.host() !== host) void this.refresh();
     })();
     return this.#inflight;
   }

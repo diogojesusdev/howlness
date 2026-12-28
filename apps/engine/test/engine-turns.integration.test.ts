@@ -342,6 +342,33 @@ describe('queueing, steering and turn control (mock provider)', () => {
     expect(settled?.awaitsApproval).toBeUndefined();
   }, 120_000);
 
+  it('lets a model decide in auto mode: runs what it allows, refuses what it blocks, and asks when it is unsure', async () => {
+    const pending = async (id: string) => (await harness.api<{ approvals: Array<{ id: string; toolName: string; reason?: string; decision?: string | null }> }>('GET', `/api/sessions/${id}/chat`)).approvals.filter((item) => !item.decision);
+    const bashResult = (id: string, marker: string) => waitForItem(harness, id, (item) => item.kind === 'tool' && item.name === 'bash'
+      && JSON.stringify(item.args ?? {}).includes(marker) && item.resultText !== undefined);
+
+    const allowed = await createSession('[call bash {"command":"echo auto-allowed"}] Done.', { approvals: 'auto' });
+    const ran = await bashResult(allowed.id, 'auto-allowed');
+    expect(ran.kind === 'tool' && ran.resultText).toContain('auto-allowed');
+    expect(await pending(allowed.id)).toHaveLength(0);
+
+    const blocked = await createSession('[call bash {"command":"echo [auto-block]"}] Done.', { approvals: 'auto' });
+    const refused = await bashResult(blocked.id, 'auto-block');
+    expect(refused.kind === 'tool' && refused.resultText).toContain('Auto approval blocked this call');
+    expect(await pending(blocked.id)).toHaveLength(0);
+
+    const unsure = await createSession('[call bash {"command":"echo [auto-fail]"}] Done.', { approvals: 'auto' });
+    const card = await harness.waitFor(async () => (await pending(unsure.id))[0] ?? null);
+    expect(card.toolName).toBe('bash');
+    expect(card.reason).toContain('no clear answer');
+    await harness.api('POST', `/api/sessions/${unsure.id}/approval`, { approvalId: card.id, decision: 'deny' });
+
+    const stats = (await harness.api<{ settings: { autoApproveStats?: { allowed: number; blocked: number; fellBack: number } } }>('GET', '/api/state')).settings.autoApproveStats;
+    expect(stats?.allowed).toBeGreaterThanOrEqual(1);
+    expect(stats?.blocked).toBeGreaterThanOrEqual(1);
+    expect(stats?.fellBack).toBeGreaterThanOrEqual(1);
+  }, 120_000);
+
   it('lets a session rename itself when its name no longer fits the work', async () => {
     const session = await createSession('Start with the parser.');
     const titles = async () => {
@@ -421,7 +448,11 @@ describe('queueing, steering and turn control (mock provider)', () => {
     expect(after.artifacts.map((item) => item.id)).toEqual([mockup.id]);
     expect(after.deleted.map((item) => item.id)).toContain(plan.id);
     await expect(harness.api('GET', `/api/scopes/${scopeId}/artifacts/${plan.id}`)).rejects.toThrow(/deleted/);
-    await harness.api('DELETE', `/api/scopes/${scopeId}/artifacts/${mockup.id}`);
+    // Several at once: one call, unknown ids skipped, a malformed list refused.
+    await expect(harness.api('POST', `/api/scopes/${scopeId}/artifacts/delete`, { ids: 'nope' })).rejects.toThrow(/400|ids/);
+    const bulk = await harness.api<Listed>('POST', `/api/scopes/${scopeId}/artifacts/delete`, { ids: [mockup.id, 'nope'] });
+    expect(bulk.artifacts).toEqual([]);
+    expect(bulk.deleted.map((item) => item.id)).toContain(mockup.id);
   }, 90_000);
 
   it('refuses artifacts it cannot show: a path outside the folder, a missing file, both or neither of content and path', async () => {

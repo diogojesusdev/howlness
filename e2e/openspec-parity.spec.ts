@@ -119,6 +119,24 @@ test('the Memory tab of a plain folder adds, re-prioritises and deletes a note',
   expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small, focused pull requests', priority: 'normal', by: 'user' })]);
 });
 
+test('the rail lines a Change Master up with the Workspace Master of its workspace', async ({ page }) => {
+  test.setTimeout(180_000);
+  await storeScope('openspec-indent-store');
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, 'openspec-indent-store');
+  // Opening the workspace can leave its row collapsed.
+  const show = page.getByRole('button', { name: 'Show sessions in openspec-indent-store' });
+  if (await show.isVisible()) await show.click();
+
+  const workspaceMaster = page.getByRole('button', { name: 'Open the Workspace Master of openspec-indent-store' });
+  const changeMaster = page.getByRole('button', { name: /^Open the Change Master of harden-auth\b/ });
+  await expect(workspaceMaster).toBeVisible({ timeout: 20_000 });
+  await expect(changeMaster).toBeVisible();
+  const lead = (await workspaceMaster.locator('.os-lead-avatar').boundingBox())!;
+  const change = (await changeMaster.locator('.os-lead-avatar').boundingBox())!;
+  expect(Math.abs(lead.x - change.x)).toBeLessThanOrEqual(1);
+});
+
 test('the change picker says "needs you" when a session of the change asks a question', async ({ page }) => {
   test.setTimeout(180_000);
   const scope = await storeScope('openspec-needs-store');

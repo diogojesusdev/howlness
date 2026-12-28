@@ -5,14 +5,15 @@
  */
 import { tick } from 'svelte';
 import type {
-  AddressedStatus, DiffFile, Finding, Review, ReviewCommentDraft, ReviewConfiguration, ReviewFile, ReviewFreshness,
-  ReviewItemFreshness, ReviewRun, ReviewThread, SessionSummary,
+  AddressedStatus, DiffFile, Finding, Review, ReviewCommentDraft, ReviewConfiguration, ReviewCriteria, ReviewFile, ReviewFreshness,
+  ReviewGroup, ReviewItemFreshness, ReviewRun, ReviewThread, SessionSummary,
 } from '@howlness/protocol';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { githubNames } from '../githubNames.svelte';
 import { findingComment, findingQuote, threadQuote } from '../reviewLinks';
 import { store } from '../store.svelte';
 import { ACTIVE_RUN, defaultRun, findingStanding, fromFinding, listedFiles, patchMark, sortFindings, type Standing } from './model';
+import { treeOrder } from './fileTree';
 import { linesRef } from './selectionQuote';
 
 export type PanelTab = 'findings' | 'conversation' | 'chat';
@@ -30,6 +31,8 @@ interface Local {
   open: Record<string, boolean>;
   /** Files folded or unfolded by hand; a viewed file is folded unless it is here. */
   folded: Record<string, boolean>;
+  /** Folders of the file list folded or unfolded by hand; a folder whose files are all viewed is folded unless it is here. */
+  dirs: Record<string, boolean>;
 }
 
 /** What the user is writing on a line of the diff. */
@@ -38,7 +41,7 @@ export interface LineComment { path: string; line: number; startLine: number | n
 /** A file with more changed lines than this starts folded: a lock file must not stand between two real ones. */
 const LARGE_FILE = 1200;
 
-const newLocal = (): Local => ({ summary: null, event: 'COMMENT', texts: {}, replies: {}, runId: null, open: {}, folded: {} });
+const newLocal = (): Local => ({ summary: null, event: 'COMMENT', texts: {}, replies: {}, runId: null, open: {}, folded: {}, dirs: {} });
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 class ReviewDesk {
@@ -120,6 +123,7 @@ class ReviewDesk {
 
   /** Shows a pull request: called when another one is selected. Reads the diff, the threads and the drafts at once. */
   open(id: string): void {
+    this.groupKey = null;
     if (this.#loaded === id) return;
     this.#loaded = id;
     this.#locals[id] ??= newLocal();
@@ -153,8 +157,10 @@ class ReviewDesk {
     try {
       const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`);
       if (!this.#isOpen(id)) return;
-      this.files = diff.files;
-      this.#diffs = { ...this.#diffs, [id]: diff.files };
+      // The diff reads in the order of the file tree: the suggested reading order when the engine has one (ADR-0059).
+      const files = treeOrder(diff.files);
+      this.files = files;
+      this.#diffs = { ...this.#diffs, [id]: files };
       this.diffError = null;
     } catch (error) {
       if (this.#isOpen(id)) this.diffError = errorText(error);
@@ -305,6 +311,33 @@ class ReviewDesk {
   goToFile(path: string): void {
     this.currentFile = path;
     void this.#scrollTo(`[data-file="${CSS.escape(path)}"]`, 'start');
+  }
+
+  /** A folder of a listed pull request's file list folded or unfolded by hand; undefined when the user left it. */
+  dirFolded(reviewId: string, key: string): boolean | undefined {
+    return this.#locals[reviewId]?.dirs[key];
+  }
+
+  foldDir(reviewId: string, key: string, folded: boolean): void {
+    (this.#locals[reviewId] ??= newLocal()).dirs[key] = folded;
+  }
+
+  /** The first file after the one on screen that is not marked as viewed, going round to the top; null when all are. */
+  nextUnviewed(): DiffFile | null {
+    const files = this.files ?? [];
+    const at = files.findIndex((file) => file.path === this.currentFile);
+    for (let step = 1; step <= files.length; step += 1) {
+      const file = files[(at + step + files.length) % files.length]!;
+      if (!this.isViewed(file)) return file;
+    }
+    return null;
+  }
+
+  goToNextUnviewed(): void {
+    const file = this.nextUnviewed();
+    if (!file) return;
+    this.unfold(file.path);
+    this.goToFile(file.path);
   }
 
   /** Opens a card in the diff and brings it into view. */
@@ -556,13 +589,65 @@ class ReviewDesk {
     return { focus, count: focus.findings.length + focus.drafts.length };
   });
 
-  async start(kind: 'single' | 'complex' | 'affected', configuration: ReviewConfiguration): Promise<boolean> {
+  async start(kind: 'single' | 'complex' | 'affected', configuration: ReviewConfiguration, options: { withoutCriteria?: boolean; refreshCriteria?: boolean } = {}): Promise<boolean> {
     const id = this.review?.id;
     if (!id) return false;
+    const focus = kind === 'affected' ? this.affected.focus : undefined;
     return this.act('start', async () => {
-      await store.startReview(id, kind === 'complex' ? 'complex' : 'single', kind === 'affected' ? this.affected.focus : undefined, configuration);
+      try {
+        await store.startReview(id, kind === 'complex' ? 'complex' : 'single', focus, configuration, options);
+      } catch (error) {
+        // Jira could not be read: the review waits for the user to try again or go on without the criteria (ADR-0065).
+        if (!(error instanceof ApiError) || error.code !== 'criteria-missing') throw error;
+        this.missing = { ...this.missing, [id]: { kind, configuration, criteria: error.details as ReviewCriteria | undefined, message: error.message } };
+        return;
+      }
+      delete this.missing[id];
       this.#locals[id]!.runId = null;
       this.chatId = null;
+    });
+  }
+
+  /** Reviews that were refused because the acceptance criteria of their Jira item could not be read, with what to start once the user decides. */
+  missing = $state<Record<string, { kind: 'single' | 'complex' | 'affected'; configuration: ReviewConfiguration; criteria?: ReviewCriteria; message: string }>>({});
+
+  dismissMissing(id: string): void {
+    delete this.missing[id];
+  }
+
+  /** Reads Jira again, or goes on without the criteria when the user says so. */
+  async decideCriteria(id: string, withoutCriteria: boolean): Promise<boolean> {
+    const held = this.missing[id];
+    if (!held || this.review?.id !== id) return false;
+    return this.start(held.kind, held.configuration, withoutCriteria ? { withoutCriteria: true } : { refreshCriteria: true });
+  }
+
+  // ---------- Review all with AI ----------
+
+  /** The newest group of a Jira item. */
+  groupFor(key: string): ReviewGroup | null {
+    return store.reviewGroups.filter((group) => group.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
+  /** The Jira item whose group the page shows instead of a pull request. */
+  groupKey = $state<string | null>(null);
+
+  showGroup(key: string): void {
+    this.groupKey = key;
+  }
+
+  /** Starts the group of a Jira item (or, after a notice, retries it or goes on without the criteria) and shows it. */
+  async reviewAll(key: string, configuration: ReviewConfiguration, options: { kind?: 'single' | 'complex'; withoutCriteria?: boolean; refreshCriteria?: boolean } = {}): Promise<boolean> {
+    const ok = await this.act(`group:${key}`, () => store.startReviewGroup(key, { kind: options.kind ?? 'single', configuration, ...(options.withoutCriteria ? { withoutCriteria: true } : {}), ...(options.refreshCriteria ? { refreshCriteria: true } : {}) }));
+    if (ok) this.groupKey = key;
+    return ok;
+  }
+
+  groupAction(group: ReviewGroup, action: 'stop' | 'resume' | 'remove'): Promise<boolean> {
+    return this.act(`group:${group.id}`, async () => {
+      if (action === 'stop') await store.stopReviewGroup(group.id);
+      else if (action === 'resume') await store.resumeReviewGroup(group.id);
+      else await store.removeReviewGroup(group.id);
     });
   }
 

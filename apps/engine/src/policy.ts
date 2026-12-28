@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ApprovalMode, ApprovalPolicy } from '@howlness/protocol';
+import type { ApprovalMode, ApprovalPolicy, Preset } from '@howlness/protocol';
 
 /**
  * Tool-approval policy. Kept backend-neutral: the PI adapter calls it from a
@@ -24,7 +24,7 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 export type ApprovalAnswer = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
 
 /** The modes a session can be pinned to, in order of how much they ask. */
-export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'all']);
+export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'auto', 'all']);
 
 /**
  * The policy a session runs under: the global settings, with the session's own
@@ -34,8 +34,8 @@ export function policyFor(policy: ApprovalPolicy, approvals: ApprovalMode | null
   return approvals ? { ...policy, mode: approvals } : policy;
 }
 
-/** How much each mode lets run without asking: ask < safe < all. */
-const MODE_RANK: Record<ApprovalMode, number> = { ask: 0, safe: 1, all: 2 };
+/** How much each mode lets run without asking: ask < safe < auto < all. */
+const MODE_RANK: Record<ApprovalMode, number> = { ask: 0, safe: 1, auto: 2, all: 3 };
 
 /**
  * Whether moving a session from `current` to `next` lets more tools run without asking. Only the user
@@ -46,8 +46,8 @@ export function loosensApprovals(current: ApprovalMode, next: ApprovalMode): boo
   return MODE_RANK[next] > MODE_RANK[current];
 }
 
-const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
-const SHELL = new Set(['bash', 'powershell']);
+export const READ_ONLY: ReadonlySet<string> = new Set(['read', 'grep', 'find', 'ls']);
+export const SHELL: ReadonlySet<string> = new Set(['bash', 'powershell']);
 
 /**
  * The tool whose rules a call follows: a background command is a shell command, so every gate (the approval mode, deny
@@ -56,7 +56,7 @@ const SHELL = new Set(['bash', 'powershell']);
 export const gatedToolName = (toolName: string): string => (toolName === 'start_command' ? 'bash' : toolName);
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
 /** Tools whose `path` argument names a file they are about to change. */
-const WRITE_PATH_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
+export const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
   'ask_user',
@@ -255,17 +255,21 @@ export function classify(
     return policy.mode === 'ask' ? 'ask' : 'deny';
   }
 
-  if (sessionAllowed.has(toolName) || policy.alwaysAllow.includes(toolName)) return 'allow';
+  // In auto a broad "always allow bash" would let every command past the classifier, so it is ignored there; the
+  // classifier decides each command instead. Allowing a tool for this session still lets it run.
+  if (sessionAllowed.has(toolName)) return 'allow';
+  if (policy.alwaysAllow.includes(toolName) && !(policy.mode === 'auto' && SHELL.has(toolName))) return 'allow';
 
   if (toolName.startsWith('howlness_')) return 'allow';
   if (INTERNAL_TOOLS.has(toolName)) return 'allow';
   if (UI_TOOLS.has(toolName)) return 'allow';
   if (toolName.startsWith('mcp__')) {
     if (policy.mode === 'all') return 'allow';
-    return policy.mode === 'safe' ? 'ask' : 'ask';
+    return 'ask';
   }
   if (policy.mode === 'all') return 'allow';
-  if (policy.mode === 'safe') {
+  // `auto` decides like `safe` here; the gate then sends its `ask` to the classifier instead of a card.
+  if (policy.mode === 'safe' || policy.mode === 'auto') {
     if (READ_ONLY.has(toolName)) return 'allow';
     return 'ask';
   }
@@ -349,6 +353,29 @@ export function notesWriteDenial(
   if (SHELL.has(toolName) && mentions(input.command)) return NOTES_DENIAL;
   if (WRITE_PATH_TOOLS.has(toolName) && mentions(input.path)) return NOTES_DENIAL;
   return null;
+}
+
+/** What a side chat (ADR-0058) never does: change files, run commands, or start, message or reconfigure other sessions. */
+const SIDE_CHAT_TOOL_LIST = [
+  'edit', 'write', 'bash', 'start_command', 'read_command', 'stop_command', 'task', 'run_approach',
+  'start_session', 'message_session', 'message_change_master', 'message_workspace_master', 'archive_sessions', 'configure_session',
+  'answer_question', 'retry_session', 'resume_session', 'openspec_run_stage', 'openspec_new_change',
+  'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction', 'publish_artifact',
+];
+export const SIDE_CHAT_BLOCKED: ReadonlySet<string> = new Set(SIDE_CHAT_TOOL_LIST);
+
+const SIDE_CHAT_PROMPT = 'This is a side chat: a throwaway aside the user opened next to their main session to ask something quickly. '
+  + 'It is read-only: you can read files and search, but you cannot change files, run commands or contact other sessions, so do not offer to. '
+  + 'Answer briefly and directly; the main session never sees this chat.';
+
+/** The preset a side chat runs with: the session's own, minus every tool that changes anything. */
+export function sideChatPreset<T extends Preset>(preset: T): T {
+  return {
+    ...preset,
+    ...(preset.tools?.length ? { tools: preset.tools.filter((name) => !SIDE_CHAT_BLOCKED.has(name)) } : {}),
+    excludeTools: [...new Set([...(preset.excludeTools ?? []), ...SIDE_CHAT_TOOL_LIST])],
+    systemPromptAppend: [preset.systemPromptAppend, SIDE_CHAT_PROMPT].filter(Boolean).join('\n\n'),
+  };
 }
 
 /**

@@ -44,7 +44,7 @@ the thing being read get emphasis.
   left bar, a floating menu or dialog, a text field or select, a stage's outline tag.
 - **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
   hover or focus. Tool calls in the chat have no outline or fill. The workspace header bar is borderless chrome too:
-  its OpenSpec tag, change and branch pickers, `+ New change…`, Runbook/Stop and the run-state, question and
+  its OpenSpec tag, branch and change pickers, `+ New change…`, Runbook/Stop and the run-state, question and
   sub-agent tags keep their colours and heights with no outline at rest; the pickers and buttons get a quiet hover
   fill, and keyboard focus brings the box (and focus ring) back. The right-hand side panel is the same quiet chrome:
   its maximize, panel-collapse and OpenSpec Overview header icon buttons and the artifact reader's action row are
@@ -202,12 +202,15 @@ the thing being read get emphasis.
 - **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
   prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
   header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
-- **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
+- **An OpenSpec workspace picks its change in the top bar, after its branch.** The header reads name, `openspec` tag,
+  branch picker, change picker, `+ New change…`. A chip right of the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
   marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
   short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current
   branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
-  Picking an archived change switches the view only and never checks out a branch.
+  Picking an archived change switches the view only and never checks out a branch. A saved pick whose change is not in
+  the checked-out branch (it lives on another one) is kept: the chip reads "Waiting for <change>", the Overview says so
+  in one sentence, and no other change is shown in its place (ADR-0064).
 - **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
   change's sessions at once, since the row can start again. Stop all, in the group's header line, asks first
   (`confirmAction`) with the count of sessions and changes.
@@ -316,6 +319,10 @@ the thing being read get emphasis.
   its button past a one-line neighbour (`controls.css`: a note-bearing `Button` is the md height, never `auto`). Build
   the row from the kit's `Button`; a row that needs the primary Next look matches that height and type size instead of
   hand-rolling its own padding and line-height.
+- **The OpenSpec store's pull request is a Specs lane, always the top lane of the graph (ADR-0060).** Steps Commit, Push,
+  PR, CI, Merge; no Link pill and no Local or K8s rows. It is drawn apart from code lanes: a dashed band with a solid left
+  edge, a tinted background and the trunk's hue, and a head "Specs · repo · branch". When the store is itself a target
+  repo no second lane is drawn. The header has no GitHub icon for the store's PR any more; the lane's PR step is the way in.
 - **A graph step's detail opens inside its own lane.** One detail per repo lane, under that lane's steps and bounded by
   its band (the lane grows, the lanes below move down with it); picking another step on the same repo replaces it,
   picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The
@@ -451,8 +458,19 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
+- **The rail selects like a file explorer.** Ctrl (Cmd on macOS) + click on a session row ticks it and starts select mode
+  when it is not on; Shift + click ticks the rows from the last one clicked to this one, in the order on screen (rows of
+  a folded group are skipped), and Ctrl + Shift adds that range to what is ticked. With no row clicked yet (select mode
+  off, or just started), Shift + click measures from the open session, so it starts select mode with that whole range
+  ticked; when the open session is not among the rows on screen it ticks only the clicked row. Inside select mode a plain click
+  still toggles one row, and Ctrl/Cmd + A ticks every row on screen unless the user is typing. Outside select mode a
+  plain click opens the session. Shift + click never stretches a text selection over the rows.
+- **The Session artifacts list deletes in bulk, with a count.** Select ticks cards (Select all / Select none, Esc or
+  Cancel leaves) and Delete removes them; Delete all removes every artifact the panel lists. Both ask first through
+  `confirmAction`, naming the count, and delete nothing without a yes. The toolbar shows only while the index has
+  two or more artifacts; the Workspace artifacts tab has no bulk controls.
 - **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
-  Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted, and Delete
+  Clear… (the same Clear view / Delete history dialog as the chat header's Clear… button): they cannot be archived or deleted, and Delete
   history clears the conversation in place so the lead stays in the rail, empty, with its place and settings; its own
   cost and token totals reset, while a Change Master's spend stays in its change's total (ADR-0051).
 - **An archived change keeps its Change Master, read-only.** An archived OpenSpec change that still has sessions shows
@@ -488,6 +506,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **Places on the left, attention on the right.** The top bar has the pages on the left; on the right only what needs the user, Search,
   help and Settings. Rare things wait in the ? menu or in search, Ctrl P (ADR-0033). Everything that waits for the user, in any workspace, is
   in Needs you.
+- **The Copilot plan's usage is always in view.** The top bar's status text shows `Copilot N% used` with a thin bar, on
+  every page, turning warning and then danger as it runs low; the tooltip has the exact figures and the reset date. It
+  is shown once, there, not again in the composer (ADR-0055).
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
   shows as a tab. OpenSpec validate is always in the row of an OpenSpec workspace, never under More.
 - **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,
@@ -610,6 +631,16 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 ## PR reviews
 
 - The list holds what the user added. It never suggests pull requests on its own.
+- A Jira issue and its pull requests are one group: the issue is a toned band (its key and a PR count, one click opens
+  it on Jira), the pull requests hang from it on a hairline rail, and a gap sets one group from the next. Pull requests
+  with no issue sit under a "No Jira issue" band once any group exists, so no row floats between groups.
+- A band of two or more pull requests has a quiet "Review all with AI" icon button (a small popover: standard or deep,
+  then Start). Under the band, one line ("Compared" and its state) opens the comparison: verdict, each pull request,
+  each Jira acceptance criterion with the pull requests that cover it, and findings across pull requests. It reads the
+  Jira acceptance criteria; when it cannot, a notice at the top of the comparison says why and offers Try again and
+  Review anyway. It never posts: posting stays on each pull request, and "Review with AI" there works as always.
+- Cost sits in three places only: a chip in the review header, a "repo #n · cost" sub-line on a row, and the Jira band
+  total. The Copilot backend counts in credits, every other backend in dollars; with no priced cost nothing is drawn.
 - One screen, read top to bottom: the AI's summary, then every file. What the AI found and what people said sit under
   the line they are about; the panel beside the diff lists them, and a click there moves the diff.
 - A finding is decided where it is read: Add to review, Edit, Ask AI, Dismiss. Once decided it folds to one line that

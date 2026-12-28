@@ -11,7 +11,7 @@ import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
-import { pickedChange } from './changePick';
+import { changeView } from './changePick';
 import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -68,7 +68,8 @@ $effect(() => {
   if (change) progressView.choose(scopeId, change, false);
 });
 
-const selected = $derived(pickedChange(progressView.pick(scopeId), overview?.changes ?? [], overview?.archived ?? []));
+const view = $derived(changeView(progressView.pick(scopeId), overview?.changes ?? null, overview?.archived ?? []));
+const selected = $derived(view.id);
 
 $effect(() => {
   const change = selected;
@@ -128,6 +129,8 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
             <Loading what="the change" />
           {:else if overview.changes.length === 0 && overview.archived.length === 0}
             <EmptyState line>No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
+          {:else if view.waiting}
+            <EmptyState line>Waiting for <strong>{view.waiting}</strong>. It is not in the checked-out branch yet. Switch to its branch, or pick another change in the workspace header above.</EmptyState>
           {:else}
             <div class="os-progress-stack">
               {#if detail}

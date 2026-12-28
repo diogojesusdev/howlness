@@ -1,11 +1,13 @@
 <script lang="ts">
 import Loading from '../../ui/Loading.svelte';
 /** The pull requests being reviewed, and the ways to bring one in: a link, a Jira key, or a repository. */
-import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewJiraImport } from '@howlness/protocol';
+import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewCost, ReviewJiraImport } from '@howlness/protocol';
 import { api } from '../../api';
+import { REPO_SEARCH_PAUSE_MS, repoSearchReady } from '../../repoList';
 import { jiraUrl } from '../../chips';
 import { desk, errorText } from '../../review/desk.svelte';
-import { plainTitle, reviewStatus } from '../../review/model';
+import { groupStatus, plainTitle, reviewStatus } from '../../review/model';
+import { costLabel, costTitle, jiraCost } from '../../reviewCost';
 import { groupReviewsByJira } from '../../reviewJira';
 import { openExternal } from '../../shell';
 import { store } from '../../store.svelte';
@@ -18,6 +20,7 @@ import MenuItem from '../../ui/MenuItem.svelte';
 import Select from '../../ui/Select.svelte';
 import Icon from '../Icon.svelte';
 import Spinner from '../Spinner.svelte';
+import ReviewAll from './ReviewAll.svelte';
 import ReviewFiles from './ReviewFiles.svelte';
 
 let { onCollapse }: { onCollapse: () => void } = $props();
@@ -35,6 +38,8 @@ const adding = $derived(desk.adding);
 const showAdd = $derived(adding || store.reviews.length === 0);
 const isLink = $derived(/\/pull\/\d+/.test(text));
 const isJira = $derived(!isLink && /[A-Za-z][A-Za-z0-9]+-\d+/.test(text));
+
+const countLabel = (count: number) => `${count} ${count === 1 ? 'PR' : 'PRs'}`;
 
 function toggleAdd(): void {
   desk.adding = !desk.adding;
@@ -94,6 +99,8 @@ let searching = $state(false);
 $effect(() => {
   if (!browsing) return;
   const query = repoQuery;
+  // Under 3 characters the list stays as it is: a search from 1-2 letters costs a rate-limited call and finds little.
+  if (query.trim() && !repoSearchReady(query)) { searching = false; return; }
   let live = true;
   searching = true;
   const timer = setTimeout(async () => {
@@ -105,7 +112,7 @@ $effect(() => {
     } finally {
       if (live) searching = false;
     }
-  }, 250);
+  }, query.trim() ? REPO_SEARCH_PAUSE_MS : 0);
   return () => { live = false; clearTimeout(timer); };
 });
 
@@ -131,15 +138,21 @@ function menuFor(event: MouseEvent, id: string): void {
 
 <svelte:window onclick={() => (openMenu = null)} />
 
+{#snippet groupFacts(count: number, spent: ReviewCost | null)}
+  {#if spent}<span class="rv-group-count rv-cost" data-tip={costTitle(spent, 'Spent on AI reviews of this Jira item')}>{costLabel(spent)}</span>{/if}
+  <span class="rv-group-count">{countLabel(count)}</span>
+{/snippet}
+
 {#snippet row(review: Review)}
   {@const current = review.id === desk.review?.id}
   {@const status = reviewStatus(review, current ? store.drafts : [])}
   {@const listed = desk.listed.includes(review.id)}
+  {@const spent = costLabel(review.cost)}
   <div class="rv-pull" class:listed class:on={current}>
   <div class="rv-row" class:on={current} data-review={review.id}>
     <button type="button" class="rv-row-main" aria-current={current ? 'true' : undefined} data-tip={`${review.title}\n${review.repo} #${review.number}`} onclick={() => desk.open(review.id)}>
       <span class="rv-row-title">{plainTitle(review.title)}</span>
-      <span class="rv-row-sub"><span class="rv-cut">{review.repo.split('/').pop()} #{review.number}</span><span class={`rv-state ${status.tone}`}>{#if status.tone === 'live'}<Spinner size={10} />{/if}{status.text}</span></span>
+      <span class="rv-row-sub"><span class="rv-cut">{review.repo.split('/').pop()} #{review.number}{#if spent}{` · ${spent}`}{/if}</span><span class={`rv-state ${status.tone}`}>{#if status.tone === 'live'}<Spinner size={10} />{/if}{status.text}</span></span>
     </button>
     <span class="rv-row-more" class:open={openMenu === review.id}>
       <IconButton bare size="sm" icon="more" label={`More for ${review.repo} #${review.number}`} expanded={openMenu === review.id} busy={!!desk.busy[`remove:${review.id}`]} onclick={(event: MouseEvent) => menuFor(event, review.id)} />
@@ -190,12 +203,31 @@ function menuFor(event: MouseEvent, id: string): void {
     {#if store.reviews.length}<h3 class="rv-label">In review</h3>{/if}
   {/if}
   {#each groups.groups as group (group.key)}
-    <div role="group" aria-label={`${group.key} pull requests`}>
-      {#if jiraUrl(group.key, { jiraBase })}
-        <button type="button" class="rv-label rv-jira" aria-label={`Open Jira issue ${group.key}`} data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => { const url = jiraUrl(group.key, { jiraBase }); if (url) void openExternal(url); }}><Icon name="jira" size={11} />{group.key}</button>
-      {:else}<h3 class="rv-label rv-jira"><Icon name="jira" size={11} />{group.key}</h3>{/if}
-      {#each group.reviews as review (review.id)}{@render row(review)}{/each}
+    {@const jiraGroups = store.reviewGroups.filter((item) => item.key === group.key)}
+    {@const spent = jiraCost(group.reviews, jiraGroups)}
+    {@const latest = desk.groupFor(group.key)}
+    {@const latestStatus = latest ? groupStatus(latest) : null}
+    <div class="rv-group" role="group" aria-label={`${group.key} pull requests`}>
+      <div class="rv-group-band">
+        {#if jiraUrl(group.key, { jiraBase })}
+          <button type="button" class="rv-group-head" aria-label={`Open Jira issue ${group.key}`} data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => { const url = jiraUrl(group.key, { jiraBase }); if (url) void openExternal(url); }}><Icon name="jira" size={12} /><span class="rv-cut">{group.key}</span><span class="grow"></span>{@render groupFacts(group.reviews.length, spent)}</button>
+        {:else}<h3 class="rv-group-head"><Icon name="jira" size={12} /><span class="rv-cut">{group.key}</span><span class="grow"></span>{@render groupFacts(group.reviews.length, spent)}</h3>{/if}
+        {#if group.reviews.length > 1}<ReviewAll key={group.key} reviews={group.reviews} />{/if}
+      </div>
+      {#if latest && latestStatus}
+        <button type="button" class="rv-group-status" class:on={desk.groupKey === group.key} aria-current={desk.groupKey === group.key ? 'true' : undefined} data-tip="Show how the pull requests compare" onclick={() => desk.showGroup(group.key)}>
+          <Icon name="scan-search" size={12} /><span class="rv-cut">Compared</span><span class="grow"></span><span class={`rv-state ${latestStatus.tone}`}>{#if latestStatus.tone === 'live'}<Spinner size={10} />{/if}{latestStatus.text}</span>
+        </button>
+      {/if}
+      <div class="rv-group-rows">{#each group.reviews as review (review.id)}{@render row(review)}{/each}</div>
     </div>
   {/each}
-  {#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}
+  {#if groups.groups.length && groups.ungrouped.length}
+    <div class="rv-group" role="group" aria-label="Pull requests with no Jira issue">
+      <h3 class="rv-group-head"><span class="rv-cut">No Jira issue</span><span class="grow"></span><span class="rv-group-count">{countLabel(groups.ungrouped.length)}</span></h3>
+      <div class="rv-group-rows">{#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}</div>
+    </div>
+  {:else}
+    {#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}
+  {/if}
 </div>

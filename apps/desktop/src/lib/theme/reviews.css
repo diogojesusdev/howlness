@@ -10,7 +10,7 @@
 .rv .rv-title, .rv .rv-label { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
 .rv-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-quiet, .rv-note { color: var(--muted); font-size: var(--type-hint); }
-.rv-note { padding: 2px 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.rv-note { padding: 2px 10px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
 .rv-note.err { color: var(--error-bright); }
 .rv-more { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); cursor: pointer; }
 .rv-more:hover { color: var(--text); }
@@ -43,23 +43,44 @@
 .rv-add > .rv-more { justify-self: start; }
 .rv-add-field { display: flex; gap: 6px; }
 .rv-add-field > input { flex: 1; min-width: 0; }
-.rv-jira { width: 100%; border: 0; background: none; text-align: left; }
-button.rv-jira { cursor: pointer; }
-button.rv-jira:hover { color: var(--text); }
+/* A Jira issue and its pull requests are one group: the issue is a toned band with its count, the pull requests hang from
+   it on a hairline rail, and a gap sets one group apart from the next. */
+.rv .rv-group-head { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
+.rv-group + .rv-group { margin-top: 10px; }
+.rv-group-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 0 10px; border: 0; background: var(--surface-field); color: var(--text); font-size: var(--type-control); font-weight: 600; text-align: left; }
+button.rv-group-head { cursor: pointer; }
+button.rv-group-head:hover { background: var(--surface-hover); color: var(--text-bright); }
+.rv-group-count { flex: none; color: var(--faint); font-size: var(--type-hint); font-weight: 400; }
+/* The band is the issue's head plus its "Review all with AI" button; under it, one quiet line shows the comparison. */
+.rv-group-band { display: flex; align-items: center; gap: 2px; padding-right: 4px; background: var(--surface-field); }
+.rv-group-band > .rv-group-head { flex: 1; min-width: 0; width: auto; background: none; }
+.rv-group-status { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 0 10px; border: 0; border-left: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); text-align: left; cursor: pointer; }
+.rv-group-status:hover { background: var(--surface-hover); }
+.rv-group-status.on { border-left-color: var(--primary); background: var(--surface-selected); }
+.rv-group-rows { margin-left: 15px; border-left: 1px solid var(--hairline); }
 /* A listed pull request and its files read as one card: one edge down both, the files indented under the title. */
 .rv-pull.listed { margin-bottom: 4px; border-left: 2px solid var(--border-strong); background: var(--surface-sunken); }
 .rv-pull.listed.on { border-left-color: var(--primary); }
 .rv-pull.listed .rv-row-main { border-left: 0; padding-left: 10px; }
 .rv-files { padding: 0 0 4px 12px; }
-.rv .rv-files-count { display: flex; justify-content: space-between; gap: 8px; padding: 3px 10px 1px 6px; color: var(--faint); }
-.rv-file-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 10px 2px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rv .rv-files-count { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 26px; padding: 0 10px 0 6px; color: var(--faint); }
+.rv-files-viewed { display: inline-flex; align-items: center; gap: 2px; }
+.rv-file-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 10px 2px calc(6px + var(--depth, 0) * 12px); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rv-file-row:hover { background: var(--surface-hover); }
 .rv-file-row.on { background: var(--surface-selected); }
 .rv-file-row.viewed .rv-path { opacity: .6; }
+.rv-folder-row { color: var(--muted); }
+.rv-folder-row > svg { flex: none; width: 13px; }
 .rv-tick { flex: none; width: 13px; display: inline-flex; color: var(--ok); }
 .rv-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-name { display: flex; }
+.rv-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rv-tail { flex: none; }
 .rv-dir { color: var(--faint); }
+.rv-folder-row .rv-dir { color: var(--muted); }
+.rv-progress, .rv-change { flex: none; color: var(--faint); font-size: var(--type-hint); }
 .rv-dot { flex: none; min-width: 16px; text-align: center; font-size: var(--type-hint); font-weight: 700; }
+.rv-layer { flex: none; display: inline-flex; justify-content: flex-end; min-width: 24px; }
 
 /* ---- the pull request ---- */
 .rv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; container: rv-main / inline-size; }
@@ -74,10 +95,9 @@ button.rv-jira:hover { color: var(--text); }
 .rv-fact.link:hover { color: var(--text); text-decoration: underline; }
 .rv-fact.good { color: var(--ok); }
 .rv-fact.bad, .rv-check.bad { color: var(--error-bright); }
-.rv-head-tools { flex: none; display: inline-flex; }
+.rv-head-tools { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.rv-cost { padding-right: 6px; font-variant-numeric: tabular-nums; }
 .rv-head-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-.rv-split { display: inline-flex; }
-.rv-split .ws-btn-icon { margin-left: -1px; }
 .rv-head-actions .rv-finish-open { height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; }
 .rv-n { margin-left: 6px; font-weight: 700; }
 .rv .tp-tabs { align-items: stretch; }
@@ -88,10 +108,31 @@ button.rv-jira:hover { color: var(--text); }
 .rv-strip { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 1px solid var(--border); color: var(--text); background: var(--surface-highlight); }
 .rv-strip.live { background: color-mix(in srgb, var(--running) 8%, transparent); }
 .rv-strip.bad { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.rv-strip .rv-wrap { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .rv-work { flex: 1; min-height: 0; min-width: 0; display: flex; }
+
+/* ---- Review all with AI: the pull requests of a Jira item, read together ---- */
+.rv-gv-body { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 0 16px; max-width: 100ch; }
+.rv-gv-sec { display: grid; padding-bottom: 6px; }
+.rv-gv-sec > .rv-verdict, .rv-gv-sec > .rv-summary { padding: 0 12px; }
+.rv-gv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rv-gv-row:hover:not(:disabled) { background: var(--surface-hover); }
+.rv-gv-row:disabled { cursor: default; color: var(--muted); }
+.rv-gv-ac, .rv-gv-find { display: flex; align-items: flex-start; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--hairline); }
+.rv-gv-ac > .rv-state { width: 84px; line-height: 20px; }
+.rv-gv-find > .rv-sev { width: 50px; line-height: 20px; }
+.rv-gv-text { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; line-height: 1.45; }
+.rv-gv-find > :is(.rv-btn, button) { flex: none; }
+.rv-gv-body > .rv-note { padding: 8px 12px 0; }
+@container rv-main (max-width: 560px) {
+  .rv-gv-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rv-gv-row > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  .rv-gv-ac, .rv-gv-find { flex-wrap: wrap; gap: 4px 12px; }
+}
 
 /* ---- the popovers: start a review, finish it ---- */
 .rv-pop { width: 340px; }
+.rv-pop.rv-roles { width: 440px; }
 .rv-pop.rv-finish { width: 420px; }
 .rv-form { display: grid; gap: 10px; padding: 4px; }
 .rv-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -100,6 +141,12 @@ button.rv-jira:hover { color: var(--text); }
 .rv-choices label span { grid-column: 2; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; }
 .rv-choices label:hover { background: var(--surface-hover); }
 .rv-choices label.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.rv-stack { display: grid; gap: 10px; }
+.rv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rv-roles .rv-form-foot { position: sticky; bottom: -8px; margin: 0 -4px -4px; padding: 8px 4px; border-top: 1px solid var(--hairline); background: var(--surface-raised); }
+.rv-role { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.rv-role-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rv-role-head strong { font-size: var(--type-control); font-weight: 600; }
 .rv-form .rv-note { padding: 0; }
 .rv-sent { display: grid; max-height: 200px; overflow-y: auto; }
 .rv-sent-row { display: flex; align-items: center; min-width: 0; }
@@ -112,7 +159,7 @@ button.rv-jira:hover { color: var(--text); }
 .rv-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: var(--type-hint); line-height: 1.4; }
 
 /* ---- the diff ---- */
-.rv-scroll { flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; container: rv-diff / inline-size; }
+.rv-scroll { --rv-band: 26px; flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; container: rv-diff / inline-size; }
 .rv-intro { display: grid; gap: 8px; padding: 12px 16px; max-width: 92ch; }
 .rv-verdict { display: flex; align-items: center; gap: 6px; }
 .rv-verdict .ok { color: var(--ok); }
@@ -123,7 +170,17 @@ button.rv-jira:hover { color: var(--text); }
 .rv-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 16px !important; color: var(--muted); }
 p.rv-empty { display: flex; justify-content: center; }
 .rv-file { border-top: 1px solid var(--border); }
-.rv-file-head { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 0; background: var(--surface-panel); border-bottom: 1px solid var(--border); }
+.rv-file-head, .rv-folder-band { position: sticky; top: 0; z-index: 4; }
+.rv-file-head { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 0; background: var(--surface-panel); border-bottom: 1px solid var(--border); }
+/* Files of one folder sit under a band naming it; the band stays at the top while they scroll, their headers under it. */
+.rv-folder-band { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: var(--rv-band); padding: 0 12px 0 10px; border-top: 1px solid var(--border); background: var(--surface-field); color: var(--muted); font-size: var(--type-hint); }
+/* One above the file headers, so the header of a file scrolling out never covers the band. */
+.rv-folder-band { z-index: calc(4 + var(--layer-raised)); }
+.rv-folder-band .rv-path { flex: 1; }
+.rv-folder-band .rv-base { color: var(--text); font-weight: 600; }
+.rv-folder-band + .rv-file { border-top-color: var(--hairline); }
+.rv-folder.banded .rv-file-head { top: var(--rv-band); }
+.rv-folder.banded .rv-file { scroll-margin-top: var(--rv-band); }
 .rv-file.folded .rv-file-head { border-bottom: 0; }
 .rv-file-name { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 7px; padding: 0 0 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rv-file-name:hover .rv-base { text-decoration: underline; }

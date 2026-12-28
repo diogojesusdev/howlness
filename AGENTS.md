@@ -252,7 +252,7 @@ For individual entries it:
 2. **Checks** the *rebased* tree, scoped to what changed (`scripts/lib/landing-checks.mjs`) and **in parallel**, so
    the wall time is about the slowest step, not the sum. A step that already passed on the identical tree is
    skipped. When up to three test files of a suite fail, those files run once more, alone, after the other checks: failing
-   again fails the landing, and passing lands it but `land-status` lists them as `flaky (passed on retry)` (ADR-0056). If
+   again fails the landing, and passing lands it but `land-status` lists them as `flaky (passed on retry)` (ADR-0066). If
    your landing lists one, name it in your report; if your change touched that area, fix it.
 
    | Changed | Steps (run together) | Expected |

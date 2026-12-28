@@ -14,6 +14,7 @@ import {
   judgePrompt,
   readFindings,
   reviewerPrompt,
+  slotConfiguration,
   type ReviewGithub,
   type ReviewSessionPort,
 } from '../src/reviews.js';
@@ -146,6 +147,7 @@ function setup(options: { folderFor?: { scope: Scope; host: string; repo: string
     } as never, port, {
       github: fakeGithub,
       pollMs: 5,
+      orderWaitMs: 50,
       searchJira: async (key) => {
         jiraSearches.push(key);
         return jiraHits;
@@ -617,6 +619,51 @@ describe('review runs', () => {
     expect(run.slots?.map((slot) => slot.state)).toEqual(['done', 'error', 'done']);
   });
 
+  it('a complex review can run each role on its own configuration, falling back to the shared one', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const configuration: ReviewConfiguration = {
+      backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/shared', thinking: 'high', contextTier: 'default',
+      roles: {
+        a: { model: 'copilot/fast', thinking: 'low' },
+        judge: { presetId: 'judge', model: 'copilot/strong', thinking: 'max', contextTier: 'long_context' },
+      },
+    };
+    const complex = await t.store.start(review.id, 'complex', undefined, configuration);
+    await wait(() => t.started.length === 2);
+    write(reviewFolder(review.id, complex.id, 'a'), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, complex.id, 'b'), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    t.end('s1');
+    t.end('s2');
+    await wait(() => t.started.length === 3);
+    expect(t.started.map((session) => session.configuration)).toEqual([
+      { backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/fast', thinking: 'low', contextTier: 'default' },
+      { backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/shared', thinking: 'high', contextTier: 'default' },
+      { backend: 'copilot', presetId: 'judge', model: 'copilot/strong', thinking: 'max', contextTier: 'long_context' },
+    ]);
+    expect(t.store.get(review.id).runs[0]?.configuration).toEqual(configuration);
+    await t.store.stop(review.id, complex.id);
+  });
+
+  it('a single review ignores per-role configuration', () => {
+    const configuration: ReviewConfiguration = { backend: 'copilot', model: 'copilot/shared', roles: { judge: { model: 'copilot/strong' } } };
+    expect(slotConfiguration(configuration, 'review')).toEqual({ backend: 'copilot', model: 'copilot/shared' });
+    expect(slotConfiguration({ model: 'copilot/shared' }, 'judge')).toEqual({ model: 'copilot/shared' });
+    expect(slotConfiguration(undefined, 'a')).toBeUndefined();
+  });
+
+  it('rejects a per-role configuration that is malformed or picks its own backend', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const bad = (roles: unknown) => t.store.start(review.id, 'complex', undefined, { roles } as ReviewConfiguration);
+    await expect(bad({ boss: { model: 'x' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ a: { backend: 'openrouter' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ judge: { model: '  ' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ b: { contextTier: 'huge' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad([])).rejects.toMatchObject({ status: 400 });
+    expect(t.started).toHaveLength(0);
+  });
+
   it('stopping a run stops its sessions and ends it as stopped', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
@@ -740,6 +787,48 @@ describe('submitting and the posted list', () => {
     await t.store.submit(review.id, { event: 'COMMENT', force: true });
     expect(t.submitted).toHaveLength(1);
     expect(t.store.get(review.id).posted[0]!.sha).toBe(NEW_SHA);
+  });
+});
+
+describe('reading order of the diff', () => {
+  const diffOf = (file: string, body: string[], added = false) => ({
+    path: file, added: body.length, removed: 0,
+    patch: [`diff --git a/${file} b/${file}`, ...(added ? ['new file mode 100644'] : []), `--- a/${file}`, `+++ b/${file}`, `@@ -1,1 +1,${body.length} @@`, ...body.map((line) => `+${line}`)].join('\n'),
+  });
+  const pr = () => [
+    diffOf('src/a.ts', ['export const c = 1;']),
+    diffOf('src/b.ts', ['export const b = () => 2;'], true),
+    diffOf('README.md', ['# Widgets'], true),
+  ];
+
+  it('attaches the order, reading only the changed code files that are not new at the head commit', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const asked: Array<{ sha: string; paths: readonly string[] }> = [];
+    t.fakeGithub.prDiff = async () => pr();
+    t.fakeGithub.filesAtCommit = async ({ sha, paths: wanted }) => {
+      asked.push({ sha, paths: wanted });
+      return new Map([['src/a.ts', "import { b } from './b';\nexport const a = b;\n"]]);
+    };
+    const files = await t.store.diff(review.id);
+    expect(asked).toEqual([{ sha: SHA, paths: ['src/a.ts'] }]);
+    expect(files.map((file) => [file.path, file.order?.layer, file.order?.rank])).toEqual([['src/a.ts', 1, 1], ['src/b.ts', 2, 2], ['README.md', 0, 0]]);
+  });
+
+  it('answers in path order when the head files are slow, then has the order on the next load', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    let reads = 0;
+    t.fakeGithub.prDiff = async () => pr();
+    t.fakeGithub.filesAtCommit = async () => {
+      reads += 1;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return new Map();
+    };
+    expect((await t.store.diff(review.id)).some((file) => file.order)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await t.store.diff(review.id)).every((file) => file.order)).toBe(true);
+    expect(reads).toBe(1);
   });
 });
 

@@ -3,7 +3,7 @@ import { HEADLESS, HeadlessTurns } from './headless.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -12,6 +12,7 @@ import { ensureDir } from './store.js';
 import { SettingsStore, deepSeekKey, deepSeekKeyHint, deepSeekKeyProblem, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useDeepSeekKey, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
+import { INSTRUCTIONS_FILE, instructionsEtag, memberRepo, readInstructions, refreshInstructions, writeInstructions } from './multi-repo.js';
 import { adoptShellPath } from './shell-path.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
@@ -24,6 +25,8 @@ import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
 import { CopilotQuotaMeter } from './copilot/quota.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
+import { ReviewCosts } from './review-cost.js';
+import { ReviewGroups } from './review-groups.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listFiles, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
@@ -171,6 +174,10 @@ async function main(): Promise<void> {
     },
     onChange: (quota) => hub.publish({ type: 'copilot.quota', sessionId: '', quota }),
   });
+  // The window reads the state once as it opens, usually before the first probe of the CLI has finished, so the
+  // figure cannot wait for a later state read: every probe of the CLI's status (boot, a re-check, signing in or out)
+  // lets the meter read again when the host changed or no figure is known.
+  copilot.onStatus(() => copilotQuota.touch());
   hub.subscribe((event) => {
     if (event.type === 'run.end' && sessions.summaries().some((item) => item.id === event.sessionId && item.backend === 'copilot')) {
       copilotQuota.afterTurn();
@@ -218,6 +225,13 @@ async function main(): Promise<void> {
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions), {
     onFindings: (input) => sessions.hookReviewFindings(input),
     searchJira: (key) => hosts.searchJira(key),
+    criteria: (key, options) => jiraRefs.get(key, options),
+  });
+  // What reviews and review groups cost: their sessions (sub-agents and side chats included) plus what deleted ones cost.
+  const reviewCosts = new ReviewCosts({ sessions: () => [...sessions.summaries(), ...sessions.sideChats()] });
+  sessions.addRemoveListener((removed, all) => reviewCosts.keep(removed, all));
+  const reviewGroups = new ReviewGroups({
+    reviews, sessions: reviewSessionPort(sessions), criteria: (key, options) => jiraRefs.get(key, options), costs: reviewCosts,
   });
   const cliInstaller = new CliInstaller();
   const feedback = feedbackService();
@@ -275,6 +289,7 @@ async function main(): Promise<void> {
       copilotQuota: copilotQuota.cached(),
       scopes: scopes.list(),
       sessions: sessions.summaries(),
+      sideChats: sessions.sideChats(),
       runs: await runs.list(scopes.list().map((scope) => scope.id)),
       // The catalogue every picker reads: only the models the backend allows (see Settings.allowedModels). The Settings
       // editor asks /api/models?all=1 for the full one, and nothing else does.
@@ -286,12 +301,31 @@ async function main(): Promise<void> {
     };
   };
 
+  /** A multi-repo workspace by id, or a 404/400. */
+  const groupScope = (id: string) => {
+    const scope = scopes.get(id);
+    if (!scope) throw new HttpError(404, 'scope not found');
+    if (!scope.members) throw new HttpError(400, `${scope.label} is not a multi-repo workspace`);
+    return scope;
+  };
+
+  /** Rewrites the generated block of a multi-repo workspace's instructions (the rest stays the user's) and returns the text. */
+  const syncInstructions = (groupId: string): string => {
+    const group = groupScope(groupId);
+    const previous = readInstructions(group.path);
+    const next = refreshInstructions(previous, group.label, scopes.membersOf(group).map(memberRepo));
+    if (next !== previous) writeInstructions(group.path, next);
+    return next;
+  };
+
   /** The workspace's one Workspace Master, created idle on first use (POST /api/scopes/:id/workspace-master, and its legacy /orchestrator path). */
   const ensureWorkspaceMasterRoute = async ({ params, body }: { params: Record<string, string>; body: unknown }) => {
     const scope = scopes.get(params.id!);
     if (!scope) throw new HttpError(404, 'scope not found');
     // The app's own folder holds the sessions that belong to no workspace: no Workspace Master leads it.
     if (scope.internal) throw new HttpError(409, NO_WORKSPACE_MASTER);
+    // A multi-repo workspace has none either: each of its repos keeps its own (ADR-0062).
+    if (scope.members) throw new HttpError(409, 'A multi-repo workspace has no Workspace Master: open the one of a repo inside it');
     const input = body ? jsonBody<{
       model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
       contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
@@ -683,7 +717,44 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       return scope;
     })
-    .delete('/api/scopes/:id', ({ params }) => ({ removed: scopes.remove(params.id) }))
+    .delete('/api/scopes/:id', ({ params }) => {
+      const group = scopes.workspaceOf(params.id!);
+      const removed = scopes.remove(params.id);
+      if (removed && group && group.id !== params.id) syncInstructions(group.id);
+      return { removed };
+    })
+    // Multi-repo workspaces (ADR-0062): a folder the app owns, listing repos that stay normal workspaces.
+    .post('/api/scopes/multi-repo', ({ body }) => {
+      const input = jsonBody<{ label?: string; members?: string[] }>(body);
+      const group = scopes.createGroup(input);
+      for (const member of scopes.membersOf(group)) void scopes.prepare(member);
+      syncInstructions(group.id);
+      return group;
+    })
+    .put('/api/scopes/:id/members', ({ params, body }) => {
+      const group = scopes.setMembers(params.id!, jsonBody<{ members?: string[] }>(body).members);
+      for (const member of scopes.membersOf(group)) void scopes.prepare(member);
+      syncInstructions(group.id);
+      return group;
+    })
+    .get('/api/scopes/:id/instructions', ({ params }) => {
+      const group = groupScope(params.id!);
+      const text = syncInstructions(group.id);
+      return { text, etag: instructionsEtag(text), path: path.join(group.path, INSTRUCTIONS_FILE) };
+    })
+    .put('/api/scopes/:id/instructions', ({ params, body }) => {
+      const group = groupScope(params.id!);
+      const input = jsonBody<{ text?: string; etag?: string; force?: boolean }>(body);
+      const text = String(input.text ?? '');
+      if (text.length > 200_000) throw new HttpError(413, 'The instructions can have at most 200,000 characters');
+      const current = syncInstructions(group.id);
+      if (!input.force && input.etag && input.etag !== instructionsEtag(current)) {
+        throw new HttpError(409, 'The instructions changed on disk since you opened them');
+      }
+      writeInstructions(group.path, text);
+      const saved = syncInstructions(group.id);
+      return { text: saved, etag: instructionsEtag(saved), path: path.join(group.path, INSTRUCTIONS_FILE) };
+    })
     // A skill, agent or MCP server read as Markdown, and its folder shown in the file explorer: resolved by name so the
     // caller never supplies a path.
     .get('/api/resources/view', ({ url }) => viewResource(
@@ -969,6 +1040,12 @@ async function main(): Promise<void> {
       return artifacts.write(params.id!, params.artifactId!, { content: input.content, etag: input.etag, force: input.force === true }, { by: 'user', sessionId });
     })
     .delete('/api/scopes/:id/artifacts/:artifactId', ({ params }) => artifacts.remove(params.id!, params.artifactId!))
+    // Several at once (select mode, Delete all): one write and one `artifacts` event instead of one per artifact.
+    .post('/api/scopes/:id/artifacts/delete', ({ params, body }) => {
+      const input = jsonBody<{ ids?: unknown }>(body);
+      if (!Array.isArray(input.ids) || input.ids.some((id) => typeof id !== 'string')) throw new HttpError(400, 'ids must be a list of artifact ids');
+      return artifacts.removeMany(params.id!, input.ids as string[]);
+    })
 
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
@@ -1148,6 +1225,10 @@ async function main(): Promise<void> {
     // deleted (ADR-0023): its history is cleared in place and the same session stays in the rail.
     .post('/api/sessions/:id/clear-history', async ({ params }) => ({ session: await sessions.clearHistory(params.id) }))
 
+    // The side chat of a session (ADR-0058): a read-only copy to ask a quick question in, out of every list.
+    .post('/api/sessions/:id/side-chat', async ({ params, body }) => ({ session: await sessions.startSideChat(params.id, jsonBody<SideChatRequest>(body ?? {})) }))
+    .post('/api/sessions/:id/side-chat/keep', async ({ params }) => ({ session: await sessions.keepSideChat(params.id) }))
+
     // "Move to shared server" and "Duplicate to local": a session's visible history travels as a bundle with its
     // attachments, and the source stays as it was.
     .get('/api/sessions/:id/export', ({ params }) => sessions.exportSession(params.id))
@@ -1211,7 +1292,10 @@ async function main(): Promise<void> {
     })
 
     // reviews
-    .get('/api/reviews', () => reviews.list())
+    .get('/api/reviews', () => {
+      const costs = reviewCosts.all().reviews;
+      return reviews.list().map((review) => ({ ...review, cost: costs.get(review.id) ?? null }));
+    })
     .post('/api/reviews', async ({ body }) => {
       const input = jsonBody<{ url?: string; host?: string; repo?: string; number?: number }>(body);
       return reviews.add(input);
@@ -1222,6 +1306,19 @@ async function main(): Promise<void> {
     })
     .delete('/api/reviews/:id', ({ params }) => {
       reviews.remove(params.id);
+      reviewCosts.forget(params.id);
+      return { ok: true };
+    })
+    // Review all with AI (ADR-0065): every open pull request of one Jira item, then one comparison.
+    .get('/api/review-groups', () => reviewGroups.list())
+    .post('/api/review-groups', async ({ body }) => {
+      const input = jsonBody<{ key?: string; kind?: 'single' | 'complex'; configuration?: import('@howlness/protocol').ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }>(body);
+      return reviewGroups.start(String(input.key ?? ''), input);
+    })
+    .post('/api/review-groups/:id/stop', async ({ params }) => reviewGroups.stop(params.id))
+    .post('/api/review-groups/:id/resume', ({ params }) => reviewGroups.resume(params.id))
+    .delete('/api/review-groups/:id', ({ params }) => {
+      reviewGroups.remove(params.id);
       return { ok: true };
     })
     .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
@@ -1235,8 +1332,8 @@ async function main(): Promise<void> {
       return reviews.openCode(params.id, input.target, input.file, input.line, input.sha);
     })
     .post('/api/reviews/:id/runs', async ({ params, body }) => {
-      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput; configuration?: import('@howlness/protocol').ReviewConfiguration }>(body);
-      return reviews.start(params.id, input.kind ?? 'single', input.focus, input.configuration);
+      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput; configuration?: import('@howlness/protocol').ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }>(body);
+      return reviews.start(params.id, input.kind ?? 'single', input.focus, input.configuration, { withoutCriteria: input.withoutCriteria === true, refreshCriteria: input.refreshCriteria === true });
     })
     .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
     .post('/api/reviews/:id/runs/:runId/stop', async ({ params }) => reviews.stop(params.id, params.runId))
@@ -1332,6 +1429,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
+    reviewGroups.close();
     hooks?.close();
     terminals.dispose();
     await sessions.dispose();

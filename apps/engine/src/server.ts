@@ -213,7 +213,15 @@ export class ApiServer {
           : 500;
       const message = error instanceof Error ? error.message : String(error);
       if (status >= 500) console.error('[http]', method, url.pathname, error);
-      this.#send(res, status, { error: message });
+      const body: { error: string; code?: string; details?: unknown } = { error: message };
+      // A handler can name why it refused, so the page can offer the right next step (ADR-0065: criteria-missing).
+      const code = (error as { code?: unknown } | null)?.code;
+      if (status < 500 && typeof code === 'string' && /^[a-z][a-z-]*$/.test(code)) {
+        body.code = code;
+        const details = (error as { details?: unknown }).details;
+        if (details !== undefined) body.details = details;
+      }
+      this.#send(res, status, body);
     }
   }
 

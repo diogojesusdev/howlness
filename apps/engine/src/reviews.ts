@@ -6,6 +6,7 @@ import type {
   AddressedStatus,
   AddressedVerdict,
   DiffFile,
+  FileOrder,
   Finding,
   FindingSnippet,
   PostedReviewComment,
@@ -13,12 +14,14 @@ import type {
   ReviewCommentDraft,
   ReviewJiraImport,
   ReviewConfiguration,
+  ReviewCriteria,
   ReviewFile,
   ReviewFocusItem,
   ReviewFreshness,
   ReviewItemFreshness,
   ReviewRun,
   ReviewRunSlot,
+  ReviewRoleConfiguration,
   ReviewThread,
   Scope,
   SessionState,
@@ -31,6 +34,9 @@ import * as github from './github.js';
 import { exec } from './exec.js';
 import { openTarget } from './open-target.js';
 import { jiraKeyFromInput } from './jira-key.js';
+import { criteriaBlock, criteriaNotice, readCriteria, reviewJiraKeys, skipMissing, type ReviewCriteriaSource } from './review-criteria.js';
+import { createHash } from 'node:crypto';
+import { ORDER_FILE_LIMIT, isCode as isOrderCode, readingOrder, type OrderInput } from './reviewOrder.js';
 
 interface StoredReview extends Review {
   scopeId: string;
@@ -49,7 +55,7 @@ interface ReviewsFile {
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
   | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'> & Partial<Pick<typeof github,
-  'fileAtCommit' | 'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
+  'fileAtCommit' | 'filesAtCommit' | 'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -59,7 +65,9 @@ export interface ReviewSessionPort {
     title: string;
     prompt: string;
     presetId: string;
-    reviewId: string;
+    /** A review's session names its review; the session that compares a group's pull requests names the group. */
+    reviewId?: string;
+    groupId?: string;
     skills: string[];
     quotes?: string[];
     configuration?: ReviewConfiguration;
@@ -144,20 +152,27 @@ export class ReviewStore {
   #draftWrites = new Map<string, Promise<unknown>>();
   /** Files read for the lines a diff leaves out, by `<repo>:<sha>:<path>`: a commit never changes. */
   #files = new Map<string, ReviewFile>();
+  /** Reading orders by head commit and file list (ADR-0059), worked out once each. */
+  #orders = new Map<string, Promise<Map<string, FileOrder> | null>>();
+  #orderWaitMs: number;
   /** The review-finding agentic hooks: the ids of findings to drop (features/hooks). */
   #onFindings: ReviewFindingsHook | null;
   /** The Jira key search across the configured GitHub hosts (PR Reviews' Jira PBI add mode). */
   #searchJira: ReviewJiraSearch | null;
+  /** Reads a Jira issue's acceptance criteria; without it reviews run as before, with no criteria (tests). */
+  #criteria: ReviewCriteriaSource | null;
 
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>,
     sessions: ReviewSessionPort,
-    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch } = {},
+    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch; orderWaitMs?: number; criteria?: ReviewCriteriaSource } = {},
   ) {
     this.#scopes = scopes;
     this.#sessions = sessions;
+    this.#orderWaitMs = options.orderWaitMs ?? 10_000;
     this.#onFindings = options.onFindings ?? null;
     this.#searchJira = options.searchJira ?? null;
+    this.#criteria = options.criteria ?? null;
     this.#github = options.github ?? github;
     this.#pollMs = options.pollMs ?? 1000;
     this.#data = readJson<ReviewsFile>(paths.reviewsIndex(), { reviews: [], drafts: [] });
@@ -316,7 +331,47 @@ export class ReviewStore {
 
   async diff(id: string): Promise<DiffFile[]> {
     const review = this.get(id);
-    return this.#github.prDiff(ref(review));
+    const files = await this.#github.prDiff(ref(review));
+    const order = await this.#readingOrder(review, files);
+    return order?.size ? files.map((file) => (order.has(file.path) ? { ...file, order: order.get(file.path)! } : file)) : files;
+  }
+
+  /**
+   * The suggested reading order of the diff's files (ADR-0059). It waits up to `orderWaitMs` for the head files; a
+   * slower read keeps going and is cached, so this answer has no order (path order) and the next one does.
+   */
+  async #readingOrder(review: StoredReview, files: readonly DiffFile[]): Promise<Map<string, FileOrder> | null> {
+    if (!files.length || files.length > ORDER_FILE_LIMIT) return null;
+    const sha = review.headSha ?? (await this.#github.prView(ref(review)).catch(() => null))?.headRefOid ?? null;
+    const key = `${review.host}/${review.repo}:${sha}:${createHash('sha1').update(files.map((file) => file.path).join('\n')).digest('hex')}`;
+    let pending = this.#orders.get(key);
+    if (!pending) {
+      pending = this.#workOutOrder(review, sha, files).catch(() => {
+        this.#orders.delete(key);
+        return null;
+      });
+      if (this.#orders.size >= 20) this.#orders.delete(this.#orders.keys().next().value!);
+      this.#orders.set(key, pending);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), this.#orderWaitMs); });
+    try {
+      return await Promise.race([pending, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #workOutOrder(review: StoredReview, sha: string | null, files: readonly DiffFile[]): Promise<Map<string, FileOrder>> {
+    const inputs: OrderInput[] = files.map((file) => ({ path: file.path, status: patchStatus(file.patch) }));
+    // A new file is all in its patch; the others are read at the head commit, code files only.
+    for (const input of inputs) if (input.status === 'A') input.content = addedText(files.find((file) => file.path === input.path)!.patch);
+    const wanted = inputs.filter((input) => input.content === undefined && input.status !== 'D' && isOrderCode(input.path)).map((input) => input.path);
+    if (wanted.length && sha && this.#github.filesAtCommit) {
+      const read = await this.#github.filesAtCommit({ host: review.host, repo: review.repo, sha, paths: wanted });
+      for (const input of inputs) if (read.has(input.path)) input.content = read.get(input.path);
+    }
+    return readingOrder(inputs);
   }
 
   /** The whole new version of one changed file, for the lines the diff leaves out. */
@@ -473,16 +528,10 @@ export class ReviewStore {
    * Starts a review. With `focus` it is a targeted re-review: one reviewer looks
    * again only at those findings and comments, at the head as it is now.
    */
-  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration): Promise<ReviewRun> {
+  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration, options: StartOptions = {}): Promise<ReviewRun> {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
-    if (configuration) {
-      if (configuration.backend !== undefined && !['copilot', 'openrouter', 'deepseek'].includes(configuration.backend)) throw fail('Unknown review backend.');
-      for (const key of ['presetId', 'model', 'thinking'] as const) {
-        if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
-      }
-      if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
-    }
+    if (configuration) validateConfiguration(configuration);
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';
     const scope = await this.#scopeOf(review);
@@ -493,6 +542,10 @@ export class ReviewStore {
     if (pr?.headRefOid) review.headSha = pr.headRefOid;
     if (pr?.title) review.title = pr.title;
     if (pr?.headRefName) review.headRef = pr.headRefName;
+    // A targeted re-review looks at set items only; any other review is checked against its Jira item's criteria.
+    const criteria = focus ? undefined : await this.#criteriaFor(review, options);
+    // Reading Jira took a moment: someone else may have started a run meanwhile.
+    if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
     const run: ReviewRun = {
       configuration,
       id: shortId('rv'),
@@ -509,12 +562,55 @@ export class ReviewStore {
       verdict: null,
       error: null,
       ...(focus ? { focus } : {}),
+      ...(criteria ? { criteria } : {}),
     };
     review.runs.unshift(run);
     this.#trimRuns(review);
     this.#save();
     this.#drive(review, run);
     return run;
+  }
+
+  /**
+   * The acceptance criteria a run of this review is checked against: the ones a group already read, else those of the
+   * Jira keys of the pull request. When Jira cannot be read the run does not start unless the caller says to go on
+   * without them (`withoutCriteria`): the error carries `code: 'criteria-missing'` and what could not be read.
+   */
+  async #criteriaFor(review: StoredReview, options: StartOptions): Promise<ReviewCriteria | undefined> {
+    if (options.criteria) return options.criteria;
+    if (!this.#criteria) return undefined;
+    const keys = reviewJiraKeys(review);
+    if (!keys.length) return undefined;
+    const criteria = await readCriteria(keys, this.#criteria, { refresh: options.refreshCriteria });
+    if (criteria.status !== 'missing') return criteria;
+    if (options.withoutCriteria) return skipMissing(criteria);
+    throw Object.assign(fail(criteriaNotice(criteria), 424), { code: 'criteria-missing', details: criteria });
+  }
+
+  /** Reads the pull request now: its state, its head, and the newest completed whole review of that same head, if any. */
+  async pullState(id: string): Promise<{ open: boolean; headSha: string | null; fresh: ReviewRun | null }> {
+    const review = this.get(id);
+    const pr = await this.#github.prView(ref(review));
+    if (pr?.headRefOid) review.headSha = pr.headRefOid;
+    if (pr?.title) review.title = pr.title;
+    if (pr?.headRefName) review.headRef = pr.headRefName;
+    this.#save();
+    return { open: !pr?.state || pr.state === 'OPEN', headSha: review.headSha ?? null, fresh: this.freshRun(id) };
+  }
+
+  /** The newest completed whole review whose head is the head the pull request has now. A targeted re-review is partial: it never counts. */
+  freshRun(id: string): ReviewRun | null {
+    const review = this.get(id);
+    const latest = review.runs.find((run) => run.state === 'done' && !run.focus);
+    return latest && !!latest.headSha && latest.headSha === review.headSha ? latest : null;
+  }
+
+  /** The folder and workspace a review's agents work in, at the head as it is now. */
+  async workspace(id: string): Promise<{ scope: Scope; cwd: string }> {
+    const review = this.get(id);
+    const scope = await this.#scopeOf(review);
+    if (!scope) throw fail('scope not found', 404);
+    return { scope, cwd: await this.#cwdAt(review, scope, review.headSha) };
   }
 
   /** Turns the ids a caller picked into what the reviewer is asked to look at again. */
@@ -700,7 +796,7 @@ export class ReviewStore {
         presetId: 'code-reviewer',
         reviewId: review.id,
         skills: ['pr-review'],
-        configuration: run.configuration,
+        configuration: slotConfiguration(run.configuration, slot.slot),
       });
       if (!run.sessionIds.includes(slot.sessionId)) run.sessionIds.push(slot.sessionId);
       if (slot.slot === 'judge') run.judgeSessionId = slot.sessionId;
@@ -1331,8 +1427,48 @@ function normalize<T extends Review & { scopeId: string }>(review: T): T & Store
 }
 
 const ref = (review: Review) => ({ host: review.host, repo: review.repo, number: review.number });
-const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
-const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
+
+/** Added, deleted, renamed or modified, from the header of a file's patch. */
+export function patchStatus(patch: string): OrderInput['status'] {
+  const head = patch.slice(0, patch.search(/^@@ /m) >>> 0);
+  if (/^new file mode/m.test(head)) return 'A';
+  if (/^deleted file mode/m.test(head)) return 'D';
+  return /^rename from /m.test(head) ? 'R' : 'M';
+}
+
+/** The text of a new file: the added lines of its patch; undefined for a binary file. */
+export function addedText(patch: string): string | undefined {
+  const at = patch.search(/^@@ /m);
+  if (at < 0) return /^Binary files /m.test(patch) ? undefined : '';
+  return patch.slice(at).split('\n').filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
+}
+export const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
+export const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
+
+/** What a session of this run starts with: the shared configuration, overridden field by field by its role's own. */
+export function slotConfiguration(configuration: ReviewConfiguration | undefined, slot: ReviewRunSlot['slot']): ReviewConfiguration | undefined {
+  if (!configuration?.roles) return configuration;
+  const { roles, ...shared } = configuration;
+  const own = slot === 'review' ? undefined : roles[slot];
+  return { ...shared, ...Object.fromEntries(Object.entries(own ?? {}).filter(([, value]) => value !== undefined)) };
+}
+
+function validateConfiguration(configuration: ReviewConfiguration): void {
+  if (configuration.backend !== undefined && !['copilot', 'openrouter', 'deepseek'].includes(configuration.backend)) throw fail('Unknown review backend.');
+  for (const key of ['presetId', 'model', 'thinking'] as const) {
+    if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
+  }
+  if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
+  if (configuration.roles === undefined) return;
+  const roles = configuration.roles as Record<string, ReviewRoleConfiguration | undefined> | null;
+  if (!roles || typeof roles !== 'object' || Array.isArray(roles)) throw fail('Invalid review roles.');
+  for (const [role, own] of Object.entries(roles)) {
+    if (!['a', 'b', 'judge'].includes(role)) throw fail(`Unknown review role ${role}.`);
+    if (!own || typeof own !== 'object') throw fail(`Invalid configuration for review role ${role}.`);
+    if ('backend' in own || 'roles' in own) throw fail('The backend is shared: a review role cannot pick its own.');
+    validateConfiguration(own);
+  }
+}
 
 function slotsFor(kind: ReviewRun['kind']): ReviewRunSlot[] {
   if (kind === 'single') return [{ slot: 'review', label: 'Reviewer', sessionId: null, state: 'pending' }];
@@ -1341,6 +1477,16 @@ function slotsFor(kind: ReviewRun['kind']): ReviewRunSlot[] {
     { slot: 'b', label: 'Reviewer B', sessionId: null, state: 'pending' },
     { slot: 'judge', label: 'Judge', sessionId: null, state: 'pending' },
   ];
+}
+
+/** What a caller adds to a review run: criteria it already read, or the user's choice about criteria that could not be read. */
+export interface StartOptions {
+  /** Criteria already read (a group reads them once for all its pull requests). */
+  criteria?: ReviewCriteria;
+  /** Go on although the acceptance criteria could not be read; the run records that they were skipped. */
+  withoutCriteria?: boolean;
+  /** Read Jira again instead of using what was remembered (the user pressed "Try again"). */
+  refreshCriteria?: boolean;
 }
 
 /** The ids a targeted re-review is asked to look at again. */
@@ -1534,7 +1680,16 @@ const PRINT_FULL_REVIEW = 'reply with the COMPLETE text of review.md exactly as 
   + '(the verdict, every finding with its location, evidence, impact and fix, and the resolved or not-verified notes), '
   + 'not a summary: the user reads your reply in the chat.';
 
-export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[], dismissed: string[] = []): string {
+function criteriaSection(criteria: ReviewCriteria | undefined): string {
+  const block = criteriaBlock(criteria);
+  if (!block) return '';
+  return 'This pull request belongs to a Jira item. Review it against the acceptance criteria below, which the user wrote down as what "done" means:\n'
+    + `${block}\n\n`
+    + 'Add an "Acceptance criteria" section to review.md: for each criterion say whether this pull request covers it (covered, partly, not covered or cannot tell), with the file and line that shows it. '
+    + 'The item may have other pull requests, so a criterion this pull request does not touch is not a finding by itself; raise a finding when the pull request implements one wrongly, contradicts it or breaks it.\n\n';
+}
+
+export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha' | 'criteria'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[], dismissed: string[] = []): string {
   const second = slot === 'a' || slot === 'b'
     ? 'You are one of two reviewers who review this pull request independently and in parallel: do your own complete review and do not look for the other reviewer\'s files.\n\n'
     : '';
@@ -1546,7 +1701,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : dismissedSection(dismissed)}`
+    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : criteriaSection(run.criteria) + dismissedSection(dismissed)}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
@@ -1589,12 +1744,12 @@ export function focusSection(focus: ReviewFocusItem[]): string {
     + 'Every item must end up in exactly one of the two lists. Do not add findings about anything else.\n\n';
 }
 
-export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inputs: Array<{ label: string; dir: string; failed: boolean }>, outDir: string): string {
+export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha' | 'criteria'>, inputs: Array<{ label: string; dir: string; failed: boolean }>, outDir: string): string {
   const list = inputs.map((input) => `- ${input.label}: ${input.dir}${input.failed ? ' (this reviewer failed: the folder may be empty or partial)' : ''}`).join('\n');
   return `You are the judge of a two-reviewer code review of pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + `${REVIEW_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
-    + `${fetching(review, outDir)}\n\n`
+    + `${fetching(review, outDir)}\n\n${criteriaSection(run.criteria)}`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
     + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
     + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names). '

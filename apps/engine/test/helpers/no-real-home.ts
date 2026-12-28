@@ -10,11 +10,14 @@ import { afterEach } from 'vitest';
 //   app carries both. A run from such a shell put its fixtures into the user's real `~/.howlness/customize`, and read
 //   them back: the agent, skill and MCP tests then failed on whatever a previous run had left there. With the home
 //   variable gone, `howlnessHome()` falls back inside the data folder of the test that set one.
+//   The engine itself also refuses the real folders under a test runner (`refuseRealFolderInTests` in src/paths.ts),
+//   so a run that bypasses this file fails instead of writing into them.
 //
 // These two are set once, at setup, not before every test: several files set them in `beforeAll`, and a per-test
 // reset would take the folder away from the tests that follow in the same file. The Copilot home is reset every
 // time instead, since a test that builds its own deletes it afterwards, and vitest can reuse a worker for several
-// files: measured once at import time, the rest of the suite then saw a real home.
+// files: measured once at import time, the rest of the suite then saw a real home. The data folder is put back only
+// when a test left it unset.
 function sandbox(): void {
   const home = path.join(os.tmpdir(), 'howlness-tests-no-copilot-home');
   try {
@@ -40,4 +43,7 @@ sandbox();
 sandboxHowlness();
 afterEach(() => {
   sandbox();
+  // Many files end with `delete process.env.HOWLNESS_DATA_DIR`. That would leave the next code to run, a test or a
+  // late callback, with no data folder, and the home would then be the real `~/.howlness`.
+  if (!process.env.HOWLNESS_DATA_DIR?.trim()) sandboxHowlness();
 });

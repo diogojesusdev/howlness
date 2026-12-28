@@ -141,8 +141,9 @@ test('a review can be stopped, new commits are noticed, and the review is submit
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openReview(page, review.id);
 
-  // One click starts a review with what was used last; it says it is running and can be stopped.
+  // The button opens the choices; the review starts from Start review, says it is running and can be stopped.
   await page.getByRole('button', { name: 'Review with AI', exact: true }).click();
+  await page.getByRole('dialog', { name: 'AI review options' }).getByRole('button', { name: 'Start review', exact: true }).click();
   const running = page.getByRole('status').filter({ hasText: 'AI is reviewing this pull request' });
   await expect(running).toBeVisible({ timeout: 30_000 });
   await running.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -381,7 +382,7 @@ test('the agent selector lists names, and says what an agent does only on hover'
   const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${50000 + Date.now() % 10000}` });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openReview(page, review.id);
-  await page.getByRole('button', { name: 'AI review options' }).click();
+  await page.getByRole('button', { name: 'Review with AI', exact: true }).click();
   await page.getByRole('button', { name: /^Agent:/ }).click();
   const options = page.getByRole('listbox', { name: 'Agent' }).getByRole('option');
   await expect(options.first()).toBeVisible();

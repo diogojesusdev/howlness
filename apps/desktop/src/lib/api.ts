@@ -1,6 +1,14 @@
 import type { AttachmentRef } from '@howlness/protocol';
 import { engineInfo } from './boot';
 
+/** An answer the engine refused, with the status and, when it gave one, the machine-readable `code` and `details`. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string | null = null, readonly details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export class ApiClient {
   base = '';
   token = '';
@@ -41,8 +49,9 @@ export class ApiClient {
       }
     }
     if (!response.ok) {
-      const message = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `${response.status} ${response.statusText}`;
-      throw new Error(message);
+      const body = data && typeof data === 'object' ? data as { error?: unknown; code?: unknown; details?: unknown } : null;
+      const message = body && 'error' in body ? String(body.error) : `${response.status} ${response.statusText}`;
+      throw new ApiError(message, response.status, typeof body?.code === 'string' ? body.code : null, body?.details);
     }
     return data as T;
   }

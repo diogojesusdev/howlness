@@ -22,12 +22,16 @@ export const ACTIONS = {
   'open-vscode': { icon: 'open-vscode', words: /\bin VS Code\b/ },
   'open-explorer': { icon: 'open-explorer', words: /\bin (?:(?:the file )?explorer|finder)\b/i },
   'open-jira': { icon: 'jira', words: /\bin Jira\b/ },
+  /** Has the AI review every open pull request of a Jira item, then compare them. */
+  'review-all': { icon: 'scan-search', words: /^Review all\b/ },
   /** Leaves this page for a session. */
   'open-session': { icon: 'arrow-up-right', words: /^(?:Open|Go to) (?:the|this|hook) session\b/i },
   /** Moves a session onto the shared server. */
   'move-shared': { icon: 'upload', words: /^Move .*shared/i },
   /** Copies a shared session onto this computer. */
   'duplicate-local': { icon: 'download', words: /^(?:Duplicate|Fork|Copy) .*local/i },
+  /** Puts a new thing in a list or a change. */
+  add: { icon: 'plus', words: /^Add\b/, also: ['folder-plus' /* a folder or workspace */, 'message-square-plus' /* a comment */] },
   delete: { icon: 'trash', words: /^(?:Delete|Kill)\b/, danger: true },
   /** `x`: takes an entry out of a form that is not saved yet, or of a list that keeps the thing itself. */
   remove: { icon: 'trash', words: /^Remove\b/, danger: true, also: ['x'] },
@@ -48,11 +52,17 @@ export const ACTIONS = {
   post: { icon: 'send', words: /^(?:Post|Send (?:reply|now)|Publish)\b/, also: ['zap'] /* now, before the turn that is running ends */ },
   ask: { icon: 'messages', words: /^Ask\b/ },
   quote: { icon: 'quote', words: /^Quote\b/ },
+  /** Starts a side chat: a discardable conversation beside the open session (ADR-0058). */
+  'side-chat': { icon: 'message-square-plus', words: /^(?:New|Start)\b.*\bside chat\b/i },
+  /** Turns a side chat into a normal session of the workspace. */
+  keep: { icon: 'git-fork', words: /^Keep\b/ },
   attach: { icon: 'paperclip', words: /^Attach\b/ },
   /** Settings of a thing, or the page that has them. */
   settings: { icon: 'settings', words: /^Manage\b/ },
   stop: { icon: 'square', words: /^Stop(?! tracking)\b/, also: ['circle-stop'] /* in a list with ticks, where a hollow square reads as a checkbox */ },
   view: { icon: 'eye', words: /^View\b/ },
+  /** Moves down the review to the next file not marked as viewed. */
+  'next-unviewed': { icon: 'arrow-down', words: /^(?:Go to )?(?:the )?next (?:file|unviewed)\b/i },
   /** Closes, clears or cancels; it never deletes. */
   close: { icon: 'x', words: /^(?:Close|Dismiss)\b/, also: ['circle-slash'] /* a finding that is judged, not closed */ },
 } as const satisfies Record<string, ActionLook>;

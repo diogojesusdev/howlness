@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dataDir } from './paths.js';
+import { dataDir, refuseRealFolderInTests } from './paths.js';
 
 /**
  * `~/.howlness`: the home of what the user adds to howlness (agents, skills, MCP servers, agentic hooks), kept apart from
@@ -9,10 +9,15 @@ import { dataDir } from './paths.js';
  * HOWLNESS_DATA_DIR (a dev server, a test) keeps its home inside that folder, so it never touches the user's real one.
  */
 export function howlnessHome(): string {
+  const real = path.join(os.homedir(), '.howlness');
   const fromEnv = process.env.HOWLNESS_HOME?.trim();
-  if (fromEnv) return path.resolve(fromEnv);
+  if (fromEnv) {
+    refuseRealFolderInTests('The howlness home', 'HOWLNESS_HOME', path.resolve(fromEnv), [real]);
+    return path.resolve(fromEnv);
+  }
   if (process.env.HOWLNESS_DATA_DIR?.trim()) return path.join(dataDir(), 'home');
-  return path.join(os.homedir(), '.howlness');
+  refuseRealFolderInTests('The howlness home', 'HOWLNESS_DATA_DIR', null, [real]);
+  return real;
 }
 
 /** `~/.howlness/customize`: agents, skills, MCP servers and agentic hooks. */

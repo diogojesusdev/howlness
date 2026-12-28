@@ -36,6 +36,7 @@ import { overflowView, type OverflowTab } from '../tabOverflow';
 import MenuButton from '../ui/MenuButton.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import { scopeRepoWeb } from '../scopeRepo';
+import { scopeViewAllowed, scopeViewFor } from '../noWorkspace';
 import type { IconName } from '../icons';
 
 let git = $state<ScopeGitRepo[] | null>(null);
@@ -58,6 +59,8 @@ async function copyPath(path: string) {
 let openingIn = $state<'folder' | 'vscode' | null>(null);
 
 const scope = $derived(store.activeScope);
+/** "No workspace": the app's private folder, which has no repo, files or terminal to show (`lib/noWorkspace.ts`). */
+const internal = $derived(!!scope?.internal);
 const run = $derived(store.scopeId ? store.runFor(store.scopeId) : null);
 const sessions = $derived(store.scopeSessions.filter((session) => !session.archivedAt));
 const needing = $derived(sessions.filter((session) => session.state === 'needs' && !session.questionFor));
@@ -154,7 +157,8 @@ $effect(() => {
   const change = sourceChange;
   changeGit = id && change ? lastSeen<ChangeGitColumn[]>(`source-git\n${id}\n${change}`) : null;
   changeGitError = null;
-  if (!id || store.tab !== 'workspace') return;
+  // "No workspace" has no git to poll.
+  if (!id || store.tab !== 'workspace' || internal) return;
   let live = true;
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
@@ -240,7 +244,11 @@ $effect(() => {
   return () => clearInterval(timer);
 });
 
-const tab = $derived(store.scopeView);
+const tab = $derived(scopeViewFor(store.scopeView, internal));
+// A view this scope does not have ("No workspace" has only some) opens Sessions: a restored view, a link, a shortcut.
+$effect(() => {
+  if (!scopeViewAllowed(store.scopeView, internal)) store.scopeView = 'sessions';
+});
 // A restored or linked Terminal view where the tab is not offered (Linux) opens the sessions instead.
 $effect(() => {
   if (tab === 'terminal' && !store.terminalAvailable) store.scopeView = 'sessions';
@@ -326,20 +334,19 @@ $effect(() => {
   qaSession = key;
 });
 // The Terminal tab's count: its shells keep running when the tab is closed, so the badge says they are there.
-const terminalCount = $derived(scope ? terminals.list(scope.id).length : 0);
+const terminalCount = $derived(scope && !internal ? terminals.list(scope.id).length : 0);
 $effect(() => {
   const id = scope?.id;
-  if (id) untrack(() => void terminals.load(id).catch(() => undefined));
+  if (id && !internal) untrack(() => void terminals.load(id).catch(() => undefined));
 });
 // A tab only OpenSpec folders have falls back to Sessions elsewhere.
 $effect(() => {
   if ((tab === 'retro' || tab === 'validate') && scope && !scope.openspec) store.scopeView = 'sessions';
 });
-// "No workspace" has no capabilities of its own: its sessions follow Configure.
+// "No workspace" has no capabilities of its own: its sessions follow Configure. Capabilities moved into Workspace
+// settings; the old tab name (a canvas link, a saved view) lands there.
 $effect(() => {
-  if ((tab === 'capabilities' || tab === 'settings') && scope?.internal) store.scopeView = 'sessions';
-  // Capabilities moved into Workspace settings; the old tab name (a canvas link, a saved view) lands there.
-  if (tab === 'capabilities' && scope && !scope.internal) {
+  if (tab === 'capabilities' && scope) {
     store.scopeSettingsSub = 'skills';
     store.scopeView = 'settings';
   }
@@ -374,31 +381,32 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
   add({ id: 'notes', label: 'My notes', description: 'Your own notes; sessions only see what you quote', icon: 'square-pen', badges: [] });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
-  if (!scope?.internal) {
-    add({
-      id: 'settings', label: 'Workspace settings', icon: 'sliders',
-      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against the app-wide settings',
-      badges: [
-        ...count(capabilityBadge, 'Capabilities this workspace switched for itself'),
-        ...(scope?.openspec && updateAvailable ? [{ text: '↑', title: 'An OpenSpec update is available', tone: 'warn' }] : []),
-      ],
-    });
-  }
-  return list;
+  add({
+    id: 'settings', label: 'Workspace settings', icon: 'sliders',
+    description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against the app-wide settings',
+    badges: [
+      ...count(capabilityBadge, 'Capabilities this workspace switched for itself'),
+      ...(scope?.openspec && updateAvailable ? [{ text: '↑', title: 'An OpenSpec update is available', tone: 'warn' }] : []),
+    ],
+  });
+  return list.filter((item) => scopeViewAllowed(item.id, internal));
 });
 const tabsView = $derived(overflowView(extraTabs, tab));
 /** The labelled views, in the order Ctrl+1 to Ctrl+5 pick them (`store.pickMainView`). */
-const mainTabs = $derived<ExtraTab[]>([
-  { id: 'sessions', label: 'Sessions', icon: 'messages', badges: count(needing.length, 'Questions for you').map((badge) => ({ ...badge, tone: 'warn' })) },
-  { id: 'source', label: 'Source control', icon: 'git-branch', description: warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined, badges: [] },
-  scope?.openspec
-    ? { id: 'artifacts', label: 'OpenSpec artifacts', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
-    : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
-  { id: 'repoArtifacts', label: 'Workspace artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
-  ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
-  // Last, so Ctrl+1 to Ctrl+5 keep their views in every workspace.
-  ...(scope?.openspec ? [{ id: 'validate' as const, label: 'OpenSpec validate', icon: 'list-checks' as const, description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] }] : []),
-]);
+const mainTabs = $derived.by((): ExtraTab[] => {
+  const list: ExtraTab[] = [
+    { id: 'sessions', label: 'Sessions', icon: 'messages', badges: count(needing.length, 'Questions for you').map((badge) => ({ ...badge, tone: 'warn' })) },
+    { id: 'source', label: 'Source control', icon: 'git-branch', description: warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined, badges: [] },
+    scope?.openspec
+      ? { id: 'artifacts', label: 'OpenSpec artifacts', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
+      : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
+    { id: 'repoArtifacts', label: 'Workspace artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
+    ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
+    // Last, so Ctrl+1 to Ctrl+5 keep their views in every workspace.
+    ...(scope?.openspec ? [{ id: 'validate' as const, label: 'OpenSpec validate', icon: 'list-checks' as const, description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] }] : []),
+  ];
+  return list.filter((item) => scopeViewAllowed(item.id, internal));
+});
 </script>
 
 <div class="hz-main">
@@ -411,11 +419,8 @@ const mainTabs = $derived<ExtraTab[]>([
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}
       <OpenSpecTag info={scope.openspec} size={12} quiet />
-      <!-- The change the OpenSpec views show, next to the branch picker: picking one switches the view and, for an
-           active change, its branch when the checkout is on another one. -->
-      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
-        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
     {/if}
+    {#if !internal}
     <span class="hz-git">
       {#if scope?.kind === 'repo'}
         {#if clone?.state === 'cloning'}
@@ -449,7 +454,12 @@ const mainTabs = $derived<ExtraTab[]>([
         <span class="ws-faint small">Not a git repo</span>
       {/if}
     </span>
+    {/if}
     {#if scope?.openspec}
+      <!-- The change the OpenSpec views show, after the branch picker: picking one switches the view and, for an
+           active change, its branch when the checkout is on another one. -->
+      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
+        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
       <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New change, through the
            same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
       <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
@@ -457,7 +467,7 @@ const mainTabs = $derived<ExtraTab[]>([
     {/if}
     <span class="hz-state">
       <!-- An OpenSpec workspace runs per code repo (Code, in the progress column), not as one workspace. -->
-      {#if !scope?.openspec}
+      {#if !scope?.openspec && !internal}
         <RunControl {run} onDialog={() => (runDialog = true)} onStop={stopRun} onOpen={openSession} />
       {/if}
       {#if needing.length > 0}
@@ -473,12 +483,13 @@ const mainTabs = $derived<ExtraTab[]>([
     <span class="hz-right">
       {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
       <span class="hz-open">
-        {#if scope?.path}
+        {#if scope?.path && !internal}
           <IconButton quiet size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
         {/if}
-        <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} ${inFileManager()}` : `Open the folder ${inFileManager()}`} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
-        <IconButton quiet size="md" action="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
-        {#if jiraLink}
+        {#if !internal}
+          <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} ${inFileManager()}` : `Open the folder ${inFileManager()}`} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
+          <IconButton quiet size="md" action="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
+        {/if}        {#if jiraLink}
           <IconButton quiet size="md" icon={jiraLink.icon} label={jiraLink.label} title={jiraLink.title} onclick={() => openExternal(jiraLink.url)} />
         {/if}
         {#if repoWeb}
@@ -561,7 +572,7 @@ const mainTabs = $derived<ExtraTab[]>([
       <Lazy load={screens.notes} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'memory'}
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
-    {:else if tab === 'settings' && !scope?.internal}
+    {:else if tab === 'settings'}
       <Lazy load={screens.workspaceSettings} props={{ scopeId: scope?.id ?? '', onavailable: (available: boolean) => (updateAvailable = available) }} />
     {:else}
       <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { DiffFile } from '@howlness/protocol';
 import Loading from '../../ui/Loading.svelte';
 /** The change, read top to bottom: what the AI makes of it, what its author says, then every file. */
 import { desk } from '../../review/desk.svelte';
@@ -17,6 +18,17 @@ const verdict = $derived(VERDICTS[run?.verdict ?? '']);
 const body = $derived(desk.pr?.body.trim() ?? '');
 /** Findings about a file the pull request does not change. */
 const elsewhere = $derived(desk.files ? desk.findings.filter((finding) => !desk.files!.some((file) => file.path === finding.file)) : []);
+/** Runs of files in one folder, in diff order: each is drawn under a band that names the folder. */
+const groups = $derived.by(() => {
+  const runs: Array<{ dir: string; files: DiffFile[] }> = [];
+  for (const file of desk.files ?? []) {
+    const dir = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/')));
+    const last = runs.at(-1);
+    if (last?.dir === dir) last.files.push(file);
+    else runs.push({ dir, files: [file] });
+  }
+  return runs;
+});
 /** Before an AI review the author's words are the way in; after one its summary is. A long text waits for a click. */
 let toggled = $state<Record<string, boolean>>({});
 const described = $derived(toggled[desk.review?.id ?? ''] ?? (!run && body.length < 2500));
@@ -144,7 +156,20 @@ function follow(): void {
     </div>
   {/if}
   {#if desk.files}
-    {#each desk.files as file (file.path)}<FileView {file} selection={ranges.get(file.path) ?? null} />{:else}<p class="rv-empty">This pull request changes no files.</p>{/each}
+    {#each groups as group, index (`${index}:${group.dir}`)}
+      {@const slash = group.dir.lastIndexOf('/') + 1}
+      {@const seen = group.files.filter((file) => desk.isViewed(file)).length}
+      <div class="rv-folder" class:banded={!!group.dir} role="group" aria-label={group.dir || 'Top folder'}>
+        {#if group.dir}
+          <div class="rv-folder-band">
+            <Icon name="folder" size={12} />
+            <span class="rv-path"><span class="rv-dir">{group.dir.slice(0, slash)}</span><span class="rv-base">{group.dir.slice(slash)}</span></span>
+            <span>{group.files.length === 1 ? '1 file' : `${group.files.length} files`}{seen ? `, ${seen} viewed` : ''}</span>
+          </div>
+        {/if}
+        {#each group.files as file (file.path)}<FileView {file} selection={ranges.get(file.path) ?? null} />{/each}
+      </div>
+    {:else}<p class="rv-empty">This pull request changes no files.</p>{/each}
   {:else if desk.diffError}
     <div class="rv-empty"><p>Could not load the changes: {desk.diffError}</p><Button size="sm" onclick={() => { desk.diffError = null; void desk.loadDiff(); }}>Try again</Button></div>
   {:else}<Loading what="the changes" />{/if}

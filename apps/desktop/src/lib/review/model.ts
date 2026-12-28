@@ -1,5 +1,5 @@
 /** What the PR Reviews screen works out from the engine's data: pure, so each rule has a test. */
-import type { DiffFile, Finding, PostedReviewComment, Review, ReviewCommentDraft, ReviewRun, ReviewThread } from '@howlness/protocol';
+import type { DiffFile, Finding, PostedReviewComment, Review, ReviewCommentDraft, ReviewGroup, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { parsePatch, type DiffRow } from '../fileDiff';
 import { markdownPlain } from '../markdownText';
 import { reviewAllJiraKeys, type ReviewJiraSource } from '../reviewJira';
@@ -192,6 +192,23 @@ export function reviewStatus(review: Review, drafts: readonly ReviewCommentDraft
   if (open > 0) return { text: `${open} finding${open === 1 ? '' : 's'} to check`, tone: 'warn' };
   if (run?.state === 'done') return { text: run.findings?.length ? 'All findings checked' : 'No findings', tone: 'ok' };
   return { text: 'Not reviewed', tone: '' };
+}
+
+/** How a Jira item's group reads under its band: where "Review all with AI" stands, or what it concluded. */
+export function groupStatus(group: Pick<ReviewGroup, 'state' | 'members' | 'synthesis'>): { text: string; tone: '' | 'live' | 'warn' | 'err' | 'ok' } {
+  const finished = group.members.filter((member) => ['done', 'reused', 'error', 'stopped'].includes(member.state)).length;
+  switch (group.state) {
+    case 'criteria-missing': return { text: 'Jira criteria not read', tone: 'warn' };
+    case 'reviewing': return { text: `Reviewing ${finished} of ${group.members.length}…`, tone: 'live' };
+    case 'synthesizing': return { text: 'Comparing the pull requests…', tone: 'live' };
+    case 'error': return { text: 'Comparison failed', tone: 'err' };
+    case 'stopped': return { text: 'Stopped', tone: 'warn' };
+    case 'interrupted': return { text: 'Interrupted', tone: 'warn' };
+    default: {
+      const verdict = VERDICTS[group.synthesis?.verdict ?? ''];
+      return verdict ? { text: verdict.label, tone: verdict.tone } : { text: 'Compared', tone: 'ok' };
+    }
+  }
 }
 
 /**

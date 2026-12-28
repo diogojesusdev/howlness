@@ -220,9 +220,8 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await openScope(page);
   await startSession(page, 'Summarise this clear-view project.');
   await waitForAssistant(page, 'the engine is wired correctly');
-  const menu = page.getByRole('button', { name: 'Rename, archive or delete' });
-  await menu.click();
-  await page.getByRole('menuitem', { name: 'Clear…' }).click();
+  const clear = page.getByRole('button', { name: 'Clear…', exact: true });
+  await clear.click();
   await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Clear view/ }).click();
   await expect(page.getByRole('heading', { name: 'View cleared' })).toBeVisible();
   await expect(page.locator('.ws-bubble')).toHaveCount(0);
@@ -234,8 +233,7 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await page.getByRole('button', { name: 'Show it again' }).click();
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this clear-view project');
   // Clear and forget removes the session and opens a new draft in its place.
-  await menu.click();
-  await page.getByRole('menuitem', { name: 'Clear…' }).click();
+  await clear.click();
   await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Delete history/ }).click();
   await expect(page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' })).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText('The first message starts the session')).toBeVisible({ timeout: 30_000 });
@@ -512,7 +510,7 @@ test('notifies the desktop bridge once for each real background run', async ({ p
   await expect.poll(() => sockets.length).toBe(1);
   const notices = await page.evaluateHandle(() => {
     const received: Array<{ title: string; body: string }> = [];
-    Object.assign(window, { howlness: { notify: (title: string, body: string) => received.push({ title, body }), setCounts: () => undefined } });
+    Object.assign(window, { howlness: { notify: (title: string, body: string) => received.push({ title, body }), setAttention: () => undefined } });
     return received;
   });
 

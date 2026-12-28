@@ -23,7 +23,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0001](0001-landing-local-push-is-release.md) | Landing moves local `main` only; pushing is a release | Accepted | 2026-12-19 (recorded) |
 | [0002](0002-never-touch-the-running-app.md) | Never touch the user's running app, its data folder or `~/.howlness` | Accepted | 2026-12-19 (recorded) |
 | [0003](0003-one-session-one-worktree.md) | One session, one worktree; at most three local sessions; `land` is the only gate | Accepted | 2026-12-19 (recorded) |
-| [0056](0056-landing-retries-failed-test-files-once.md) | A landing retries failed test files once, alone, and reports them as flaky | Accepted | 2026-12-28 |
+| [0066](0066-landing-retries-failed-test-files-once.md) | A landing retries failed test files once, alone, and reports them as flaky | Accepted | 2026-12-28 |
 
 ### Architecture & shell
 
@@ -37,6 +37,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0047](0047-headless-full-tools-and-client-approvals.md) | Headless sessions get the full server tool set, with approvals sent to the client | Accepted | 2026-12-25 |
 | [0048](0048-shared-sessions-use-the-local-chat-ui.md) | Shared sessions run the local chat UI over a chat-scoped mirror of the engine API | Accepted | 2026-12-25 |
 | [0050](0050-move-and-duplicate-shared-sessions.md) | Move a local session to the shared server, duplicate a shared one under No workspace, and keep the shared list self-refreshing | Accepted | 2026-12-26 |
+| [0056](0056-attention-marks-on-the-app-icon.md) | The app icon shows what needs the user: a mark for sessions waiting, a count of unread results and a working indicator | Accepted | 2026-12-28 |
 
 ### Engine, providers & sessions
 
@@ -60,6 +61,9 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
 | [0053](0053-enter-steers-the-running-turn.md) | Enter sends a message into the running turn; Ctrl+Enter queues it for after | Accepted | 2026-12-27 |
 | [0055](0055-no-cap-on-sessions-started-or-messaged.md) | No cap on how many sessions an agent starts or messages | Accepted |
+| [0061](0061-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |
+| [0062](0062-multi-repo-workspace.md) | A multi-repo workspace groups repos whose sessions know about and coordinate with each other | Accepted | 2026-12-28 |
+| [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets
 
@@ -74,9 +78,13 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 |---|---|---|---|
 | [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
 | [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Accepted | 2026-12-21 |
+| [0064](0064-sessions-keep-the-branch-and-the-picked-change.md) | Starting a session never switches the user's branch, and a picked change is never forgotten | Accepted | 2026-12-28 |
+| [0065](0065-review-all-prs-of-a-jira-item.md) | "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost | Accepted | 2026-12-28 |
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
 | [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted | 2026-12-21 |
+| [0060](0060-per-role-deep-review-settings.md) | A deep review can use its own agent, model, effort and context for each of its three sessions, or one setting for all | Accepted | 2026-12-28 |
+| [0059](0059-pr-review-reading-order.md) | A PR review lists its files as a folder tree in reading order, and the diff follows that order | Accepted | 2026-12-28 |
 | [0029](0029-one-kit-one-action-list.md) | Every control comes from the kit, every action from one list, and tests refuse the rest | Accepted | 2026-12-22 |
 | [0030](0030-sentence-case-and-one-type-scale.md) | Names and controls are sentence case in the reading face, on one type scale | Accepted | 2026-12-22 |
 | [0031](0031-one-settings-page-with-a-scope.md) | One Settings page; the scope at its top picks every workspace or this one | Accepted | 2026-12-22 |
@@ -86,7 +94,9 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted | 2026-12-22 |
+| [0060](0060-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
 | [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted | 2026-12-26 |
+| [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Accepted | 2026-12-28 |
 
 ### Distribution & release
 
@@ -100,6 +110,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0042](0042-mac-smoke-set-reports-only.md) | Run the browser smoke set on macOS on every push, reporting only | Accepted | 2026-12-22 |
 
 | [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted | 2026-12-27 |
+| [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted | 2026-12-28 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |

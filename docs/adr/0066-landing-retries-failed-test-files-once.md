@@ -1,4 +1,4 @@
-# ADR-0056: A landing retries failed test files once, alone, and reports them as flaky
+# ADR-0066: A landing retries failed test files once, alone, and reports them as flaky
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

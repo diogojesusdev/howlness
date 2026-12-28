@@ -205,13 +205,16 @@ export class ModelHost {
    */
   async completeText(
     model: unknown,
-    input: { system: string; prompt: string; signal?: AbortSignal },
+    input: { system: string; prompt: string; signal?: AbortSignal; reasoning?: string | null },
   ): Promise<{ text: string; costUsd: number }> {
     if (!this.runtime) throw new Error('The model runtime is not ready.');
+    // An effort only reaches a model that reasons; `off` (or none) leaves the provider's default.
+    const reasons = (model as { reasoning?: boolean } | null)?.reasoning === true;
+    const reasoning = reasons && input.reasoning && input.reasoning !== 'off' ? input.reasoning : null;
     const answer = await this.runtime.completeSimple(
       model as Parameters<ModelRuntime['completeSimple']>[0],
       { systemPrompt: input.system, messages: [{ role: 'user', content: input.prompt, timestamp: Date.now() }] },
-      { signal: input.signal },
+      { signal: input.signal, ...(reasoning ? { reasoning: reasoning as never } : {}) },
     );
     if (answer.stopReason === 'error' || answer.stopReason === 'aborted') {
       throw new Error(answer.errorMessage || `The model call ended with "${answer.stopReason}".`);

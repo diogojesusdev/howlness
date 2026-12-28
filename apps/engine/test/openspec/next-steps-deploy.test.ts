@@ -96,10 +96,14 @@ describe('deploying repos in the next steps', () => {
   });
 
   it('gives up waiting on a slow GitHub read within the pin timeout and answers without the repo facts', async () => {
+    // Wide margins both ways: a loaded machine can take a second to answer, and waiting for the read would take six.
+    let slowRead: ReturnType<typeof setTimeout> | undefined;
     const started = Date.now();
-    const { root, all } = sources({ report: () => new Promise((resolve) => setTimeout(() => resolve(report('desk-slow')), 1500)) });
+    const { root, all } = sources({ report: () => new Promise((resolve) => { slowRead = setTimeout(() => resolve(report('desk-slow')), 6000); }) });
     const steps = await changeNextSteps(all, scope, root, 'desk-slow', { readRepos: true, reportTimeoutMs: 40, detail: detail('desk-slow'), checks: checks() });
-    expect(Date.now() - started).toBeLessThan(900);
+    const elapsed = Date.now() - started;
+    clearTimeout(slowRead);
+    expect(elapsed).toBeLessThan(3000);
     expect(steps.reposRead).toBe(false);
     expect(steps.invalidations.some((fact) => fact.artifact === 'deploy' || fact.artifact === 'ci')).toBe(false);
   });

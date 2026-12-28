@@ -3,7 +3,7 @@ import type { CopilotQuota } from '@howlness/protocol';
 export type QuotaTone = 'ok' | 'warn' | 'danger';
 
 export interface QuotaMeter {
-  /** Share left, rounded for the label and the bar. */
+  /** Share used, rounded for the label and the bar. */
   percent: number;
   tone: QuotaTone;
   /** The exact figures, for the tooltip. */
@@ -25,16 +25,17 @@ export function quotaResetDate(value: string | null | undefined): string | null 
 }
 
 /**
- * What the composer shows for the account's monthly Copilot quota, or null when nothing should show: no figure yet,
- * or an unlimited plan (there is nothing left to watch).
+ * What the top bar shows for the account's monthly Copilot quota, as the share already used, or null when nothing
+ * should show: no figure yet, or an unlimited plan (there is nothing to watch).
  */
 export function quotaMeter(quota: CopilotQuota | null | undefined): QuotaMeter | null {
   if (!quota || quota.unlimited || quota.percentLeft === null || !Number.isFinite(quota.percentLeft)) return null;
   const left = Math.min(100, Math.max(0, quota.percentLeft));
-  const percent = Math.round(left);
+  // 100% means nothing is left: a sliver still left reads 99%.
+  const percent = Math.min(Math.round(100 - left), left > 0 ? 99 : 100);
   const tone: QuotaTone = left <= QUOTA_DANGER_AT ? 'danger' : left <= QUOTA_WARN_AT ? 'warn' : 'ok';
-  const lines = [`Copilot monthly quota: ${percent}% left`];
-  if (quota.used !== null && quota.total !== null) lines.push(`${grouped(quota.used)} of ${grouped(quota.total)} used`);
+  const used = quota.used !== null && quota.total !== null ? ` (${grouped(quota.used)} of ${grouped(quota.total)})` : '';
+  const lines = [`Copilot plan this month: ${percent}% used${used}`];
   const reset = quotaResetDate(quota.resetsAt);
   if (reset) lines.push(`Resets ${reset}`);
   return { percent, tone, title: lines.join('. ') };

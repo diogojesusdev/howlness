@@ -1146,6 +1146,24 @@ and the feature now only contributes it.
 
 ---
 
+### 4.18 The Specs lane (as built, ADR-0060)
+
+The graph now shows the store's own pull request as a lane, so Commit, Push, PR, CI and Merge of the change files read
+like a code repo's.
+
+- **Engine.** `ChangeReport.specs` (`ReportSpecs`: a `ReportRepo` without `flags`, plus `changeFiles`) is built by
+  `specsInput` in `features/openspec/report.ts` from the store's facts, which `gatherReport` reads like a target's. It is
+  null when a target is `self`. It adds no flag and does not touch the headline or `reportText`.
+- **Model.** `changeGraph.ts` puts a `kind: 'specs'` lane (`SPECS_LANE`, steps `SPECS_STEPS`) first in `lanes`; code lanes
+  follow. `specsRepoOf` uses `report.specs`, else falls back to `repos.store` (archived changes skip the report). With a
+  `self` target the code lane gets `holdsSpecs` and no extra lane is drawn.
+- **Drawing.** `ChangeGraph.svelte` computes each lane's height (`envRowsOf`, `bandAboveOf`, `headAboveOf`) so the specs
+  lane has no environment rows or Link pill; `ChangeGraphColumn.svelte` draws its head. The header's store-PR GitHub icon
+  (`changeLinks`) is gone.
+- **Not changed.** The stage actions of the lane still use the shared Open PR stage; the store's PR is not a flag.
+
+---
+
 ## 5. Parity map (legacy feature → howlness phase)
 
 | The legacy tool capability | Phase | Notes |

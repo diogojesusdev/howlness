@@ -25,7 +25,16 @@ describe('engine with the Copilot backend (mock CLI)', () => {
     type CopilotChat = {
       items: TimelineLike[];
       metrics: { costUsd: number; contextTokens: number; contextWindow: number | null };
-      questions: Array<{ id: string; question: string; choices: Array<{ label: string }>; multiple?: boolean; answeredAt?: string | null }>;
+      questions: Array<{
+        id: string;
+        question: string;
+        context?: string;
+        choices: Array<{ label: string }>;
+        multiple?: boolean;
+        recommended?: number | null;
+        batchId?: string | null;
+        answeredAt?: string | null;
+      }>;
       approvals: Array<{ id: string; toolName: string; title: string; decision?: string | null }>;
       capabilities?: { costUnit: string; steering: boolean; approvals: boolean; questions: boolean };
     };
@@ -52,6 +61,9 @@ describe('engine with the Copilot backend (mock CLI)', () => {
       expect(fast?.provider).toBe('copilot');
       expect(fast?.copilotUsage).toBe('0.33x');
       expect(fast?.pricing).toBeNull();
+      // The probe reads each model's tier sizes from the names the CLI gives them.
+      expect(fast?.contextWindow).toBe(128_000);
+      expect(fast?.contextSizes).toEqual({ default: 128_000, long_context: 1_000_000 });
     }, 60_000);
 
     it('streams a Copilot answer with token metrics and honest capabilities', async () => {
@@ -270,17 +282,27 @@ describe('engine with the Copilot backend (mock CLI)', () => {
       await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Picked red'));
     }, 60_000);
 
-    it('shows a Copilot array elicitation as multi-select and returns selected schema values', async () => {
+    it('asks each field of a Copilot form as its own question and returns each answer in its field', async () => {
       const session = await createSession('[ask-multi] pick platforms');
-      const question = await harness.waitFor(async () => {
+      const asked = await harness.waitFor(async () => {
         const data = await copilotChat(session.id);
-        return data.questions.find((item) => item.question === 'Which platforms should be included?' && !item.answeredAt) ?? null;
+        const open = data.questions.filter((item) => !item.answeredAt);
+        return open.length === 2 ? open : null;
       });
-      expect(question.multiple).toBe(true);
-      expect(question.choices.map((choice) => choice.label)).toEqual(['Web app', 'Desktop app']);
-      await harness.api('POST', `/api/sessions/${session.id}/answer`, {
-        questionId: question.id,
-        answer: '- Web app\n- Desktop app\n\nInclude tablet too',
+      const [platforms, note] = asked;
+      expect(platforms!.question).toBe('Platforms');
+      expect(platforms!.context).toBe('Which platforms should be included?\n\nWhere it should run.');
+      expect(platforms!.multiple).toBe(true);
+      expect(platforms!.recommended).toBeNull();
+      expect(platforms!.choices.map((choice) => choice.label)).toEqual(['Web app', 'Desktop app']);
+      expect(note!.question).toBe('Anything else?');
+      expect(note!.batchId).toBe(platforms!.batchId);
+      await harness.api('POST', `/api/sessions/${session.id}/questions/answers`, {
+        submit: true,
+        answers: [
+          { questionId: platforms!.id, answer: '- Web app\n- Desktop app' },
+          { questionId: note!.id, answer: 'Include tablet too' },
+        ],
       });
       await waitForItem(harness, session.id, (item) => (
         item.kind === 'assistant' && (item.text ?? '').includes('Picked web, desktop — Include tablet too')

@@ -111,14 +111,15 @@ const contextOptions = (stage: StageInfo) => {
   const choice = own(stage.name);
   const shown = resolved(stage);
   const model = choice.model || shown.model;
-  const values = contextSelectValues(copilot, models.find((item) => modelValue(item) === model)?.contextWindow);
+  const info = models.find((item) => modelValue(item) === model);
+  const values = contextSelectValues(copilot, info?.contextWindow, info?.contextSizes);
   const current = contextOf(choice) || (workspace ? '' : shown.context);
   // An empty value falls back to the default context, so "Last used" is only a real choice while that is last used too.
   const empty = workspace ? [{ value: '', label: `Global: ${contextName(shown.context)}` }] : shown.context === '' ? [{ value: '', label: 'Last used' }] : [];
   return withExtra([
     ...empty,
-    ...values.map((value) => ({ value, label: contextSelectName(value) })),
-  ], [current, ...(workspace ? [] : [shown.context])], contextSelectName);
+    ...values.map((value) => ({ value, label: contextSelectName(value, info?.contextSizes) })),
+  ], [current, ...(workspace ? [] : [shown.context])], (value) => contextSelectName(value, info?.contextSizes));
 };
 
 function change(stage: string, field: 'presetId' | 'model' | 'thinking' | 'context', value: string) {

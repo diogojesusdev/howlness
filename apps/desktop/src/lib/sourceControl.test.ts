@@ -44,6 +44,8 @@ describe('source control header names', () => {
     // The change on screen still wins, and an open change outranks an archived pick.
     expect(sourceChangeId('shown-change', null, [], archived)).toBe('shown-change');
     expect(sourceChangeId(null, 'earlier', [change('open')], archived)).toBe('open');
+    // A saved pick that is in neither list waits: no other change's repo columns are drawn for it.
+    expect(sourceChangeId(null, 'on-another-branch', [change('open')], archived)).toBeNull();
     const columns = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
       { name: 'widget-aggregator', remoteRepo: 'owner/widget-aggregator', self: false, scopeId: 'agg', dir: null, note: null, repo: null, pr: null },
       { name: 'widget-planning-ui', remoteRepo: 'owner/widget-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: null },

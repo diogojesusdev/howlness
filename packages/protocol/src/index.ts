@@ -105,6 +105,13 @@ export interface Scope {
   internal?: boolean;
   /** Added by the app so an OpenSpec change can use a code repo: not listed as a workspace. Adding it by hand clears this. */
   background?: boolean;
+  /**
+   * Set on a multi-repo workspace (ADR-0062): the ids of its repos and folders, in order. The workspace itself is a
+   * folder the app owns (its sessions and shared instructions live there); its members stay normal workspaces.
+   */
+  members?: string[];
+  /** The multi-repo workspace this repo or folder belongs to. Computed on every read, never stored. */
+  group?: string;
 }
 
 /** The app's clone of a repo scope: being fetched (or waiting its turn), failed with a readable error, or on disk. */
@@ -846,6 +853,16 @@ export interface ReportRepo {
   flags: ReportFlag[];
 }
 
+/**
+ * How the store's own repo (the one holding openspec/) stands for a change, for the graph's specs lane: the same facts
+ * as a code repo, without flags, plus the change's own files that are not committed. The store is read even when it has
+ * no pull request yet; it counts for nothing in the report's flags or headline.
+ */
+export interface ReportSpecs extends Omit<ReportRepo, 'flags'> {
+  /** Files under the change's own folder that are not committed (`local.changed` counts the whole store). */
+  changeFiles: number;
+}
+
 /** GET …/openspec/changes/:change/report: the status of a change in a shape the `howl-status` block draws. */
 export interface ChangeReport {
   change: string;
@@ -861,6 +878,8 @@ export interface ChangeReport {
   /** Change-level flags: review, tasks, checks, sessions that wait, spec files not committed. */
   flags: ReportFlag[];
   repos: ReportRepo[];
+  /** The store's repo as the graph's specs lane draws it; null when the store has no repo to read, absent on older engines. */
+  specs?: ReportSpecs | null;
   headline: ReportFlag;
 }
 
@@ -1750,6 +1769,8 @@ export interface JiraRefInfo {
   status?: string;
   /** Acceptance criteria as plain text (rich text flattened), or null when the issue has none. */
   acceptanceCriteria: string | null;
+  /** The issue description as plain text, when Jira gave one. */
+  description?: string | null;
   url: string;
 }
 
@@ -1902,6 +1923,8 @@ export interface SessionSummary {
   hookOf?: string | null;
   /** Set on the hidden session an agentic hook runs in (with or without a session it ran for): the rail never lists it. */
   hookRun?: true;
+  /** Set on a side chat (ADR-0058): the session it was asked beside. It is never listed or counted, only shown in the side panel. */
+  sideOf?: string;
   /** For workspace-master-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */
@@ -1910,6 +1933,8 @@ export interface SessionSummary {
   sharedId?: string | null;
   /** For review sessions. */
   reviewId?: string | null;
+  /** For the session that compares the pull requests of one Jira item (ADR-0065): the review group it belongs to. */
+  groupId?: string | null;
   /**
    * A question or a tool approval waits for the user. `awaitsApproval` says which, so the rail can mark a permission
    * request with the shield and a question with the question mark.
@@ -1956,7 +1981,13 @@ export interface ModelInfo {
   provider: string;
   id: string;
   name: string;
+  /** The window in tokens. On Copilot it is the default tier's, when the CLI told us. */
   contextWindow: number | null;
+  /**
+   * Copilot only: the window of each context tier the model offers, as the CLI advertises them (rounded to three
+   * digits, like "936K"). `{}` means the model was checked and has no tier choice; missing means not checked yet.
+   */
+  contextSizes?: Partial<Record<ContextTier, number>>;
   maxTokens: number | null;
   reasoning: boolean;
   thinkingLevels: string[];
@@ -2029,6 +2060,15 @@ export interface SessionImportRequest {
 }
 
 export interface SessionImportResult {
+  session: SessionSummary;
+}
+
+/** POST /api/sessions/:id/side-chat: a fork of the session's chat (the default), or a blank one with no history. */
+export interface SideChatRequest {
+  blank?: boolean;
+}
+
+export interface SideChatResult {
   session: SessionSummary;
 }
 
@@ -2514,6 +2554,11 @@ export interface Question {
   allowFreeform: boolean;
   /** Several choices may apply: the card shows checkboxes, and the answer lists every one picked. */
   multiple?: boolean;
+  /**
+   * The choice the agent recommends, by index. Absent means the first choice (ask_user asks agents to put
+   * their recommendation first); null means the agent recommended none, so the card marks none.
+   */
+  recommended?: number | null;
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;
@@ -3192,6 +3237,8 @@ export interface AppState {
   bootId: string;
   scopes: Scope[];
   sessions: SessionSummary[];
+  /** The side chats (ADR-0058), kept out of `sessions` so no list or count shows them. */
+  sideChats?: SessionSummary[];
   runs: RunState[];
   /** Models of the selected backend. */
   models: ModelInfo[];
@@ -3280,6 +3327,25 @@ export interface Settings {
   runbookGenerator?: { model?: string | null; thinking?: string | null } & ContextSetting;
   /** The runbook generator picks per backend. */
   runbookGenerators?: Partial<Record<BackendId, BackendRunbookGenerator>>;
+  /** The auto-approval classifier's model and effort per backend (ADR-0057); a session uses its own backend's. */
+  autoApprovers?: Partial<Record<BackendId, BackendAutoApprover>>;
+  /** What the auto-approval classifier decided so far. Written by the engine, never by the Settings page. */
+  autoApproveStats?: AutoApproveStats;
+}
+
+/** One backend's auto-approval classifier: `auto` (or nothing) is the backend's fastest good model. */
+export interface BackendAutoApprover {
+  model?: string | null;
+  thinking?: string | null;
+}
+
+export interface AutoApproveStats {
+  /** Calls the classifier let run. */
+  allowed: number;
+  /** Calls it refused, with a reason the agent got back. */
+  blocked: number;
+  /** Calls that showed the approval card because the classifier failed or blocked too often. */
+  fellBack: number;
 }
 
 export interface ResilienceSettings {
@@ -3306,10 +3372,16 @@ export interface SessionRecovery {
   cap?: number;
 }
 
-export type ApprovalMode = 'ask' | 'safe' | 'all';
+/**
+ * `auto` (the default, ADR-0057): what `safe` would ask about goes to a model classifier instead of a card; the card
+ * only appears when the classifier fails, or after it blocked too often.
+ */
+export type ApprovalMode = 'ask' | 'safe' | 'auto' | 'all';
 
 export interface ApprovalPolicy {
   mode: ApprovalMode;
+  /** The user picked the mode in Settings; an install that never did moves to a new default (`safe` → `auto`). */
+  modeChosen?: boolean;
   /** Shell commands matching these patterns are always denied. */
   denyPatterns: string[];
   /** Tool names always allowed. */
@@ -3339,6 +3411,23 @@ export interface DiffFile {
   added: number;
   removed: number;
   patch: string;
+  /** Where the file sits in the suggested reading order of the pull request; absent when none was worked out. */
+  order?: FileOrder;
+}
+
+/**
+ * A suggested place to read a changed file, worked out from what the changed code files import (ADR-0059). Layer 0 is
+ * specs and docs, then the code from the files that use the others down to what they use; null when it could not be placed.
+ */
+export interface FileOrder {
+  layer: number | null;
+  /** Position in the whole reading order, from 0: a file's companions (template, style, test) follow it. */
+  rank: number;
+  /** Why it sits there, in one sentence. */
+  why: string;
+  /** Other changed files this one uses, and the ones that use it. */
+  uses: string[];
+  usedBy: string[];
 }
 
 export interface Review {
@@ -3372,6 +3461,41 @@ export interface Review {
   viewed?: Record<string, string>;
   /** The session started from "Ask about this pull request", when no AI review had run yet. */
   chatSessionId?: string | null;
+  /** What this review's sessions cost so far (sub-agents and side chats included, deleted sessions kept); absent until something was spent. */
+  cost?: ReviewCost | null;
+}
+
+/** Spend: dollars for every backend, plus AI credits for a Copilot session (`credits` is absent when none was used). */
+export interface ReviewCost {
+  usd: number;
+  credits?: number;
+}
+
+/** One Jira issue whose acceptance criteria a review was given. */
+export interface ReviewCriteriaIssue {
+  key: string;
+  title: string;
+  url: string;
+  /** The acceptance criteria, as plain text. */
+  text: string;
+  /** The issue description, as plain text. */
+  description?: string | null;
+}
+
+/** An issue whose acceptance criteria could not be read, and why, in plain words. */
+export interface ReviewCriteriaProblem {
+  key: string;
+  reason: string;
+}
+
+/**
+ * The acceptance criteria a review (or a group) works from, read from Jira (ADR-0065). `missing`: they could not be read
+ * and nothing started; `skipped`: they could not be read and the user chose to go on without them (the verdict says so).
+ */
+export interface ReviewCriteria {
+  status: 'read' | 'missing' | 'skipped';
+  issues: ReviewCriteriaIssue[];
+  problems: ReviewCriteriaProblem[];
 }
 
 /** One file of the pull request at a commit, for the lines the diff leaves out. */
@@ -3439,7 +3563,84 @@ export interface ReviewRun {
   focus?: ReviewFocusItem[];
   /** Of a targeted re-review: the items that no longer apply, with why. */
   resolved?: { id: string; reason: string }[];
+  /** The acceptance criteria this run was told to check the pull request against (a pull request with a Jira key). */
+  criteria?: ReviewCriteria;
 }
+
+/** `criteria-missing`: Jira could not be read and the group waits for the user to retry or go on without. */
+export type ReviewGroupState = 'criteria-missing' | 'reviewing' | 'synthesizing' | 'done' | 'error' | 'stopped' | 'interrupted';
+
+/** `reused`: a fresh review of the same head was kept; `adopted`: a review the user had started themselves. */
+export type ReviewGroupMemberState = 'waiting' | 'reused' | 'running' | 'done' | 'error' | 'stopped';
+
+export interface ReviewGroupMember {
+  reviewId: string;
+  state: ReviewGroupMemberState;
+  /** The run the group uses for this pull request, once there is one. */
+  runId?: string | null;
+  /** Reused and adopted runs are not the group's to stop. */
+  source?: 'new' | 'reused' | 'adopted';
+  error?: string | null;
+}
+
+export type ReviewCoverageStatus = 'covered' | 'partly' | 'not-covered' | 'cannot-tell';
+
+/** One acceptance criterion and what the pull requests do about it. */
+export interface ReviewCoverage {
+  id: string;
+  issue: string;
+  criterion: string;
+  status: ReviewCoverageStatus;
+  /** The pull requests that cover it, as `repo#number`. */
+  prs: string[];
+  evidence: string;
+}
+
+/** A finding about how the pull requests fit together; it sits on the pull request it matters most for. */
+export interface ReviewGroupFinding {
+  id: string;
+  severity: Finding['severity'];
+  title: string;
+  problem: string;
+  fix?: string;
+  /** The primary pull request, when the synthesis named one that is in the group. */
+  reviewId: string | null;
+  prs: string[];
+  file?: string;
+  line?: number | null;
+}
+
+export interface ReviewGroupSynthesis {
+  verdict: string | null;
+  summary: string | null;
+  coverage: ReviewCoverage[];
+  findings: ReviewGroupFinding[];
+}
+
+/** "Review all with AI" for the pull requests of one Jira item (ADR-0065). Nothing in it is ever posted. */
+export interface ReviewGroup {
+  id: string;
+  key: string;
+  state: ReviewGroupState;
+  kind: 'single' | 'complex';
+  configuration?: ReviewConfiguration;
+  createdAt: string;
+  finishedAt?: string | null;
+  criteria: ReviewCriteria;
+  members: ReviewGroupMember[];
+  /** The session that compares the pull requests. */
+  sessionId?: string | null;
+  synthesis?: ReviewGroupSynthesis | null;
+  error?: string | null;
+  /** What the comparing session cost (the reviews have their own). */
+  cost?: ReviewCost | null;
+}
+
+/** The three sessions of a deep review: the two reviewers and the judge that checks and merges what they found. */
+export type ReviewRole = 'a' | 'b' | 'judge';
+
+/** What one role runs with. The backend is shared by the whole review, so a role never picks its own. */
+export type ReviewRoleConfiguration = Omit<ReviewConfiguration, 'backend' | 'roles'>;
 
 export interface ReviewConfiguration {
   backend?: BackendId;
@@ -3447,6 +3648,11 @@ export interface ReviewConfiguration {
   model?: string;
   thinking?: string;
   contextTier?: ContextTier;
+  /**
+   * Deep review only: a role listed here runs with these fields instead of the shared ones above, which stay the
+   * fallback for any field a role leaves out. Without it all three sessions use the shared configuration.
+   */
+  roles?: Partial<Record<ReviewRole, ReviewRoleConfiguration>>;
 }
 
 /** One piece of an earlier review that a targeted re-review looks at again. */
@@ -3647,6 +3853,19 @@ export interface NotificationRef {
 }
 
 /**
+ * What needs the user's eye, in numbers: the page counts it (the same sessions the rail and the top bar show) and the
+ * shell turns it into the taskbar, Dock and tray marks (ADR-0056).
+ */
+export interface DesktopAttention {
+  /** Sessions working now. */
+  running: number;
+  /** Sessions waiting for the user: a question or a tool permission. */
+  waiting: number;
+  /** Sessions that finished a turn the user has not read. */
+  unread: number;
+}
+
+/**
  * `window.howlness`, exposed by the Electron preload script. It is absent in a
  * plain browser, so every caller must treat a missing bridge as "no desktop shell".
  */
@@ -3656,7 +3875,8 @@ export interface DesktopBridge {
   nodeStatus(): Promise<DesktopNodeStatus>;
   /** Replaces the engine process; the page reloads onto the new one when `onEngineReady` fires. */
   restartEngine(): Promise<void>;
-  setCounts(waiting: number, running: number): void;
+  /** Marks the app on the taskbar (Windows), the Dock (macOS) and the tray; call it again whenever a number changes. */
+  setAttention(attention: DesktopAttention): void;
   /** Stores the OpenRouter key encrypted by the OS; an empty key removes it. */
   setApiKey(key: string): Promise<void>;
   /** Stores the DeepSeek key encrypted by the OS; an empty key removes it. */

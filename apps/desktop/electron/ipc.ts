@@ -3,7 +3,8 @@ import { BrowserWindow, Notification, app, dialog, ipcMain, shell, type IpcMainE
 import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
 import type { UpdateManager } from './updates.js';
-import { isAppUrl, isSafeExternalUrl, parseNotificationRef, type NodeStatus } from './logic.js';
+import { isAppUrl, isSafeExternalUrl, parseAttention, parseNotificationRef, type NodeStatus } from './logic.js';
+import type { DesktopAttention } from '@howlness/protocol';
 import { checkDeepSeekKey, checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 export interface IpcContext {
@@ -13,7 +14,7 @@ export interface IpcContext {
   window: () => BrowserWindow | null;
   origins: string[];
   nodeStatus: () => NodeStatus;
-  setCounts: (waiting: number, running: number) => void;
+  setAttention: (attention: DesktopAttention) => void;
   zoom: (action: 'in' | 'out' | 'reset') => void;
   showWindow: () => void;
   notificationsEnabled: boolean;
@@ -99,8 +100,9 @@ export function registerIpc(context: IpcContext): void {
   handle('howlness:restart-engine', async () => {
     await context.supervisor.boot();
   });
-  listen('howlness:set-counts', (waiting, running) => {
-    if (typeof waiting === 'number' && typeof running === 'number') context.setCounts(Math.max(0, waiting | 0), Math.max(0, running | 0));
+  listen('howlness:set-attention', (value) => {
+    const attention = parseAttention(value);
+    if (attention) context.setAttention(attention);
   });
   listen('howlness:zoom', (action) => {
     if (action === 'in' || action === 'out' || action === 'reset') context.zoom(action);

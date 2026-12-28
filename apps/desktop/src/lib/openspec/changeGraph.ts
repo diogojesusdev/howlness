@@ -34,6 +34,14 @@ import { stageActionLabel } from './stageStyle';
 
 export const REPO_STEPS = ['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge'] as const;
 export type RepoStep = (typeof REPO_STEPS)[number];
+/** The specs lane's steps: a code lane's without Link (it has no services to link, and no environments). */
+export const SPECS_STEPS = REPO_STEPS.filter((step) => step !== 'Link');
+/**
+ * The specs lane's name. It holds no ':' (a node id is `<lane>:<step>`) and no valid repo name has parentheses, so it
+ * never meets a code repo of the change.
+ */
+export const SPECS_LANE = '(specs)';
+export const SPECS_LANE_LABEL = 'Specs';
 /** The change-wide Apply step: one trunk dot for every code repo (tasks and code checks are the change's own). */
 export const APPLY_NODE_ID = 'trunk:Apply';
 /** The change-wide Update Specs step: it compares every repo's code with the change's specs, so it sits on the trunk. */
@@ -140,8 +148,15 @@ export interface GraphLink {
 }
 
 export interface GraphLane {
-  /** The repo's name, as the change's repos give it. */
+  /** The repo's name, as the change's repos give it; `SPECS_LANE` for the specs lane. */
   name: string;
+  /**
+   * `specs` is the OpenSpec store's own lane: the pull request that carries the change's spec files. It is always the
+   * first lane, has no Link dots, and is never an environment target. `code` lanes are the change's code repos.
+   */
+  kind: 'code' | 'specs';
+  /** A code lane that is the store itself (a plain OpenSpec root inside a code repo): it carries the specs' commit and pull request too. */
+  holdsSpecs: boolean;
   nodes: GraphNode[];
   /** The drawn links to other lanes, one per target lane and environment (local ↔ local, k8s ↔ k8s). */
   links: GraphLink[];
@@ -297,7 +312,7 @@ function endNodes(detail: ChangeDetail, lanes: GraphLane[], related: GraphRelate
   const sync = actionOf(detail, 'Sync');
   const archive = actionOf(detail, 'Archive');
   const unmerged = [
-    ...lanes.filter((lane) => lane.nodes.find((item) => item.label === 'Merge')?.state !== 'done').map((lane) => lane.name),
+    ...lanes.filter((lane) => lane.kind === 'code' && lane.nodes.find((item) => item.label === 'Merge')?.state !== 'done').map((lane) => lane.name),
     ...related.filter((item) => item.state !== 'done' && item.state !== 'failed').map((item) => item.label),
   ];
   const syncLive = liveState(sync);
@@ -648,6 +663,57 @@ function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined):
   return { own, incoming, between };
 }
 
+/**
+ * The store's commit step. Only the change's own files count (the rest of the store is someone else's work), and
+ * "Commit with Open PR" is the stage that commits them: Open PR commits and pushes the store's openspec files.
+ */
+function specsCommitNode(repo: ReportRepo, changeFiles: number | null, openPr: StageAction | null): GraphNode {
+  const id = `${SPECS_LANE}:Commit`;
+  const committed = !!repo.pr || (repo.local?.unpushed ?? 0) > 0;
+  const commit = stageAction(openPr, 'Commit with Open PR', true);
+  if (changeFiles && changeFiles > 0) {
+    return node(id, 'Commit', 'current', `${plural(changeFiles, 'change file')} under openspec/ not committed${committed ? ' (on top of earlier commits)' : ''}.`, commit,
+      { badge: { text: String(changeFiles), tone: 'warn', tip: `${plural(changeFiles, 'uncommitted change file')}` } });
+  }
+  if (committed) return node(id, 'Commit', 'done', 'The change files are committed.');
+  return node(id, 'Commit', 'todo', 'No commit of the change files is seen yet.', commit);
+}
+
+/** What the report read of the store, or, without it, what the repos listing knows (the pull request alone). */
+function specsRepoOf(input: GraphInput): { repo: ReportRepo; changeFiles: number | null } | null {
+  // A code lane that is the store itself already carries the same branch and pull request: never draw it twice.
+  if (input.repos?.repos.some((target) => target.self)) return null;
+  const read = input.report?.specs;
+  if (read) return { repo: { ...read, flags: [] }, changeFiles: read.changeFiles };
+  const store = input.repos?.store;
+  if (!store || (!store.current && !store.repo && !store.pr)) return null;
+  const pr = store.pr;
+  return {
+    changeFiles: null,
+    repo: {
+      name: SPECS_LANE, self: true, host: store.host, repo: store.repo, branch: input.repos!.branch, current: store.current,
+      pr: pr ? { number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null, ...(pr.approvers && { approvals: pr.approvers.length }) } : null,
+      failingChecks: pr?.checks?.failing ? [plural(pr.checks.failing, 'check')] : [],
+      pendingChecks: pr?.checks?.pending ?? 0,
+      comments: null, local: null, flags: [],
+    },
+  };
+}
+
+/** The specs lane: Commit, Push, PR, CI and Merge of the store's pull request, with the code lanes' words and actions. */
+function specsLane(input: GraphInput, openPr: StageAction | null): GraphLane | null {
+  const found = specsRepoOf(input);
+  if (!found) return null;
+  const { repo, changeFiles } = found;
+  const pr = prNode(SPECS_LANE, null, repo, openPr);
+  const ci = ciNode(SPECS_LANE, repo);
+  return {
+    name: SPECS_LANE, kind: 'specs', holdsSpecs: false, links: [],
+    linkIds: { local: [], k8s: [] }, incomingIds: { local: [], k8s: [] },
+    nodes: [specsCommitNode(repo, changeFiles, openPr), pushNode(SPECS_LANE, repo, openPr), pr, ci, mergeNode(SPECS_LANE, null, repo, pr, ci)],
+  };
+}
+
 export function changeGraph(input: GraphInput): ChangeGraph {
   const { detail } = input;
   const facts = input.next?.invalidations ?? [];
@@ -659,7 +725,7 @@ export function changeGraph(input: GraphInput): ChangeGraph {
   const links = linksOf(targets, input.env);
   const apply = actionOf(detail, 'Apply');
   const openPr = actionOf(detail, 'Open PR');
-  const lanes: GraphLane[] = names.map((name) => {
+  const codeLanes: GraphLane[] = names.map((name) => {
     const target = targets.find((repo) => repo.name === name) ?? null;
     const repo = reportRepos.find((item) => sameName(item.name, name)) ?? null;
     const pr = prNode(name, target, repo, openPr);
@@ -675,6 +741,8 @@ export function changeGraph(input: GraphInput): ChangeGraph {
     }
     return {
       name,
+      kind: 'code',
+      holdsSpecs: target?.self === true,
       links: links.between.get(name) ?? [],
       linkIds: { local: byEnv.local.map((link) => link.id), k8s: byEnv.k8s.map((link) => link.id) },
       incomingIds: { local: incomingByEnv.local.map((link) => link.id), k8s: incomingByEnv.k8s.map((link) => link.id) },
@@ -689,7 +757,10 @@ export function changeGraph(input: GraphInput): ChangeGraph {
       ],
     };
   });
-  const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: add one below, or let the agent record them with the openspec_repos tool.' : 'Reading the code repos…');
+  const empty = codeLanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: add one below, or let the agent record them with the openspec_repos tool.' : 'Reading the code repos…');
+  // The specs lane is the one fixed lane: always first, and drawn even when the change has no code repo yet.
+  const specs = specsLane(input, openPr);
+  const lanes = specs ? [specs, ...codeLanes] : codeLanes;
   const related = (input.related?.prs ?? []).map(relatedOf);
   return { start: [proposeNode(detail), reviewNode(detail, facts), applyNode(detail, input.checks), specsNode(detail, facts)], lanes, related, end: endNodes(detail, lanes, related), empty };
 }
@@ -899,6 +970,11 @@ export function stateWord(state: GraphState, running: boolean, word?: string | n
 const LANE_HUES = ['var(--stage-env)', 'var(--stage-pr)', 'var(--lead-master)', 'var(--subagent)', 'var(--lead-workspace-master-text)', 'var(--diff-add-text)'];
 export const laneHue = (index: number): string => LANE_HUES[index % LANE_HUES.length]!;
 export const TRUNK_HUE = 'var(--primary)';
+/** The specs lane keeps the trunk's hue (it is the change's own spec files), so the code lanes keep theirs. */
+export const SPECS_HUE = TRUNK_HUE;
+/** A lane's hue by its place in the graph: the specs lane is not counted, so adding it does not recolour the code lanes. */
+export const graphLaneHue = (graph: ChangeGraph, index: number): string =>
+  graph.lanes[index]?.kind === 'specs' ? SPECS_HUE : laneHue(index - graph.lanes.slice(0, index).filter((lane) => lane.kind === 'specs').length);
 
 const allNodes = (graph: ChangeGraph): GraphNode[] => [...graph.start, ...graph.lanes.flatMap((lane) => lane.nodes), ...graph.end];
 

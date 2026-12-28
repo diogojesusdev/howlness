@@ -58,6 +58,12 @@ export const TOO_MANY_RENAMES = `${MAX_TURN_RENAMES} sessions were already renam
 
 export type CoordinationAction = 'start' | 'rename' | 'archive' | 'configure' | 'wait';
 
+/**
+ * The limits a session of a multi-repo workspace does not have (ADR-0062): the user chose free coordination between
+ * the repos of one workspace. Waits (they hold a turn) and reconfiguring other sessions keep theirs.
+ */
+export const UNLIMITED_IN_WORKSPACE: ReadonlySet<CoordinationAction> = new Set(['start', 'rename', 'archive']);
+
 interface Counters {
   starts: number;
   renames: number;
@@ -183,6 +189,8 @@ export class CoordinationLimits {
 export interface CoordinatedSession {
   id: string;
   scopeId: string;
+  /** The multi-repo workspace the session's repo belongs to (or is), or null. */
+  workspace?: string | null;
   kind: SessionKind;
   archivedAt?: string | null;
   /** True while a turn runs. */
@@ -193,6 +201,22 @@ export interface CoordinatedSession {
   waitingOn: string | null;
   /** The session a question was asked of instead of the user (ask_user with ask="parent"), or null. */
   waitingOnSession?: { id: string; title: string } | null;
+}
+
+/** The session that acts, for the scope rules below. */
+export interface CoordinatingSession {
+  id: string;
+  scopeId: string;
+  /** The multi-repo workspace its repo belongs to (or is), or null. */
+  workspace?: string | null;
+}
+
+const NOT_HERE = 'no session with this id belongs to this repo or folder (or its multi-repo workspace)';
+
+/** True when `target` is in `by`'s repo or folder, or in the same multi-repo workspace (ADR-0062). */
+export function sameHome(by: CoordinatingSession, target: CoordinatedSession): boolean {
+  if (target.scopeId === by.scopeId) return true;
+  return !!by.workspace && by.workspace === target.workspace;
 }
 
 /** Why `target` cannot take a message because it waits for an answer already (null when it does not wait). */
@@ -223,8 +247,8 @@ export function messageRefusal(by: { id: string; scopeId: string }, target: Coor
  * working right now, and not a scratch (temporary) one. Stopping a session that waits for an answer is
  * allowed: the stop settles its question and ends the turn.
  */
-export function stopRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
-  if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
+export function stopRefusal(by: CoordinatingSession, target: CoordinatedSession | null): string | null {
+  if (!target || !sameHome(by, target)) return NOT_HERE;
   if (target.id === by.id) return 'that is this session; you cannot stop your own turn';
   if (target.temporary) return 'it is a temporary session, made to be thrown away: leave it to finish, or archive it once it is done';
   if (target.archivedAt) return 'it is archived, so it is not running anything';
@@ -268,8 +292,8 @@ export class LeadLocks {
 }
 
 /** Why `by` may not archive `target` (the legacy tool: never one that is running or waits for the user). */
-export function archiveRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
-  if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
+export function archiveRefusal(by: CoordinatingSession, target: CoordinatedSession | null): string | null {
+  if (!target || !sameHome(by, target)) return NOT_HERE;
   if (target.id === by.id) return 'that is this session';
   if (target.kind === 'workspace-master') return 'it is the Workspace Master or a Change Master, which are always kept';
   if (target.archivedAt) return 'it is already archived';
@@ -334,8 +358,8 @@ export class WaitGraph {
  * Why `by` may not rename `target`. A session may always rename itself (that
  * is how a name keeps up with the work), and any session of its scope.
  */
-export function renameRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
-  if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
+export function renameRefusal(by: CoordinatingSession, target: CoordinatedSession | null): string | null {
+  if (!target || !sameHome(by, target)) return NOT_HERE;
   return null;
 }
 

@@ -14,6 +14,7 @@ import type {
   AgentMemoryState,
   AttachmentRef,
   BackendId,
+  DesktopAttention,
   ArtifactContent,
   ChatPayload,
   ContextTier,
@@ -46,6 +47,8 @@ import type {
   QuestionAnswer,
   Review,
   ReviewCommentDraft,
+  ReviewConfiguration,
+  ReviewGroup,
   ReviewJiraImport,
   ReviewThread,
   ReviewFreshness,
@@ -64,6 +67,8 @@ import type {
   SessionUsage,
   SessionMode,
   SessionSummary,
+  SideChatRequest,
+  SideChatResult,
   Settings,
   SkillInfo,
   BackgroundCommand,
@@ -75,7 +80,8 @@ import { api as localApi, type ApiClient } from './api';
 import { applyPulseLoad } from './animations';
 import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNotificationClick, type NodeStatus } from './boot';
-import { notificationRef, notify, openNotification, setTrayCounts } from './notify';
+import { notificationRef, notify, openNotification, setAttention } from './notify';
+import { attentionOf } from './attention';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
@@ -93,6 +99,7 @@ import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { buildSessionIndex } from './sessionIndex';
+import { scopeViewAllowed } from './noWorkspace';
 
 /** Shared empty list so a window with no state builds the session index once, not on every read. */
 const NO_SESSIONS: SessionSummary[] = [];
@@ -147,7 +154,8 @@ const CHAT_CACHE_LIMIT = 8;
 type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
 export class Store {
-  constructor(readonly api: ApiClient = localApi, readonly remote = false) {}
+  /** side: the store of a side chat (ADR-0058): it never raises tray counts or desktop notifications of its own. */
+  constructor(readonly api: ApiClient = localApi, readonly remote = false, readonly side = false) {}
 
   app = $state<AppState | null>(null);
   loading = $state(true);
@@ -209,6 +217,8 @@ export class Store {
   pickMainView(index: number): void {
     const id = (['sessions', 'source', 'artifacts', 'repoArtifacts', 'terminal'] as const)[index];
     if (!id || !this.scopeId || (id === 'terminal' && !this.terminalAvailable)) return;
+    // "No workspace" has only some of the views: its shortcuts for the others do nothing.
+    if (!scopeViewAllowed(id, !!this.scope(this.scopeId)?.internal)) return;
     this.tab = 'workspace';
     this.navEpoch += 1;
     this.pickScopeView(id);
@@ -363,7 +373,8 @@ export class Store {
    */
   modelSwitch = $state<{ from: string | null; to: string } | null>(null);
   reviews = $state<Review[]>([]);
-  /** The pull request the PR Reviews tab shows; null shows the first in the list. */
+  /** "Review all with AI" groups, one per attempt, the newest first. */
+  reviewGroups = $state<ReviewGroup[]>([]);
   reviewId = $state<string | null>(null);
   drafts = $state<ReviewCommentDraft[]>([]);
   toasts = $state<Toast[]>([]);
@@ -399,6 +410,13 @@ export class Store {
   /** The session whose conversation the visible chat state belongs to (null while a draft is open). */
   #shownChat: string | null = null;
   #internalTurnRevision = 0;
+  /** The side chat of each session, by the id of the session it was started from (ADR-0058). Never part of `app.sessions`. */
+  sideSessions = $state<Record<string, SessionSummary>>({});
+  /** Set when a side chat was just started: the side panel opens on it, then clears this. */
+  pendingSide = $state<string | null>(null);
+  /** On a side chat's own store: the store of the session it was started from, which holds the chat and starts a new one. */
+  sideHost: Store | null = null;
+  #sideStores = new Map<string, { id: string; store: Store; ready: Promise<Store> }>();
 
   /** Lets a feature module hear every engine event without the store knowing it. Returns the unsubscribe. */
   onEvent(listener: (event: EngineEvent) => void): () => void {
@@ -474,6 +492,7 @@ export class Store {
     const state = decision.state;
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
+    this.sideSessions = Object.fromEntries((state.sideChats ?? []).flatMap((chat) => (chat.sideOf ? [[chat.sideOf, chat]] : [])));
     this.models = state.models;
     if (switched) this.otherModels = {};
     // A draft opened before a backend switch holds a model of the old backend.
@@ -689,6 +708,17 @@ export class Store {
         listener(event);
       } catch {
         // a listener's failure never stops the store
+      }
+    }
+    // A side chat's events belong to its own store: they never touch the rail, the counts or the open session.
+    if (!this.side) {
+      const parent = (event.type === 'session.updated' ? event.session.sideOf : undefined) ?? this.#sideParentOf(event.sessionId);
+      if (parent) {
+        if (event.type === 'session.updated') this.upsertSession(event.session);
+        const entry = this.#sideStores.get(parent);
+        if (entry && entry.id === event.sessionId) entry.store.apply(event);
+        this.#syncSide(parent);
+        return;
       }
     }
     const isSelected = event.sessionId === this.sessionId;
@@ -1193,6 +1223,16 @@ export class Store {
 
   upsertSession(session: SessionSummary): void {
     if (!this.app) return;
+    if (!this.side) {
+      // A side chat is not a session of the workspace: it is kept apart and drawn in the side panel only.
+      if (session.sideOf) {
+        this.sideSessions = { ...this.sideSessions, [session.sideOf]: session };
+        return;
+      }
+      // "Keep as a normal session": it joins the workspace's sessions and its side panel goes.
+      const kept = Object.entries(this.sideSessions).find(([, chat]) => chat.id === session.id);
+      if (kept) this.#dropSide(kept[0]);
+    }
     const index = this.app.sessions.findIndex((item) => item.id === session.id);
     if (index >= 0) this.app.sessions[index] = session;
     else this.app.sessions = [...this.app.sessions, session];
@@ -1241,6 +1281,7 @@ export class Store {
     this.#seenCache.set(scopeId, seen);
     this.sessionsSeen[scopeId] = seen;
     writeSeen(scopeId, seen);
+    this.applyTray();
   }
 
   scope(id: string | null): Scope | null {
@@ -1368,15 +1409,22 @@ export class Store {
       .reduce((sum, session) => sum + (session.costUsd ?? 0), 0);
   }
 
+  /** What the tray tooltip and the OS icon marks show; see `attentionOf`. */
+  get attention(): DesktopAttention {
+    const sessions = this.app?.sessions ?? [];
+    return attentionOf(sessions, (session) => isUnread(session, this.seenSessions(session.scopeId)), this.runningCount);
+  }
+
   applyTray(): void {
+    if (this.side) return;
     // Several sessions update in bursts (usage, run start/end, questions):
-    // one tray tooltip update per burst is enough and avoids IPC churn.
+    // one tray and icon update per burst is enough and avoids IPC churn.
     if (this.#trayTimer) return;
     this.#trayTimer = setTimeout(() => {
       this.#trayTimer = null;
-      const running = this.runningCount;
-      applyPulseLoad(running);
-      void setTrayCounts(this.waitingCount, running);
+      const attention = this.attention;
+      applyPulseLoad(attention.running);
+      void setAttention(attention);
     }, 250);
   }
 
@@ -1396,6 +1444,11 @@ export class Store {
       return;
     }
     if (this.#railWorkspaceRequest?.id === id) return;
+    // A multi-repo workspace has no Workspace Master (ADR-0062): its row only opens it.
+    if (this.app?.scopes.find((scope) => scope.id === id)?.members) {
+      await this.selectScope(id, 'keep');
+      return;
+    }
     const request = { id };
     this.#railWorkspaceRequest = request;
     try {
@@ -1562,6 +1615,94 @@ export class Store {
       void this.loadMcp(session.cwd);
       void this.loadScopePickers(session.cwd, session.scopeId);
     }
+  }
+
+  /** The session a side chat id belongs to, when `sessionId` is a known side chat. */
+  #sideParentOf(sessionId: string | undefined): string | undefined {
+    if (!sessionId) return undefined;
+    return Object.entries(this.sideSessions).find(([, chat]) => chat.id === sessionId)?.[0];
+  }
+
+  /** Hands a side chat store the newest summary and the models and presets of the workspace. */
+  #syncSide(parent: string): void {
+    const chat = this.sideSessions[parent];
+    const entry = this.#sideStores.get(parent);
+    if (!chat || !entry || entry.id !== chat.id || !this.app) return;
+    const store = entry.store;
+    store.app = { ...this.app, sessions: [chat], sideChats: [] };
+    store.models = this.models;
+    store.otherModels = this.otherModels;
+    store.presets = this.presets;
+  }
+
+  #dropSide(parent: string): void {
+    const { [parent]: _gone, ...rest } = this.sideSessions;
+    this.sideSessions = rest;
+    this.#sideStores.delete(parent);
+  }
+
+  /** The store that runs one session's side chat, made on first use and pointed at the side chat's conversation. */
+  async sideStore(parent: string): Promise<Store | null> {
+    const chat = this.sideSessions[parent];
+    if (!chat || this.side) return null;
+    const known = this.#sideStores.get(parent);
+    if (known?.id === chat.id) {
+      this.#syncSide(parent);
+      return known.ready;
+    }
+    // A replaced chat gets a new store; asking again while it opens returns the same one.
+    const store = new Store(this.api, true, true);
+    store.sideHost = this;
+    const entry = { id: chat.id, store, ready: Promise.resolve(store) };
+    this.#sideStores.set(parent, entry);
+    this.#syncSide(parent);
+    entry.ready = store.openRemoteSession(chat.id).then(() => store);
+    return entry.ready;
+  }
+
+  /**
+   * Starts the side chat of the open session (replacing its old one) and opens the side panel on it. `blank` starts
+   * without the main session's conversation. Returns the side chat's id so the caller can put a quote in its prompt box.
+   */
+  async startSideChat(blank: boolean, parent: string | null = this.sessionId): Promise<string | null> {
+    if (!parent || this.side) return null;
+    try {
+      const result = await this.api.post<SideChatResult>(`/api/sessions/${parent}/side-chat`, { blank } satisfies SideChatRequest);
+      this.sideSessions = { ...this.sideSessions, [parent]: result.session };
+      await this.sideStore(parent);
+      this.pendingSide = parent;
+      return result.session.id;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  /** "Keep as a normal session": the side chat joins the workspace's sessions and its panel goes. */
+  async keepSideChat(parent: string): Promise<void> {
+    const chat = this.sideSessions[parent];
+    if (!chat) return;
+    try {
+      const result = await this.api.post<{ session: SessionSummary }>(`/api/sessions/${chat.id}/side-chat/keep`, {});
+      this.upsertSession(result.session);
+      await this.refreshState();
+      this.toast('info', 'Side chat kept as a normal session');
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Throws a side chat away: the engine removes it and its history. */
+  async discardSideChat(parent: string): Promise<void> {
+    const chat = this.sideSessions[parent];
+    if (!chat) return;
+    try {
+      await this.api.del(`/api/sessions/${chat.id}`);
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    this.#dropSide(parent);
   }
 
   resetChat(): void {
@@ -2332,6 +2473,16 @@ export class Store {
     }
   }
 
+  /** Deletes several artifacts in one call (select mode, Delete all in the Session artifacts panel). */
+  async deleteArtifacts(scopeId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const data = await this.api.post<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/delete`, { ids });
+    if (this.artifactsScope === scopeId) {
+      this.repoArtifacts = data.artifacts;
+      this.deletedArtifacts = data.deleted;
+    }
+  }
+
   /** A download URL (the engine checks the app token in the query, like attachments). */
   artifactDownloadUrl(scopeId: string, id: string): string {
     return `${this.api.base}/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}/raw?download=1&token=${encodeURIComponent(this.api.token)}`;
@@ -2409,6 +2560,7 @@ export class Store {
    * shell to bring the session forward when the notification is clicked.
    */
   #notify(sessionId: string, title: string, body: string, open = false): void {
+    if (this.side) return;
     if (!shouldNotify({
       focused: typeof document !== 'undefined' && document.hasFocus(),
       visible: typeof document !== 'undefined' && !document.hidden,
@@ -2593,10 +2745,11 @@ export class Store {
 
   // ---------- scopes ----------
 
-  async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }): Promise<Scope> {
+  /** Adds a repo or folder as a workspace (an existing one comes back as it is), and opens it unless `select` is false. */
+  async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }, { select = true } = {}): Promise<Scope> {
     const scope = await this.api.post<Scope>('/api/scopes', input);
     await this.refreshState();
-    await this.selectScope(scope.id);
+    if (select) await this.selectScope(scope.id);
     return scope;
   }
 
@@ -2628,6 +2781,20 @@ export class Store {
 
   async renameScope(id: string, label: string): Promise<void> {
     await this.api.post(`/api/scopes/${id}/rename`, { label });
+    await this.refreshState();
+  }
+
+  /** A multi-repo workspace over repos already added: its own folder holds its sessions and shared instructions. */
+  async createMultiRepo(label: string, members: string[]): Promise<Scope> {
+    const scope = await this.api.post<Scope>('/api/scopes/multi-repo', { label, members });
+    await this.refreshState();
+    await this.selectScope(scope.id);
+    return scope;
+  }
+
+  /** Sets which repos a multi-repo workspace holds; a repo taken out becomes an ordinary workspace again. */
+  async setMultiRepoMembers(id: string, members: string[]): Promise<void> {
+    await this.api.put(`/api/scopes/${id}/members`, { members });
     await this.refreshState();
   }
 
@@ -2976,6 +3143,33 @@ export class Store {
     this.reviews = await this.api.get<Review[]>('/api/reviews');
   }
 
+  /** The "Review all with AI" groups, newest first (ADR-0065). */
+  async loadReviewGroups(): Promise<void> {
+    this.reviewGroups = await this.api.get<ReviewGroup[]>('/api/review-groups');
+  }
+
+  /** Reviews every open pull request of a Jira item, then compares them. A refusal because Jira could not be read comes back as an `ApiError` with code `criteria-missing`. */
+  async startReviewGroup(key: string, options: { kind: 'single' | 'complex'; configuration?: ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }): Promise<ReviewGroup> {
+    const group = await this.api.post<ReviewGroup>('/api/review-groups', { key, ...options });
+    await Promise.all([this.loadReviewGroups(), this.loadReviews(), this.refreshState()]);
+    return group;
+  }
+
+  async stopReviewGroup(id: string): Promise<void> {
+    await this.api.post(`/api/review-groups/${id}/stop`, {});
+    await Promise.all([this.loadReviewGroups(), this.loadReviews()]);
+  }
+
+  async resumeReviewGroup(id: string): Promise<void> {
+    await this.api.post(`/api/review-groups/${id}/resume`, {});
+    await Promise.all([this.loadReviewGroups(), this.loadReviews()]);
+  }
+
+  async removeReviewGroup(id: string): Promise<void> {
+    await this.api.del(`/api/review-groups/${id}`);
+    await this.loadReviewGroups();
+  }
+
   async addReview(input: { url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
     const review = await this.api.post<Review>('/api/reviews', input);
     await this.refreshState();
@@ -2996,9 +3190,10 @@ export class Store {
     reviewId: string,
     kind: 'single' | 'complex',
     focus?: { findings?: Array<{ id: string; runId?: string }>; drafts?: string[]; posted?: string[] },
-    configuration?: import('@howlness/protocol').ReviewConfiguration,
+    configuration?: ReviewConfiguration,
+    options: { withoutCriteria?: boolean; refreshCriteria?: boolean } = {},
   ): Promise<void> {
-    await this.api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}) });
+    await this.api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}), ...options });
     await this.loadReviews();
     await this.refreshState();
   }

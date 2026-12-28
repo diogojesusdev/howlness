@@ -185,6 +185,32 @@ export function usageFromPrompt(result: unknown): CopilotUsage | null {
   return { input, output, cacheRead, cacheWrite };
 }
 
+/** A size the CLI prints on a context tier ("200K", "936K", "1.1M", or "Long · 1M"); null when there is none. It is rounded, not exact. */
+export function parseContextSize(label: unknown): number | null {
+  if (typeof label !== 'string') return null;
+  const match = /(?:^|[\s·(])(\d+(?:\.\d+)?)\s*([km])\b/i.exec(label);
+  if (!match) return null;
+  const size = Math.round(Number(match[1]) * (match[2]!.toLowerCase() === 'm' ? 1_000_000 : 1_000));
+  return size > 0 ? size : null;
+}
+
+/** The window of each context tier the current model offers, read from the names on the `contextTier` option. */
+export function contextSizesFromConfig(configOptions: CopilotConfigOption[]): Partial<Record<ContextTier, number>> {
+  const sizes: Partial<Record<ContextTier, number>> = {};
+  for (const choice of configOptions.find((option) => option.id === 'contextTier')?.options ?? []) {
+    if (choice.value !== 'default' && choice.value !== 'long_context') continue;
+    const size = parseContextSize(choice.name);
+    if (size) sizes[choice.value] = size;
+  }
+  return sizes;
+}
+
+/** The window a model has on `tier`: the long tier's when the session runs it, else the default tier's. */
+export function windowOf(model: Pick<ModelInfo, 'contextWindow' | 'contextSizes'> | null | undefined, tier: ContextTier | null | undefined): number | null {
+  if (!model) return null;
+  return (tier === 'long_context' ? model.contextSizes?.long_context : undefined) ?? model.contextWindow;
+}
+
 export interface CopilotModelCatalog {
   currentModelId: string | null;
   models: ModelInfo[];
@@ -259,23 +285,32 @@ export function versionSupportsQuestions(version: string | null): boolean {
   return value >= 1_000_115;
 }
 
-export interface ElicitationMapping {
+/** One field of an elicitation form, shown as its own question card. */
+export interface ElicitationField {
+  /** The schema property its answer goes into. */
+  key: string;
   question: string;
+  context?: string;
+  /** Labels shown as choices; empty for a field the user types into. */
   choices: string[];
+  /** choice label → the value sent back for it. */
+  choiceValues: Map<string, unknown>;
   multiple: boolean;
-  /** The array property receiving selected values for a multi-choice question. */
-  choiceArrayKey: string | null;
-  allowFreeform: boolean;
-  /** The schema property the answer goes into, when it is a single text field. */
-  textKey: string | null;
-  /** choice label → schema value. */
-  choiceValues: Map<string, string>;
-  /** Required properties that must be filled for the response to be valid. */
-  requiredKeys: string[];
-  properties: Record<string, Record<string, unknown>>;
+  /** The choice the agent made the default (its recommendation); null when it gave none. */
+  recommended: number | null;
+  property: Record<string, unknown>;
 }
 
-/** Turn an ACP elicitation (form mode) into what our question card can render. */
+export interface ElicitationMapping {
+  /** The form's own message, asked alone when the form has no field. */
+  question: string;
+  /** One question per schema property, in schema order. */
+  fields: ElicitationField[];
+  /** Required properties that must be filled for the response to be valid. */
+  requiredKeys: string[];
+}
+
+/** Turn an ACP elicitation (form mode) into the question cards the user answers one by one. */
 export function mapElicitation(request: CopilotElicitationRequest): ElicitationMapping | null {
   if ((request.mode ?? 'form') !== 'form') return null;
   const schema = request.requestedSchema;
@@ -285,114 +320,120 @@ export function mapElicitation(request: CopilotElicitationRequest): ElicitationM
     ? value.properties as Record<string, Record<string, unknown>>
     : {};
   const required = Array.isArray(value.required) ? value.required.filter((key): key is string => typeof key === 'string') : [];
-  const choices: string[] = [];
-  const choiceValues = new Map<string, string>();
-  const choiceFields: Array<{ key: string; multiple: boolean }> = [];
-  let textKey: string | null = null;
-  for (const [key, property] of Object.entries(properties)) {
-    if (!property || typeof property !== 'object') continue;
-    const choice = choiceEnums(property);
-    const enums = choice.values;
-    if (enums.length) {
-      choiceFields.push({ key, multiple: choice.multiple });
-      for (const item of enums) {
-        const label = item.label ?? item.value;
-        if (!choices.includes(label)) choices.push(label);
-        if (!choiceValues.has(label)) choiceValues.set(label, item.value);
-      }
-      continue;
-    }
-    if (property.type === 'string' && !textKey) textKey = key;
-  }
-  // The card presents one choice list. Only treat it as multi-select when the
-  // schema has exactly one choice field and that field is an array of enums.
-  const multiple = choiceFields.length === 1 && choiceFields[0].multiple;
-  const question = typeof request.message === 'string' && request.message.trim()
-    ? request.message.trim()
-    : 'The agent has a question.';
+  const message = typeof request.message === 'string' ? request.message.trim() : '';
+  const entries = Object.entries(properties).filter(([, property]) => !!property && typeof property === 'object');
+  const fields = entries.map(([key, property], index): ElicitationField => {
+    const title = textOf(property.title);
+    const description = textOf(property.description);
+    const heading = title || humanizeKey(key);
+    // One field reads as the form's message; several each lead with their own title, the first also carrying the message.
+    const question = entries.length === 1 ? (message || heading) : heading;
+    const lead = entries.length === 1
+      ? (title && title !== question ? title : '')
+      : (index === 0 ? message : '');
+    const context = [lead, description].filter(Boolean).join('\n\n');
+    return { key, question, ...(context ? { context } : {}), ...fieldChoices(property), property };
+  });
   return {
-    question,
-    choices,
-    multiple,
-    choiceArrayKey: multiple ? choiceFields[0].key : null,
-    allowFreeform: true,
-    textKey,
-    choiceValues,
+    question: message || 'The agent has a question.',
+    fields,
     requiredKeys: required,
-    properties,
   };
 }
 
 /**
- * The answer the question card produced → the elicitation content object.
+ * The answers the question cards produced (one per field, in order) → the elicitation content object.
  * Copilot's `ask_user` treats choices as suggestions and accepts a free-form
  * answer in any field, so an answer outside the choices is sent as typed.
- * Returns null only when the form has no field to carry it (the agent is then
- * told the user declined instead of receiving a made-up answer).
+ * A field left blank is left out, unless it is required: then it gets the agent's
+ * default, or an empty value. Returns null only when the form has no field to carry
+ * an answer (the agent is then told the user declined instead of receiving a made-up answer).
  */
 export function elicitationContent(
   mapping: ElicitationMapping,
-  answer: string,
+  answers: string[],
 ): Record<string, unknown> | null {
+  if (!mapping.fields.length) return null;
   const content: Record<string, unknown> = {};
-  const trimmed = answer.trim();
-  if (mapping.multiple && mapping.choiceArrayKey) {
-    const paragraphs = trimmed.split(/\r?\n\r?\n/);
+  mapping.fields.forEach((field, index) => {
+    const answer = (answers[index] ?? '').trim();
+    if (answer) content[field.key] = fieldValue(field, answer);
+  });
+  for (const key of mapping.requiredKeys) {
+    if (key in content) continue;
+    const field = mapping.fields.find((candidate) => candidate.key === key);
+    if (!field) return null;
+    content[key] = 'default' in field.property
+      ? field.property.default
+      : (field.property.type === 'array' ? [] : '');
+  }
+  return content;
+}
+
+function fieldValue(field: ElicitationField, answer: string): unknown {
+  const lookup = (text: string): { value: unknown } | null => {
+    const wanted = text.toLowerCase();
+    for (const [label, value] of field.choiceValues) {
+      if (label.toLowerCase() === wanted || String(value).toLowerCase() === wanted) return { value };
+    }
+    return null;
+  };
+  if (field.multiple) {
+    const paragraphs = answer.split(/\r?\n\r?\n/);
     const first = paragraphs[0] ?? '';
     const lines = first.split(/\r?\n/);
     const hasChoiceList = lines.length > 1 && lines.every((line) => line.startsWith('- '));
     const selections = hasChoiceList ? lines.map((line) => line.slice(2).trim()).filter(Boolean) : [first];
     const notes = paragraphs.slice(1).join('\n\n').trim();
-    const values = selections.map((selection) => {
-      const match = [...mapping.choiceValues.entries()].find(([label, value]) => (
-        label.toLowerCase() === selection.toLowerCase() || value.toLowerCase() === selection.toLowerCase()
-      ));
-      // Copilot treats choice labels as suggestions; preserve reworded or
-      // free-form selections rather than silently dropping what the user chose.
-      return match?.[1] ?? selection;
-    }).filter(Boolean);
-    if (values.length || (!mapping.textKey && notes)) {
-      content[mapping.choiceArrayKey] = [...values, ...(!mapping.textKey && notes ? [notes] : [])];
-    }
-    if (notes && mapping.textKey) content[mapping.textKey] = notes;
-  } else {
-    const matched = [...mapping.choiceValues.entries()].find(([label, value]) => (
-      label.toLowerCase() === trimmed.toLowerCase() || value.toLowerCase() === trimmed.toLowerCase()
-    ));
-    const fieldKeys = Object.keys(mapping.properties).filter((key) => {
-      const property = mapping.properties[key];
-      return !!property && typeof property === 'object';
-    });
-    const choiceKey = matched
-      ? fieldKeys.find((key) => choiceEnums(mapping.properties[key]).values.some((item) => item.value === matched[1]))
-      : undefined;
-    if (matched && choiceKey) {
-      content[choiceKey] = mapping.properties[choiceKey].type === 'array' ? [matched[1]] : matched[1];
-    } else {
-      const key = mapping.textKey
-        ?? fieldKeys.find((candidate) => enumValues(mapping.properties[candidate]).length > 0)
-        ?? fieldKeys[0];
-      if (!key) return null;
-      content[key] = freeformValue(mapping.properties[key], trimmed);
-    }
+    // Copilot treats choice labels as suggestions; keep reworded or free-form selections and the note as typed.
+    const values = selections.map((selection) => lookup(selection)?.value ?? selection);
+    return notes ? [...values, notes] : values;
   }
-  for (const key of mapping.requiredKeys) {
-    if (key in content) continue;
-    const property = mapping.properties[key];
-    if (!property || typeof property !== 'object') return null;
-    if (property.type === 'boolean') content[key] = false;
-    else if (property.type === 'number' || property.type === 'integer') content[key] = 0;
-    else if (property.type === 'array') content[key] = [];
-    else if (mapping.multiple) content[key] = freeformValue(property, '');
-    else content[key] = freeformValue(property, trimmed);
+  const matched = lookup(answer);
+  if (matched) return field.property.type === 'array' ? [matched.value] : matched.value;
+  if ((field.property.type === 'number' || field.property.type === 'integer') && /^-?\d+(\.\d+)?$/.test(answer)) {
+    return Number(answer);
   }
-  return content;
+  return field.property.type === 'array' ? [answer] : answer;
 }
 
-function freeformValue(property: Record<string, unknown> | undefined, text: string): unknown {
-  return property?.type === 'array' ? [text] : text;
+/** The choices a field offers and which one the agent recommended (its `default`). */
+function fieldChoices(property: Record<string, unknown>): Pick<ElicitationField, 'choices' | 'choiceValues' | 'multiple' | 'recommended'> {
+  const choiceValues = new Map<string, unknown>();
+  const fallback = property.default;
+  const enums = choiceEnums(property);
+  if (enums.values.length) {
+    for (const item of enums.values) {
+      const label = item.label ?? item.value;
+      if (!choiceValues.has(label)) choiceValues.set(label, item.value);
+    }
+  } else if (property.type === 'boolean') {
+    choiceValues.set('Yes', true);
+    choiceValues.set('No', false);
+  } else if ((typeof fallback === 'string' && fallback.trim()) || typeof fallback === 'number') {
+    // A typed field's default becomes the one choice, so the user can take it with a click.
+    choiceValues.set(String(fallback), fallback);
+  }
+  const values = [...choiceValues.values()];
+  const wanted = Array.isArray(fallback) ? (fallback.length === 1 ? fallback[0] : undefined) : fallback;
+  const index = wanted === undefined ? -1 : values.findIndex((item) => item === wanted);
+  return {
+    choices: [...choiceValues.keys()],
+    choiceValues,
+    multiple: enums.multiple,
+    recommended: index >= 0 ? index : null,
+  };
 }
 
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** `start_mode` / `startMode` → "Start mode", for a field the agent gave no title. */
+function humanizeKey(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : key;
+}
 function choiceEnums(property: Record<string, unknown>): { values: Array<{ value: string; label?: string }>; multiple: boolean } {
   const items = property.type === 'array' && property.items && typeof property.items === 'object'
     ? property.items as Record<string, unknown>

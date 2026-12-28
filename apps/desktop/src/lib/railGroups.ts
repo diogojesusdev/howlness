@@ -39,8 +39,8 @@ export interface RailGroup {
     onActivate?: () => void;
     selecting?: boolean;
     selectedIds?: string[];
-    onPick?: (id: string) => void;
-    onToggleSelected?: (id: string) => void;
+    onPick?: (id: string, event?: MouseEvent) => void;
+    onToggleSelected?: (id: string, event?: MouseEvent) => void;
   }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;

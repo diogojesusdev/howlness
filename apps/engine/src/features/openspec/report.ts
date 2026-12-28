@@ -6,6 +6,7 @@ import type {
   PrComments,
   ReportFlag,
   ReportRepo,
+  ReportSpecs,
   ReportTone,
   TargetRepo,
 } from '@howlness/protocol';
@@ -145,41 +146,62 @@ export function repoInputs(repos: ChangeRepos, storeName: string, facts: (name: 
   return inputs;
 }
 
+/**
+ * The store's own repo as an input for the graph's specs lane: absent when a target already is the store (`self`: its
+ * lane carries the same branch and pull request), or when the store has no repo to read at all. Unlike `repoInputs`, a
+ * store without a pull request still counts: the lane shows the commit and push steps before the PR exists.
+ */
+export function specsInput(repos: ChangeRepos, storeName: string, facts: (name: string) => RepoFacts): RepoInput | null {
+  if (repos.repos.some((target) => target.self)) return null;
+  const store = repos.store;
+  if (!store.current && !store.repo && !store.pr) return null;
+  return { name: storeName, self: true, target: null, host: store.host, repo: store.repo, current: store.current, pr: store.pr, facts: facts(storeName) };
+}
+
+/** One repo's facts as the report holds them, flags left out. */
+function repoBase(item: RepoInput, branch: string): Omit<ReportRepo, 'flags'> {
+  const pr = item.pr;
+  const base: Omit<ReportRepo, 'flags'> = {
+    name: item.name,
+    self: item.self,
+    host: item.host,
+    repo: item.repo,
+    branch,
+    current: item.current,
+    pr: pr ? {
+      number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null,
+      ...(pr.approvers && { approvals: pr.approvers.length }),
+      requiredApprovals: item.facts.requiredApprovals ?? null,
+      requiredApprovalsKnown: item.facts.requiredApprovalsKnown === true,
+      behindBy: item.facts.behindBy ?? null,
+    } : null,
+    failingChecks: failingNames(item.facts.checks),
+    pendingChecks: item.facts.checks
+      ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length
+      : pr?.checks?.pending ?? 0,
+    comments: item.facts.comments ? commentSummary(item.facts.comments, item.facts.local?.lastCommitAt ?? null) : null,
+    local: item.facts.local ? { changed: item.facts.local.changed, unpushed: item.facts.local.unpushed, behind: item.facts.local.behind, lastCommitAt: item.facts.local.lastCommitAt } : null,
+  };
+  // A failing count from the PR list without names (the detail call failed) still has to be shown.
+  if (pr?.checks?.failing && base.failingChecks.length === 0 && !item.facts.checks) base.failingChecks = [`${plural(pr.checks.failing, 'check')}`];
+  return base;
+}
+
 export function buildReport(input: {
   detail: ChangeDetail;
   checks: CheckState[];
   branch: string;
   repos: RepoInput[];
+  /** The store's own repo for the specs lane; it adds no flags and does not move the headline. */
+  specs?: RepoInput | null;
   now?: Date;
 }): ChangeReport {
   const { detail, checks, branch } = input;
   const repos: ReportRepo[] = input.repos.map((item) => {
-    const pr = item.pr;
-    const base = {
-      name: item.name,
-      self: item.self,
-      host: item.host,
-      repo: item.repo,
-      branch,
-      current: item.current,
-      pr: pr ? {
-        number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null,
-        ...(pr.approvers && { approvals: pr.approvers.length }),
-        requiredApprovals: item.facts.requiredApprovals ?? null,
-        requiredApprovalsKnown: item.facts.requiredApprovalsKnown === true,
-        behindBy: item.facts.behindBy ?? null,
-      } : null,
-      failingChecks: failingNames(item.facts.checks),
-      pendingChecks: item.facts.checks
-        ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length
-        : pr?.checks?.pending ?? 0,
-      comments: item.facts.comments ? commentSummary(item.facts.comments, item.facts.local?.lastCommitAt ?? null) : null,
-      local: item.facts.local ? { changed: item.facts.local.changed, unpushed: item.facts.local.unpushed, behind: item.facts.local.behind, lastCommitAt: item.facts.local.lastCommitAt } : null,
-    };
-    // A failing count from the PR list without names (the detail call failed) still has to be shown.
-    if (pr?.checks?.failing && base.failingChecks.length === 0 && !item.facts.checks) base.failingChecks = [`${plural(pr.checks.failing, 'check')}`];
+    const base = repoBase(item, branch);
     return { ...base, flags: repoFlags(item.target, branch, item.facts, base) };
   });
+  const specs: ReportSpecs | null = input.specs ? { ...repoBase(input.specs, branch), changeFiles: input.specs.facts.specChanged } : null;
 
   const flags: ReportFlag[] = [];
   const review = detail.review;
@@ -229,6 +251,7 @@ export function buildReport(input: {
     sessions: { total: sessions.length, running, waiting },
     flags,
     repos,
+    specs,
     headline,
   };
 }

@@ -12,6 +12,7 @@ import { isHookSession } from '../railSessions';
 import { APP_SETTINGS, workspaceSettings } from '../settingsNav';
 import { overlays } from '../overlays.svelte';
 import { store } from '../store.svelte';
+import { scopeViewAllowed } from '../noWorkspace';
 
 let query = $state('');
 let active = $state(0);
@@ -45,7 +46,10 @@ const items = $derived.by((): PaletteItem[] => {
       ...(here.openspec ? [['validate', 'OpenSpec validate', 'list-checks'] as const] : []) as never[],
       ['notes', 'My notes', 'square-pen'], ['memory', 'Memory: this workspace', 'memory'],
     ];
-    for (const [id, label, icon] of views) out.push({ id: `v:${id}`, group: 'Go to', label, detail: here.label, icon, run: () => { store.tab = 'workspace'; store.pickScopeView(id); } });
+    for (const [id, label, icon] of views) {
+      if (!scopeViewAllowed(id, !!here.internal)) continue;
+      out.push({ id: `v:${id}`, group: 'Go to', label, detail: here.label, icon, run: () => { store.tab = 'workspace'; store.pickScopeView(id); } });
+    }
   }
   for (const group of APP_SETTINGS) for (const item of group.items) {
     out.push({ id: `a:${item.id}`, group: 'Settings', label: item.label, detail: 'Every workspace', icon: item.icon, words: `settings ${item.hint}`, run: () => store.openSettingsTab(item.id) });

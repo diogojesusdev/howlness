@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts' | 'running';
+export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts' | 'side' | 'running';
 
 /** Which tabs a workspace and its open session give the panel. */
 export interface PanelLayout {
@@ -16,6 +16,8 @@ export interface PanelLayout {
   openspec: boolean;
   /** This session has something for the artifacts tab: its own artifacts, or one opened here from a link (ADR-0049). */
   artifacts: boolean;
+  /** This session has a side chat, a discardable conversation beside it (ADR-0058). */
+  side?: boolean;
   /** This session runs, or ran, a background command or a sub-agent (ADR-0054). */
   running: boolean;
 }
@@ -32,6 +34,7 @@ export interface PanelLayout {
 export function panelTabs(layout: PanelLayout): PanelTab[] {
   const tabs: PanelTab[] = layout.openspec ? ['graph', 'changes'] : [];
   if (layout.artifacts) tabs.push('artifacts');
+  if (layout.side) tabs.push('side');
   if (layout.running) tabs.push('running');
   return tabs;
 }
@@ -68,7 +71,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts' || value === 'running';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts' || value === 'side' || value === 'running';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {

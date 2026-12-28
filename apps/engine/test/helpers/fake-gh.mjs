@@ -38,6 +38,14 @@ if (args[0] === '--version') {
   out('diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n');
 } else if (args[0] === 'api' && args[1] === 'user') {
   out('me\n');
+} else if (args[0] === 'api' && args[1] === 'copilot_internal/user') {
+  // The Copilot account's monthly quota, as a token-billed business plan answers it; only the host the test signed in to knows it.
+  if (process.env.GH_HOST !== 'quota.example') {
+    process.stderr.write('gh: Not Found (HTTP 404)\n');
+    process.exit(1);
+  }
+  out({ copilot_plan: 'business', quota_reset_date: '2027-01-01', quota_reset_date_utc: '2027-01-01T00:00:00.000Z',
+    quota_snapshots: { chat: { unlimited: true }, premium_interactions: { unlimited: false, overage_permitted: true, percent_remaining: 17.9, token_based_billing: true, credits_used: 164126, remaining: 35885, entitlement: 200000 } } });
 } else if (args[0] === 'api' && args.includes('POST')) {
   // The review submit and the replies of the Source control tab are answered; any other write fails loudly.
   if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) {

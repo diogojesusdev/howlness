@@ -14,6 +14,7 @@ import Icon from '../components/Icon.svelte';
 import type { IconName } from '../icons';
 import IconButton from './IconButton.svelte';
 import { modalFocus } from './modalFocus';
+import { backdropPress } from './backdropPress';
 
 let {
   title,
@@ -68,6 +69,7 @@ let {
 } = $props();
 
 let dialog = $state<HTMLElement | null>(null);
+const press = backdropPress();
 onMount(() => modalFocus(() => dialog));
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -106,7 +108,7 @@ function onkeydown(event: KeyboardEvent): void {
   {#if footer}<footer class="hl-modal-foot">{@render footer()}</footer>{/if}
 {/snippet}
 
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
+<div class="hl-modal-backdrop" role="presentation" onmousedown={press.down} onclick={(event) => { event.stopPropagation(); if (press.closes(event)) close(); }}>
   <div {...rest} class={`hl-modal hl-dialog ${viewer ? 'hl-dialog-viewer' : ''} ${extra}`.trim()} {role} aria-modal="true" aria-label={label ?? title}
     tabindex="-1" data-hl-dialog bind:this={dialog} style:width={width ? `min(${width}px, 100%)` : undefined}>
     <header class="hl-modal-head">

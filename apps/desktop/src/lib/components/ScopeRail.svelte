@@ -6,6 +6,7 @@ import EmptyState from '../ui/EmptyState.svelte';
 import Input from '../ui/Input.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
 import Button from '../ui/Button.svelte';
 import Dialog from '../ui/Dialog.svelte';
 import Field from '../ui/Field.svelte';
@@ -18,10 +19,12 @@ import { railSharedSessions, sharedProviderLabel, sharedWorking, type SharedSess
 import { duplicateSharedToLocal, moveSessionToShared } from '../sessionTransfer';
 import { canMoveToShared } from '../sessionTransferRules';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText, workingCount } from '../orchestration';
+import { isPickClick, pickAll, pickRow as pickRowState } from '../railSelection';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
+import { scopeDrop, type ScopeDrop } from '../railScopeDrop';
 import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
@@ -49,6 +52,8 @@ import SelectionTick from './SelectionTick.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
+import MultiRepoDialog from './MultiRepoDialog.svelte';
+import MultiRepoInstructions from './MultiRepoInstructions.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import { setClearedAt } from '../clearedView.svelte';
 import { untrack } from 'svelte';
@@ -65,6 +70,10 @@ const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
 let adding = $state(false);
+/** The multi-repo workspace dialog: a new one (`group: null`) or the repos of an existing one. */
+let multiRepoDialog = $state<{ group: Scope | null } | null>(null);
+/** The multi-repo workspace whose shared instructions file is open. */
+let instructionsFor = $state<Scope | null>(null);
 /** The Workspaces header's ⋯ menu (add a workspace, import from Copilot) and the import dialog it opens. */
 let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
@@ -75,8 +84,10 @@ let menu = $state<{ kind: 'scope' | 'new' | 'session' | 'archived' | 'shared'; i
 let renaming = $state<string | null>(null);
 let renameText = $state('');
 let dragId = $state<string | null>(null);
-/** Where a dropped scope would land: above or below the row under the pointer. */
-let dropAt = $state<{ id: string; side: 'before' | 'after' } | null>(null);
+/** What a dropped scope would do (see `railScopeDrop`); null where it may not be dropped. */
+let dropPlan = $state<ScopeDrop | null>(null);
+/** Where the drop line is drawn: above or below a row. */
+const dropAt = $derived(dropPlan?.line ?? null);
 /** The order the user dragged each repo or folder's sessions into (see `railOrder`). */
 let sessionOrder = $state<SessionOrder>(readSessionOrder());
 /** The session row being dragged, and where it would land: above or below a block (a row and what it launched). */
@@ -314,6 +325,8 @@ const reviewsShown = (key: string): boolean => reviewsOpen[key] ?? readSize(`rai
 /** The scope whose sessions are in multi-select mode, and the ones ticked. */
 let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
+/** The row a Shift+click measures its range from: the last one clicked. */
+let anchor = $state<string | null>(null);
 /** The scope a bulk delete is running on. */
 let bulkBusy = $state<string | null>(null);
 /** Session groups a feature supplies (OpenSpec: by change) that the user folded, by `scopeId\ngroupKey`. */
@@ -412,9 +425,24 @@ const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.i
 const superseded = $derived(store.sessionIndex.superseded);
 const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background).length);
 
+/**
+ * A multi-repo workspace's repos are listed right under it, indented, and fold with it. The rail keeps them as rows of
+ * their own: each one is still a normal repo with its own sessions.
+ */
 const scopes = $derived.by(() => {
-  const list = (store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background);
-  if (!query.trim()) return list;
+  const all = (store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background);
+  const byId = new Map(all.map((scope) => [scope.id, scope]));
+  const nested = (scope: Scope) => !!scope.group && byId.has(scope.group);
+  const list: Scope[] = [];
+  for (const scope of all) {
+    if (nested(scope)) continue;
+    list.push(scope);
+    for (const id of scope.members ?? []) {
+      const member = byId.get(id);
+      if (member && member.group === scope.id) list.push(member);
+    }
+  }
+  if (!query.trim()) return list.filter((scope) => !nested(scope) || isOpen(byId.get(scope.group!)!));
   return list.filter((scope) => matches(`${scope.label} ${scope.host ?? ''} ${scope.repo ?? ''} ${scope.path}`)
     || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
     || (reviewsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
@@ -474,10 +502,25 @@ const scopeTotals = $derived.by(() => {
 });
 const NO_TOTALS: SummaryCounts & { agents: number; spend: number } = { ...emptySummaryCounts(), agents: 0, spend: 0 };
 
+/** A folded multi-repo workspace hides its repos' rows, so its row carries their news (and spend) as well. */
+function rowTotals(scope: Scope): SummaryCounts & { agents: number; spend: number } {
+  const own = scopeTotals.get(scope.id) ?? NO_TOTALS;
+  if (!scope.members?.length || isOpen(scope)) return own;
+  const sum = { ...own };
+  for (const id of scope.members) {
+    const member = scopeTotals.get(id);
+    if (!member) continue;
+    sum.needs += member.needs; sum.approvals += member.approvals; sum.failed += member.failed; sum.running += member.running;
+    sum.agents += member.agents; sum.spend += member.spend;
+  }
+  return sum;
+}
+
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
   if (query.trim()) return true;
-  return expanded[scope.id] ?? false;
+  // A multi-repo workspace starts open, so its repos are in sight.
+  return expanded[scope.id] ?? !!scope.members;
 }
 
 function toggleOpen(scope: Scope) {
@@ -494,6 +537,7 @@ function startSelecting(scopeId: string) {
   menu = null;
   selectingFor = scopeId;
   selected = [];
+  anchor = null;
   setExpanded({ ...expanded, [scopeId]: true });
   if (!reviewsShown(scopeId)) reviewsOpen = { ...reviewsOpen, [scopeId]: true };
 }
@@ -501,6 +545,7 @@ function startSelecting(scopeId: string) {
 function stopSelecting() {
   selectingFor = null;
   selected = [];
+  anchor = null;
 }
 
 /**
@@ -515,20 +560,49 @@ function toggleReviews(key: string, open: boolean) {
   if (hidden.size > 0) setSelected(selected.filter((id) => !hidden.has(id)));
 }
 
-/** The checkbox that shows on a row's hover: multi-select, already holding that session. */
-function startSelectingWith(scopeId: string, id: string) {
-  startSelecting(scopeId);
-  selected = [id];
-}
-
 /** A selection that empties out ends the bulk mode: an empty bar has nothing to act on. */
 function setSelected(next: string[]) {
   if (next.length === 0 && selected.length > 0) stopSelecting();
   else selected = next;
 }
 
-function toggleSelected(id: string) {
-  setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
+/**
+ * The rows of one scope that ticking can reach, top to bottom as they are on screen: a row of a folded group is not
+ * drawn, so it is not here. Rows carry their id at rest, so Shift+click can read the range before select mode starts.
+ */
+const visiblePickIds = (scopeId: string): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[data-pick-id]')].filter((row) => row.dataset.pickScope === scopeId).map((row) => row.dataset.pickId!);
+
+/**
+ * A click on a row's tick, or on a row with Shift or Ctrl/Cmd held, or on any row while selecting. Outside select mode it
+ * starts it with that row ticked; inside, a plain click toggles, Ctrl toggles, Shift takes the range from the anchor.
+ * With no anchor, Shift measures from the open session (the highlighted row), also when it starts select mode.
+ */
+function pickRow(scopeId: string, id: string, keys?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) {
+  const inScope = selectingFor === scopeId;
+  // Read the rows first: starting select mode redraws the rail (and opens the PR reviews group).
+  const order = visiblePickIds(scopeId);
+  const open = store.scopeId === scopeId && !store.draft ? store.sessionId : null;
+  if (!inScope) startSelecting(scopeId);
+  const next = pickRowState({ selected: inScope ? selected : [], anchor: inScope ? anchor : null }, id, order, keys, open);
+  anchor = next.anchor;
+  setSelected([...next.selected]);
+}
+
+/** Ctrl/Cmd+A while selecting ticks every row on screen, unless the user is typing somewhere. */
+function selectVisible(event: KeyboardEvent) {
+  if (!selectingFor || event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="textbox"]')) return;
+  event.preventDefault();
+  const next = pickAll({ selected, anchor }, visiblePickIds(selectingFor));
+  selected = [...next.selected];
+}
+
+/** Shift+mousedown would stretch the browser's text selection across the rows: a pick click is not a text selection. */
+function keepTextUnselected(event: MouseEvent) {
+  if (!isPickClick(event)) return;
+  if ((event.target as HTMLElement | null)?.closest('.hz-sess-open, .hz-sess-pick, .ws-launched-open, .ws-launched-pick, .hz-card')) event.preventDefault();
 }
 
 function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
@@ -536,11 +610,19 @@ function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
   setSelected(selected.length === sessions.length ? [] : sessions.map((session) => session.id));
 }
 
+/** Working sessions among the selected rows: they are named in the bar and asked about before they are removed. */
+function workingPicked(sessions: SessionSummary[]): number {
+  return workingCount(sessions.filter((session) => selected.includes(session.id)));
+}
+const workingText = (count: number): string => `${count} working session${count === 1 ? '' : 's'}`;
+
 async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
-  if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
+  const working = workingPicked(sessions);
+  const warning = working > 0 ? `Includes ${workingText(working)}, still in progress.\n\n` : '';
+  if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `${warning}Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     await store.deleteSessions(ids);
@@ -555,6 +637,9 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
 async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
+  // Archiving is undoable, so it only asks when a working session is in the pick.
+  const working = workingPicked(sessions);
+  if (working > 0 && !(await confirmAction({ title: `Archive ${ids.length} session${ids.length === 1 ? '' : 's'} from ${scope.label}?`, body: `Includes ${workingText(working)}, still in progress. Archived sessions leave the list and stop their background commands.`, action: 'Archive', icon: 'archive', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     const done = await store.archiveSessions(ids);
@@ -873,6 +958,19 @@ async function remove(id: string, label: string) {
   }
 }
 
+/** Takes a repo out of its multi-repo workspace: it stays in the rail as a normal workspace, sessions and all. */
+async function leaveGroup(group: Scope, member: Scope) {
+  menu = null;
+  busyId = member.id;
+  try {
+    await store.setMultiRepoMembers(group.id, (group.members ?? []).filter((id) => id !== member.id));
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    if (busyId === member.id) busyId = null;
+  }
+}
+
 /** Which half of a row the pointer is over, so a drop lands above or below that row. */
 function dropSide(event: DragEvent, row: HTMLElement): 'before' | 'after' {
   const bounds = row.getBoundingClientRect();
@@ -881,25 +979,20 @@ function dropSide(event: DragEvent, row: HTMLElement): 'before' | 'after' {
 
 function endDrag() {
   dragId = null;
-  dropAt = null;
+  dropPlan = null;
 }
 
-async function drop(at: { id: string; side: 'before' | 'after' }) {
-  const moving = dragId;
+/** Puts the dragged row where the plan says: a repo among its group's repos, anything else among the top-level rows. */
+async function drop(plan: ScopeDrop) {
   endDrag();
-  if (!moving || moving === at.id) return;
-  const scopes = store.app?.scopes ?? [];
-  const target = scopes.find((scope) => scope.id === at.id);
-  if (!target) return;
-  const current = scopes.map((scope) => scope.id);
-  const ids = current.filter((id) => id !== moving);
-  let to = ids.indexOf(at.id);
-  if (to < 0) return;
-  if (at.side === 'after') to += 1;
-  ids.splice(to, 0, moving);
   // Dropped back where it was: no request, and no refresh that would flicker the rail.
-  if (ids.every((id, index) => id === current[index])) return;
-  await store.reorderScopes(ids);
+  if (plan.unchanged) return;
+  try {
+    if (plan.group) await store.setMultiRepoMembers(plan.group, plan.ids);
+    else await store.reorderScopes(plan.ids);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Sessions can be dragged in the whole list: not while a search narrows it, nor while they are multi-selected. */
@@ -996,7 +1089,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } }} />
+  onmousedown={keepTextUnselected}
+  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } else selectVisible(event); }} />
 
 {#snippet unreadMenuItem(session: SessionSummary)}
   {#if sessionUnread(session)}
@@ -1123,6 +1217,20 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {:else if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
 {/snippet}
 
+{#snippet rowTrail(session: SessionSummary, mark: ReturnType<typeof stateMark>, archived: boolean, withAge: boolean)}
+  {#if !archived && session.contact}<ContactMark {session} />{/if}
+  {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
+  <QueuedMark count={session.queued ?? 0} />
+  <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
+  {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
+  {#if withAge}{@render stageAge(session)}{/if}
+{/snippet}
+
+{#snippet bulkCount(selectable: SessionSummary[])}
+  {@const working = workingPicked(selectable)}
+  <span class="hz-bulk-count">{selected.length} selected{#if working > 0}<span class="hz-bulk-working">{' · '}{working} working</span>{/if}</span>
+{/snippet}
+
 {#snippet stageAge(session: SessionSummary)}
   <span class="hz-sess-age" class:superseded={superseded.has(session.id)}>{sessionAge(session)}</span>
 {/snippet}
@@ -1206,6 +1314,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
     draggable={!!drag?.movable && renamingSession !== session.id}
     data-block={drag?.rootId}
+    data-pick-id={selecting || (!archived && !landing && !session.sharedId) ? session.id : undefined}
+    data-pick-scope={scopeId}
     ondragstart={(event) => { if (drag?.movable) startSessionDrag(event, scopeId, session); }}
     ondragover={(event) => { if (drag) overSession(event, scopeId, drag.rootId); }}
     ondragleave={(event) => { if (drag) leaveSession(event, drag.rootId); }}
@@ -1218,18 +1328,18 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked}
         aria-label={`${checked ? 'Deselect' : 'Select'} ${shownTitle(scopeId, session) || 'Untitled session'}`}
         title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
-        onclick={() => toggleSelected(session.id)}>
+        onclick={(event) => pickRow(scopeId, session.id, event)}>
         <span class="hz-sess-mark"></span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if stage}
               {@render stageTag(scopeId, session, false)}
               {@render stageSubject(scopeId, session)}
-              {@render stageAge(session)}
             {:else}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
-              {#if tile}{@render stageAge(session)}{/if}
             {/if}
+            <!-- Selecting never hides what a session is doing: a working one must stay recognisable before it is archived or deleted. -->
+            {@render rowTrail(session, mark, false, !!stage || tile)}
           </span>
           {#if session.openspec && !stage && !tile}<span class="hz-sess-agent">{@render stageTag(scopeId, session, !tile)}</span>{/if}
         </span>
@@ -1248,14 +1358,14 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {#if !archived}
         <button type="button" class="hz-sess-pick" aria-label={`Select ${shownTitle(scopeId, session) || 'Untitled session'}`}
           title="Select this session" draggable="false"
-          onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
+          onclick={(event) => { event.stopPropagation(); pickRow(scopeId, session.id, event); }}>
           <SelectionTick />
         </button>
       {/if}
       <button type="button" class="hz-sess-open" aria-label={stage ? shownTitle(scopeId, session) : undefined}
         aria-current={active && !selecting ? 'true' : undefined}
         title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
-        onclick={() => void openSession(scopeId, session)}>
+        onclick={(event) => { if (!archived && !landing && !session.sharedId && isPickClick(event)) pickRow(scopeId, session.id, event); else void openSession(scopeId, session); }}>
         <span class="hz-sess-mark">
           {#if openingId === session.id}
             <Spinner size={10} />
@@ -1277,12 +1387,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived && !session.sharedId) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
               {#if session.sharedId}<span class="hz-shared-tag" data-tip={`Moved to ${sharedConnection.url || 'the shared server'}`}><Icon name="plug" size={9} /><span>Shared</span></span>{/if}
             {/if}
-            {#if !archived && session.contact}<ContactMark {session} />{/if}
-            {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
-            <QueuedMark count={session.queued ?? 0} />
-            <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
-            {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
-            {#if stage || tile}{@render stageAge(session)}{/if}
+            {@render rowTrail(session, mark, archived, !!stage || tile)}
           </span>
           {#if session.openspec && !stage && !tile}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
@@ -1362,12 +1467,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {@const stage = session.openspec?.stage}
   {@const renamable = !archived && !stage && !leadRole(session) && !session.sharedId}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
-  <li class="hz-card-item">
+  <li class="hz-card-item" data-pick-id={!archived && !landing && !session.sharedId ? session.id : undefined} data-pick-scope={scopeId}>
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
       role="button" tabindex="0" aria-label={stage ? shownTitle(session.scopeId, session) : undefined} aria-current={active ? 'true' : undefined}
       title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
-      onclick={() => void openSession(scopeId, session)}
+      onclick={(event) => { if (!archived && !landing && !session.sharedId && isPickClick(event)) pickRow(scopeId, session.id, event); else void openSession(scopeId, session); }}
       onkeydown={(event) => {
         if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
           event.preventDefault();
@@ -1507,7 +1612,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <span class="hz-head-actions">
         <IconButton quiet icon="message-square-plus" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
           class="hz-head-btn" onclick={() => void newTopLevel()} />
-        <IconButton quiet icon="folder-plus" label="Add workspace" class="hz-head-btn" onclick={() => (adding = true)} />
+        <MenuButton icon="folder-plus" label="Add workspace" class="hz-head-btn">
+          <MenuItem onclick={() => (adding = true)}>
+            <Icon name="folder-plus" size={14} />
+            <span class="hz-add-text"><span class="hz-add-title">Workspace</span><span class="hz-add-hint">One repo or folder, with its own sessions.</span></span>
+          </MenuItem>
+          <MenuItem onclick={() => (multiRepoDialog = { group: null })}>
+            <Icon name="layers" size={14} />
+            <span class="hz-add-text"><span class="hz-add-title">Multi-repo workspace</span><span class="hz-add-hint">Several repos whose sessions know about each other.</span></span>
+          </MenuItem>
+        </MenuButton>
         {#if importer?.isInstalled()}
           <IconButton quiet icon="copilot" label="Import workspaces from Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
         {/if}
@@ -1526,8 +1640,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {#if adding}
     <RepoPicker
       submitLabel="Add"
+      multi
+      isAdded={(item) => !!store.app?.scopes.some((scope) => scope.kind === 'repo' && !scope.background && scope.host?.toLowerCase() === item.host.toLowerCase() && scope.repo?.toLowerCase() === item.repo.toLowerCase())}
       onCancel={() => (adding = false)}
-      onAdd={async (target) => { await store.addScope(target); adding = false; }} />
+      onAdd={async (target) => { await store.addScope(target); }} />
+  {/if}
+  {#if multiRepoDialog}
+    <MultiRepoDialog group={multiRepoDialog.group} onClose={() => (multiRepoDialog = null)} />
+  {/if}
+  {#if instructionsFor}
+    <MultiRepoInstructions group={instructionsFor} onClose={() => (instructionsFor = null)} />
   {/if}
 
   {#if store.stateRetrying}
@@ -1542,7 +1664,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
   <ul class="hz-scope-list">
     {#each scopes as scope (scope.id)}
-      {@const totals = scopeTotals.get(scope.id) ?? NO_TOTALS}
+      {@const totals = rowTotals(scope)}
       {@const status = totals}
       {@const summary = summaryMark(totals)}
       {@const spend = totals.spend}
@@ -1566,7 +1688,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <!-- The session being composed has no engine session yet; its row stands where the real one will be. -->
       {@const draftHere = draftPlace(store, scope.id, (groups ?? []).map((group) => group.key), OTHER_GROUP)}
-      <li class="hz-scope-node" class:dragging={dragId === scope.id}>
+      <li class="hz-scope-node" class:dragging={dragId === scope.id} class:hz-member={!!scope.group}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" title={rowNews(status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
           aria-label={groupNews(scope.label, status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
@@ -1581,18 +1703,21 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
           ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}
           ondragover={(event) => {
-            event.preventDefault();
-            if (!dragId || dragId === scope.id) { dropAt = null; return; }
-            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            if (!dragId) { event.preventDefault(); return; }
             const side = dropSide(event, event.currentTarget);
-            if (dropAt?.id !== scope.id || dropAt.side !== side) dropAt = { id: scope.id, side };
+            const plan = scopeDrop(store.app?.scopes ?? [], dragId, { id: scope.id, side }, scopes.map((row) => row.id));
+            // No drop here: no line and no drop cursor.
+            if (!plan) { dropPlan = null; return; }
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            if (dropPlan?.line.id !== plan.line.id || dropPlan.line.side !== plan.line.side) dropPlan = plan;
           }}
           ondragleave={(event) => {
             // Moving onto a child must not clear the line; the next row's dragover sets it.
             const next = event.relatedTarget as Node | null;
-            if (dropAt?.id === scope.id && !(next && event.currentTarget.contains(next))) dropAt = null;
+            if (dropPlan && !(next && event.currentTarget.contains(next))) dropPlan = null;
           }}
-          ondrop={(event) => { event.preventDefault(); if (dropAt) void drop(dropAt); else endDrag(); }}
+          ondrop={(event) => { event.preventDefault(); if (dropPlan) void drop(dropPlan); else endDrag(); }}
           ondragend={() => endDrag()}>
           <button type="button" class="hz-scope-caret" aria-expanded={showSessions} aria-label={`${showSessions ? 'Hide' : 'Show'} sessions in ${scope.label}`}
             onclick={() => toggleOpen(scope)}>
@@ -1622,7 +1747,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               aria-expanded={showSessions}
               onclick={() => clickScope(scope)}>
               <span class="hz-scope-icon" aria-hidden="true">
-                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : showSessions ? 'folder-open' : 'folder'} size={14} />{/if}
+                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.members ? 'layers' : scope.kind === 'repo' ? 'git-branch' : showSessions ? 'folder-open' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-text">
                 <span class="hz-scope-name">{scope.label}</span>
@@ -1690,6 +1815,22 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                 <MenuItem action="edit" onclick={() => startRename(scope.id, scope.label)}>
                   Rename…
                 </MenuItem>
+                {#if scope.members}
+                  <MenuItem onclick={() => { menu = null; multiRepoDialog = { group: scope }; }}>
+                    <Icon name="layers" size={14} />Repos…
+                  </MenuItem>
+                  <MenuItem onclick={() => { menu = null; instructionsFor = scope; }}>
+                    <Icon name="file-text" size={14} />Instructions…
+                  </MenuItem>
+                {/if}
+                {#if scope.group}
+                  {@const group = store.app?.scopes.find((item) => item.id === scope.group)}
+                  {#if group}
+                    <MenuItem onclick={() => leaveGroup(group, scope)}>
+                      <Icon name="x" size={14} />Remove from {group.label}
+                    </MenuItem>
+                  {/if}
+                {/if}
                 <MenuItem action="remove" onclick={() => remove(scope.id, scope.label)}>
                   Remove workspace…
                 </MenuItem>
@@ -1698,10 +1839,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           </span>
         </div>
 
-        {#if showSessions}
+        {#if showSessions && !scope.members}
           <div class="hz-lead">
             <LeadCard {scope} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-              onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+              onPick={(id, event) => pickRow(scope.id, id, event)} onToggleSelected={(id, event) => pickRow(scope.id, id, event)} />
           </div>
         {/if}
 
@@ -1728,7 +1869,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                            meta row (collapse/name/status, Jira, + new session), with no separate head row below it. -->
                       <div class="hz-group-banner">
                         <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-                          onActivate={() => openChangeCard(scope.id, group)} onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected}>
+                          onActivate={() => openChangeCard(scope.id, group)} onPick={(id, event) => pickRow(scope.id, id, event)} onToggleSelected={(id, event) => pickRow(scope.id, id, event)}>
                           {#snippet changeMeta()}
                             {@render changeGroupMeta(scope, group, jira)}
                           {/snippet}
@@ -1820,7 +1961,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <!-- Every row the scope lists: its own sessions and its PR reviews. A review row selects like any other. -->
           {@const selectable = [...sessions, ...reviews]}
           <div class="hz-bulk" role="group" aria-label={`Archive or delete sessions in ${scope.label}`}>
-            <span class="hz-bulk-count">{selected.length} selected</span>
+            {@render bulkCount(selectable)}
             <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, selectable)}>
               {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
             </button>
@@ -1928,7 +2069,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           {#if selectingFor === id}
             {@const selectable = [...noWorkspace.live, ...noWorkspace.reviews]}
             <div class="hz-bulk" role="group" aria-label="Archive or delete sessions with no workspace">
-              <span class="hz-bulk-count">{selected.length} selected</span>
+              {@render bulkCount(selectable)}
               <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, selectable)}>
                 {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
               </button>
@@ -2034,6 +2175,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
      box its header takes, so it reads as that section's entry rather than as another workspace. */
   .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  /* One option of the "Add workspace" menu: its name, and one line of what it is. The hint wraps inside a fixed width so
+     the menu stays as narrow as the rail it opens from. */
+  .hz-add-text { display: flex; flex-direction: column; gap: 1px; width: 214px; max-width: 100%; min-width: 0; padding: 2px 0; }
+  .hz-add-hint { color: var(--muted); font-size: var(--type-micro); line-height: 1.3; }
   .hz-none-add-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .hz-none-add-btn:hover:not(:disabled), .hz-none-add-btn:focus-visible { color: var(--text); }
   .hz-none-add-btn:disabled { opacity: .6; cursor: default; }
@@ -2106,14 +2251,20 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      wide, centred under the workspace's folder icon, so badges, icons and names each share one column.
      The side padding keeps the row's ⋯ (a sliver until hover) clear of the panel's resize handle. */
   .hz-scope-node, .hz-none { --slot: 23px; }
+  .hz-scope-node, .hz-none { --node-slot: var(--slot); }
   .hz-scope-node { padding: 4px 4px 6px; }
   .hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }
+  /* A repo of a multi-repo workspace sits under it, one step in, with no line between them. */
+  .hz-scope-node.hz-member { padding-left: 18px; }
+  .hz-scope-node + .hz-scope-node.hz-member { border-top: 0; }
   .hz-scope-row { min-height: 30px; }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
      its Change Master banner on top, then the change line, the stage ribbon and its sessions, one line each. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 0 4px; background: var(--surface); min-width: 0; }
+  /* The card is a Master of the workspace like the Workspace Master above it, so it starts one step in: its own badge
+     (--slot, 8px into the card) lands in the column of the Workspace Master's badge (--node-slot), under the folder icon. */
+  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 0 4px calc(var(--node-slot, 23px) - var(--slot)); background: var(--surface); min-width: 0; }
   .hz-group-banner { position: relative; min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -2123,7 +2274,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-change-main .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--sans); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
-  .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
+  .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
   .hz-rib-seg { display: grid; gap: 3px; min-width: 0; }
   .hz-rib-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
   .hz-rib-fill { display: block; height: 100%; width: 0; background: var(--ok); }
@@ -2321,11 +2472,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess-pick { z-index: 2; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
   .hz-sess-tick { pointer-events: none; }
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
-  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark, .hz-sess-selecting .hz-sess-mark { visibility: hidden; }
+  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick:focus-visible) .hz-sess-mark, .hz-sess-selecting .hz-sess-mark { visibility: hidden; }
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
   .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
-  .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: var(--type-hint); font-weight: 600; white-space: nowrap; }
+  .hz-bulk-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--accent); font-size: var(--type-hint); font-weight: 600; white-space: nowrap; }
+  .hz-bulk-working { color: var(--running); }
   .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
   .hz-bulk-archive, .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }

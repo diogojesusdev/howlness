@@ -51,13 +51,15 @@ const FETCHERS = /(?:^|[\s;&|(`])(?:curl|wget|nc|ncat|netcat|telnet|scp|sftp|ftp
 
 /**
  * Where a credential lives. The app's own data folder is on the list (settings.json, `openrouter-key.bin`, `deepseek-key.bin`, sessions,
- * notes, memory, `.builtin`), with one boundary: the `repos/` area under it is work. The harness keeps every
- * session's worktree in `<data>/repos/worktrees/<id>/<task>`, so a path that continues into `repos/` is where the
- * session already stands, not a secret — without the boundary every command naming its own folder read as one.
+ * notes, memory, `.builtin`), with one boundary: the `repos/` and `scratch/` areas under it are work. The harness keeps
+ * every session's worktree in `<data>/repos/worktrees/<id>/<task>` and the scratch workspace's folders in
+ * `<data>/scratch/`, so a path that continues into either is where the session already stands, not a secret — without
+ * the boundary every command naming its own folder read as one. A `..` that climbs back out of those areas
+ * (`repos/../sessions`) is not work, so it still matches.
  * The loose `.howlness` alternative (an app/config folder) gets the mirror-image guard: the `.howlness` inside
  * `com.howlness.app` is part of that name, not a folder called `.howlness`, and matching it would undo the boundary.
  */
-const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin|deepseek-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/]repos[\\/])|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
+const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin|deepseek-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/](?:repos|scratch)[\\/])|com\.howlness\.app[\\/](?:repos|scratch)(?:[\\/][^\s'"]*)?[\\/]\.\.(?:[\\/]|(?=[\s'"]|$))|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
 
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 
@@ -105,14 +107,30 @@ export function normalizeTaintPath(value: string, base?: string): string {
   return tail ? `${prefix}/${tail}` : prefix;
 }
 
+/**
+ * Git Bash, MSYS, Cygwin and WSL name a drive as a folder: `/c/Users/me`, `/cygdrive/c/Users/me`, `/mnt/c/Users/me` are
+ * `C:/Users/me`. Returns the drive form of a normalized POSIX path, or null when it does not look like one.
+ */
+function asDrivePath(normalized: string): string | null {
+  const match = /^\/(?:(?:mnt|cygdrive)\/)?([a-z])(\/.*)?$/.exec(normalized);
+  return match ? `${match[1]}:${match[2] ?? ''}` : null;
+}
+
 /** Whether `target` is inside one of the folders the session may write (its work folder and extra writable ones). */
 export function insideWritable(target: string, cwd: string, writableDirs: readonly string[] = []): boolean {
   const resolved = normalizeTaintPath(target, cwd);
+  const forms = [resolved, asDrivePath(resolved)].filter((form): form is string => !!form);
   return [cwd, ...writableDirs].filter(Boolean).some((dir) => {
     const root = normalizeTaintPath(dir);
-    return resolved === root || resolved.startsWith(root === '/' ? '/' : `${root}/`);
+    return forms.some((form) => form === root || form.startsWith(root === '/' ? '/' : `${root}/`));
   });
 }
+
+/** `/tmp` (and below): scratch output such as `> /tmp/npm.log`, which is not a place a session's work lives or is kept. */
+const insideTemp = (target: string): boolean => {
+  const resolved = normalizeTaintPath(target);
+  return resolved === '/tmp' || resolved.startsWith('/tmp/');
+};
 
 /** Paths a command redirects into: a best effort for the write-outside-the-folder rule. */
 const REDIRECT_TARGET = /(?<![=\-<])>>?\s*["']?((?:[a-z]:)?[\\/][^\s"'|;&<>]+|~[\\/][^\s"'|;&<>]+|\.\.[\\/][^\s"'|;&<>]+)/gi;
@@ -128,13 +146,19 @@ export interface TaintContext {
   writableDirs?: readonly string[];
 }
 
-/** One of the session's own folders as a pattern: both slash styles, any letter case, ending on a path boundary. */
+/**
+ * One of the session's own folders as a pattern: both slash styles, any letter case, ending on a path boundary. A
+ * Windows drive folder also matches the way Git Bash, Cygwin and WSL write it (`/c/Users/me`, `/cygdrive/c/…`, `/mnt/c/…`),
+ * since an agent on Windows often `cd`s with that form.
+ */
 const ownFolderPattern = (dir: string) => {
-  const slashes = dir
-    .replace(/\\/g, '/')
+  const escape = (text: string) => text
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     .replace(/\//g, '[\\\\/]');
-  return new RegExp(slashes + '(?=[\\\\/\\s"\'`;|&)]|$)', 'gi');
+  const text = dir.replace(/\\/g, '/');
+  const drive = /^([a-z]):(\/.*)?$/i.exec(text);
+  const body = drive ? `(?:${drive[1]}:|[\\\\/]${drive[1]})${escape(drive[2] ?? '')}` : escape(text);
+  return new RegExp(body + '(?=[\\\\/\\s"\'`;|&)]|$)', 'gi');
 };
 
 /**
@@ -194,7 +218,7 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
       if (hosts.length === 0 && FETCHERS.test(named)) return `${why}; the command opens a network connection to an address that cannot be read from it`;
     }
     for (const match of command.matchAll(REDIRECT_TARGET)) {
-      if (NULL_SINK.test(match[1]!)) continue;
+      if (NULL_SINK.test(match[1]!) || insideTemp(match[1]!)) continue;
       if (!insideWritable(match[1]!.replace(/^~/, '/home'), context.cwd, context.writableDirs)) {
         return `${why}; the command writes outside the session's folder (${match[1]})`;
       }

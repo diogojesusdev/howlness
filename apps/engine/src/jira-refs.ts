@@ -120,7 +120,7 @@ export class JiraRefs {
 
   constructor(private readonly options: { base: () => string | null | undefined; token: () => string | undefined; fetcher?: Fetcher; now?: () => number }) {}
 
-  async get(rawKey: string): Promise<JiraRefInfo> {
+  async get(rawKey: string, options: { refresh?: boolean } = {}): Promise<JiraRefInfo> {
     const key = rawKey.trim().toUpperCase();
     if (!KEY.test(key)) throw new Error('Needs a Jira key such as ABC-123.');
     const base = this.options.base()?.trim().replace(/\/+$/, '');
@@ -129,6 +129,8 @@ export class JiraRefs {
     if (!token) throw new Error('JIRA_PERSONAL_TOKEN is not set (Settings → Secrets).');
     const now = this.options.now?.() ?? Date.now();
     const id = `${base}/${key}`;
+    // "Try again" must reach Jira, not the failure remembered a moment ago.
+    if (options.refresh) this.#cache.delete(id);
     const cached = this.#cache.get(id);
     if (cached?.info && now - cached.at < FOUND_MS) return cached.info;
     if (cached?.error && now - cached.at < MISSED_MS) throw new Error(cached.error);
@@ -163,11 +165,13 @@ export class JiraRefs {
       const title = typeof body.fields?.summary === 'string' ? body.fields.summary.trim() : '';
       if (!title) throw new Error(`Jira gave no title for ${key}.`);
       const status = body.fields?.status?.name;
+      const description = plain(jiraText(body.fields?.description)).slice(0, 8000);
       return {
         key,
         title,
         ...(typeof status === 'string' && status ? { status } : {}),
         acceptanceCriteria: acceptanceCriteria(body),
+        ...(description ? { description } : {}),
         url: `${base}/browse/${key}`,
       };
     } catch (error) {

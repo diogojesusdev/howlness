@@ -9,7 +9,7 @@ import type { OpenSpecDetector } from './detect.js';
 import type { PrCommentsService } from '../../source-control.js';
 import type { PrStanding } from '../../github.js';
 import type { TargetRepos } from './repos.js';
-import { buildReport, repoInputs, type RepoFacts } from './report.js';
+import { buildReport, repoInputs, specsInput, type RepoFacts } from './report.js';
 import { reportEvents } from './report-events.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { changeDetail } from './changes.js';
@@ -96,10 +96,14 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
     sources.repos.resolve(scope, root, changeRef(root, files), { prs: true }),
   ]);
   const storeName = path.basename(root);
-  const inputs = repoInputs(repos, storeName, () => ({ comments: null, error: null, checks: null, local: null, specChanged: 0 }));
+  const empty = (): RepoFacts => ({ comments: null, error: null, checks: null, local: null, specChanged: 0 });
+  const inputs = repoInputs(repos, storeName, empty);
+  // The specs lane reads the store even before it has a pull request; with one, repoInputs already holds it.
+  const specs = specsInput(repos, storeName, empty);
+  const reads = specs && !inputs.some((input) => input.self && !input.target) ? [...inputs, specs] : inputs;
   const facts = new Map<string, RepoFacts>();
 
-  await Promise.all(inputs.map(async (input) => {
+  await Promise.all(reads.map(async (input) => {
     const found: RepoFacts = { comments: null, error: null, checks: null, local: null, specChanged: 0 };
     const dir = input.self ? root : input.target?.dir ?? null;
     const problems: string[] = [];
@@ -150,7 +154,11 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
     facts.set(input.name, found);
   }));
 
-  const report = buildReport({ detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, (name) => facts.get(name)!) });
+  const factsOf = (name: string) => facts.get(name)!;
+  const report = buildReport({
+    detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, factsOf),
+    specs: specsInput(repos, storeName, factsOf),
+  });
   rememberReport(scope.id, detail.name, report);
   return report;
 }

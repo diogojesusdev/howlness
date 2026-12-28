@@ -5,9 +5,12 @@ import { store } from '../store.svelte';
 import { fmtTime } from '../format';
 import type { IconName } from '../icons';
 import { untrack } from 'svelte';
+import { allSelected, deletePrompt, keepListed, toggleSelected } from '../artifactSelection';
 import ArtifactViewer from './ArtifactViewer.svelte';
 import Icon from './Icon.svelte';
+import SelectionTick from './SelectionTick.svelte';
 import Button from '../ui/Button.svelte';
+import { confirmAction, confirms } from '../ui/confirm.svelte';
 
 /**
  * The body of the side panel's Session artifacts tab: the workspace's artifacts filtered to what this session
@@ -58,6 +61,7 @@ $effect(() => {
   if (id === sessionFor) return;
   sessionFor = id;
   selectedId = null;
+  stopSelecting();
 });
 
 // A publish that asked to be shown, or a link to an artifact: it opens in the reader.
@@ -82,7 +86,44 @@ function pick(artifact: RepoArtifact): void {
   selectedId = artifact.id;
   lastReadId = artifact.id;
 }
+
+/** Select mode: the cards are ticked instead of opened, to delete several at once. */
+let selecting = $state(false);
+let ticked = $state<readonly string[]>([]);
+let deleting = $state(false);
+
+function stopSelecting(): void {
+  selecting = false;
+  ticked = [];
+}
+
+// A tick never outlives its artifact; the reader, a session switch or the last card leaving also end the mode.
+$effect(() => {
+  ticked = keepListed(ticked, list);
+  if (selecting && (selected || list.length < 2)) stopSelecting();
+});
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && selecting && !deleting && !confirms.current) stopSelecting();
+}
+
+/** Asks first, with the count; nothing is deleted without a yes. */
+async function deleteThese(items: RepoArtifact[], kind: 'selected' | 'all'): Promise<void> {
+  if (items.length === 0 || deleting) return;
+  if (!(await confirmAction(deletePrompt(items, kind, store.sessionId)))) return;
+  deleting = true;
+  try {
+    await store.deleteArtifacts(scopeId, items.map((item) => item.id));
+    stopSelecting();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    deleting = false;
+  }
+}
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if selected}
   <div class="sa-bar">
@@ -95,11 +136,31 @@ function pick(artifact: RepoArtifact): void {
   </div>
   <ArtifactViewer {scopeId} artifact={selected} compact onRead={onSeen} />
 {:else}
+  <div class="sa-tools" role="toolbar" aria-label="Delete artifacts">
+    {#if selecting}
+      <span class="sa-count" aria-live="polite">{ticked.length} selected</span>
+      <Button size="sm" quiet title={allSelected(ticked, list) ? 'Untick every artifact' : 'Tick every artifact in the list'} disabled={deleting}
+        onclick={() => (ticked = allSelected(ticked, list) ? [] : list.map((item) => item.id))}>{allSelected(ticked, list) ? 'Select none' : 'Select all'}</Button>
+      <Button size="sm" quiet variant="danger" action="delete" title="Delete the ticked artifacts" disabled={ticked.length === 0} busy={deleting}
+        onclick={() => void deleteThese(list.filter((item) => ticked.includes(item.id)), 'selected')}>Delete</Button>
+      <Button size="sm" quiet title="Leave select mode (Esc)" disabled={deleting} onclick={stopSelecting}>Cancel</Button>
+    {:else}
+      <Button size="sm" quiet icon="square-check" title="Tick several artifacts to delete them together" onclick={() => (selecting = true)}>Select</Button>
+      <span class="sa-spacer"></span>
+      <Button size="sm" quiet variant="danger" action="delete" title="Delete every artifact in this list" busy={deleting}
+        onclick={() => void deleteThese(list, 'all')}>Delete all</Button>
+    {/if}
+  </div>
   <ul class="sa-index" aria-label="Artifacts of this session">
     {#each list as artifact (artifact.id)}
       {@const kind = KIND[artifact.kind]}
+      {@const picked = ticked.includes(artifact.id)}
       <li>
-        <button type="button" class="sa-card" class:was-open={artifact.id === lastReadId} onclick={() => pick(artifact)}>
+        <button type="button" class="sa-card" class:was-open={!selecting && artifact.id === lastReadId} class:picked
+          role={selecting ? 'checkbox' : undefined} aria-checked={selecting ? picked : undefined}
+          aria-label={selecting ? `${picked ? 'Deselect' : 'Select'} ${artifact.title}` : undefined}
+          onclick={() => (selecting ? (ticked = toggleSelected(ticked, artifact.id)) : pick(artifact))}>
+          {#if selecting}<span class="sa-tick"><SelectionTick checked={picked} /></span>{/if}
           <span class="sa-card-ico" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
           <span class="sa-card-main">
             <span class="sa-card-title">{artifact.title}</span>
@@ -121,6 +182,11 @@ function pick(artifact: RepoArtifact): void {
 <style>
   .sa-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
   .sa-pos { font: var(--type-micro) var(--mono); color: var(--faint); }
+  .sa-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: none; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .sa-spacer { flex: 1; }
+  .sa-count { flex: 1; min-width: 0; color: var(--accent); font: 600 var(--type-hint) var(--sans); white-space: nowrap; }
+  .sa-tick { flex: none; display: inline-flex; margin-top: 3px; }
+  .sa-card.picked { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
   .sa-index { list-style: none; margin: 0; padding: 8px; display: grid; gap: 6px; align-content: start; flex: 1; min-height: 0; overflow-y: auto; }
   .sa-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font: var(--type-hint) var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
   .sa-card:hover { border-color: var(--primary); color: var(--text); }

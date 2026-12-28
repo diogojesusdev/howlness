@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadClearNote, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadClearNote, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder, workingCount } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -10,6 +10,27 @@ const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
 });
 
 const workspaceMaster = session('orch', { kind: 'workspace-master', requestAt: at(30) });
+
+describe('workingCount (selecting sessions to remove)', () => {
+  it('counts running and waiting sessions, not idle, failed or finished ones', () => {
+    const list = [
+      session('run', { state: 'running' }), session('ask', { state: 'needs' }), session('idle'),
+      session('fail', { state: 'error' }), session('done', { lastTurnEndedAt: at(5) }),
+    ];
+    expect(workingCount(list)).toBe(2);
+    expect(workingCount([])).toBe(0);
+  });
+});
+
+describe('the rail in select mode', () => {
+  it('draws the row marks, the state included, in select mode too, from the same snippet as outside it', () => {
+    const rail = readFileSync(new URL('./components/ScopeRail.svelte', import.meta.url), 'utf8');
+    const rows = rail.match(/\{#snippet sessionRow\([\s\S]*?\n\{\/snippet\}/)?.[0] ?? '';
+    const selectBranch = rows.slice(rows.indexOf('{#if selecting}'), rows.indexOf('{:else if renamingSession'));
+    expect(selectBranch).toContain('{@render rowTrail(');
+    expect(rows.match(/\{@render rowTrail\(/g)?.length).toBe(2);
+  });
+});
 
 describe('launched sessions (the legacy tool orchestratedSessions)', () => {
   const list = [

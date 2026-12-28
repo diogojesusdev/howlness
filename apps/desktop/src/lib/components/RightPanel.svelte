@@ -21,6 +21,7 @@ import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
 import { workRows } from '../runningWork';
 import { sessionArtifactList } from '../sessionArtifacts';
+import { scopeViewAllowed } from '../noWorkspace';
 import { store } from '../store.svelte';
 import { subagentRows } from '../subagentGroup';
 import { toolDisplayName, toolRowTitle } from '../toolText';
@@ -32,6 +33,7 @@ import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import RunningWork from './RunningWork.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
+import SideChat from './SideChat.svelte';
 
 let { scopeId, openspec }: { scopeId: string; openspec: boolean } = $props();
 
@@ -53,6 +55,8 @@ let pinnedId = $state<string | null>(null);
 let reveal = $state<{ id: string } | null>(null);
 
 const sessionId = $derived(store.sessionId);
+/** "No workspace" has no Workspace artifacts tab to open from here. */
+const internal = $derived(!!store.scope(scopeId)?.internal);
 const list = $derived(sessionArtifactList({
   scopeId,
   sessionId,
@@ -71,7 +75,9 @@ $effect(() => store.onEvent((event) => {
 const work = $derived(workRows(store.background, subagentRows(store.subagents, store.app?.sessions ?? []), activity));
 const workLive = $derived(work.filter((row) => row.live).length);
 let revealWork = $state<{ key: string } | null>(null);
-const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, running: work.length > 0 }));
+/** The side chat of the open session: a discardable conversation beside it (ADR-0058). */
+const sideChat = $derived(sessionId ? store.sideSessions[sessionId] ?? null : null);
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -86,6 +92,9 @@ const artifactsBadge = $derived(list.length > 0
     ? { text: String(unseen), title: `${unseen} published or changed since you last opened ${unseen === 1 ? 'it' : 'them'}`, tone: 'accent' }
     : { text: String(list.length), title: `${list.length} published in this session` })
   : undefined);
+
+/** A side chat that waits for an answer says so on its tab, as a session in the list does. */
+const sideBadge = $derived(sideChat?.state === 'needs' ? { text: '1', title: 'The side chat waits for your answer', tone: 'warn' } : undefined);
 
 // Another workspace has its own panel: its own open state, its own tab, its own seen marks.
 $effect(() => {
@@ -131,6 +140,14 @@ $effect(() => {
   pinnedId = wanted.id;
   reveal = { id: wanted.id };
   show('artifacts');
+});
+
+/** A side chat was just started for this session (or its tab was asked for): show it, opened. */
+$effect(() => {
+  const wanted = store.pendingSide;
+  if (!wanted || wanted !== store.sessionId || !store.sideSessions[wanted]) return;
+  store.pendingSide = null;
+  show('side');
 });
 
 /** A notification in the chat asked to see the command it is about. */
@@ -205,6 +222,8 @@ function seenNow(artifact: RepoArtifact): void {
     <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
   {:else if tabId === 'changes'}
     <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
+  {:else if tabId === 'side'}
+    {#if store.sessionId}{#key store.sessionId}<SideChat parentId={store.sessionId} />{/key}{/if}
   {:else if tabId === 'running'}
     <RunningWork rows={work} reveal={revealWork} visible={open && active === 'running'} />
   {:else}
@@ -218,7 +237,8 @@ function seenNow(artifact: RepoArtifact): void {
       tabs={[
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
-        ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+        ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
+        ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),
         ...(tabs.includes('running') ? [{ id: 'running', title: 'Running', icon: 'terminal' as const, badge: workLive > 0 ? { text: String(workLive), title: `${workLive} running now` } : undefined }] : []),
       ]}
       {edge} {body} />

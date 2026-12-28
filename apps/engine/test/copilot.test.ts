@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contextSizesFromConfig,
   effortFromThinking,
   elicitationContent,
   extractText,
   mapElicitation,
   mapModels,
   mapToolName,
+  parseContextSize,
   planTodos,
   resolvedSelection,
   thinkingFromEffort,
   usageFromPrompt,
   versionSupportsQuestions,
+  windowOf,
 } from '../src/copilot/types.js';
 
 describe('Copilot ACP wire mapping', () => {
@@ -52,6 +55,24 @@ describe('Copilot ACP wire mapping', () => {
     expect(fast.reasoning).toBe(true);
   });
 
+  it('reads the window of each context tier from the names the CLI gives them', () => {
+    expect(parseContextSize('200K')).toBe(200_000);
+    expect(parseContextSize('936K')).toBe(936_000);
+    expect(parseContextSize('1.1M')).toBe(1_100_000);
+    expect(parseContextSize('Long · 1M')).toBe(1_000_000);
+    expect(parseContextSize('Default')).toBeNull();
+    expect(parseContextSize(undefined)).toBeNull();
+    const options = [{ id: 'contextTier', options: [{ value: 'default', name: '272K' }, { value: 'long_context', name: '1M' }, { value: 'other', name: '5M' }] }];
+    const sizes = contextSizesFromConfig(options);
+    expect(sizes).toEqual({ default: 272_000, long_context: 1_000_000 });
+    expect(contextSizesFromConfig([{ id: 'reasoning_effort' }])).toEqual({});
+    const model = { contextWindow: 272_000, contextSizes: sizes };
+    expect(windowOf(model, 'long_context')).toBe(1_000_000);
+    expect(windowOf(model, 'default')).toBe(272_000);
+    expect(windowOf({ contextWindow: 272_000 }, 'long_context')).toBe(272_000);
+    expect(windowOf(null, 'default')).toBeNull();
+  });
+
   it('reads the prompt usage object, including the cached-token spelling', () => {
     expect(usageFromPrompt({ usage: { inputTokens: 120, outputTokens: 8, cachedReadTokens: 100 } }))
       .toEqual({ input: 120, output: 8, cacheRead: 100, cacheWrite: 0 });
@@ -91,19 +112,67 @@ describe('Copilot ACP wire mapping', () => {
         type: 'object',
         properties: {
           colour: { type: 'string', enum: ['red', 'blue'] },
-          note: { type: 'string' },
         },
         required: ['colour'],
       },
     });
     expect(mapping).not.toBeNull();
-    expect(mapping!.question).toBe('Which colour should the fake Copilot use?');
-    expect(mapping!.choices).toEqual(['red', 'blue']);
-    expect(mapping!.multiple).toBe(false);
-    expect(mapping!.allowFreeform).toBe(true);
-    expect(elicitationContent(mapping!, 'Blue')).toEqual({ colour: 'blue' });
+    expect(mapping!.fields).toHaveLength(1);
+    expect(mapping!.fields[0]).toMatchObject({
+      question: 'Which colour should the fake Copilot use?',
+      choices: ['red', 'blue'],
+      multiple: false,
+      recommended: null,
+    });
+    expect(elicitationContent(mapping!, ['Blue'])).toEqual({ colour: 'blue' });
     // Copilot treats choices as suggestions: an answer outside them is sent as typed, never declined.
-    expect(elicitationContent(mapping!, 'chartreuse')).toEqual({ colour: 'chartreuse', note: 'chartreuse' });
+    expect(elicitationContent(mapping!, ['chartreuse'])).toEqual({ colour: 'chartreuse' });
+  });
+
+  it('asks each field of a form as its own question and answers each field separately', () => {
+    const mapping = mapElicitation({
+      sessionId: 's',
+      mode: 'form',
+      message: 'Side chat: a few choices before I write the brief.',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          start: {
+            type: 'string',
+            title: 'Starting context',
+            description: 'What the side chat begins with.',
+            oneOf: [
+              { const: 'fork', title: 'Copy of the session' },
+              { const: 'blank', title: 'Blank chat' },
+            ],
+            default: 'blank',
+          },
+          read_only: { type: 'boolean', description: 'Whether it may only read files.', default: false },
+          count: { type: 'integer', title: 'How many', default: 2 },
+          note: { type: 'string' },
+        },
+        required: ['start', 'read_only', 'note'],
+      },
+    });
+    expect(mapping!.fields.map((field) => [field.question, field.context ?? null, field.choices, field.recommended])).toEqual([
+      ['Starting context', 'Side chat: a few choices before I write the brief.\n\nWhat the side chat begins with.', ['Copy of the session', 'Blank chat'], 1],
+      ['Read only', 'Whether it may only read files.', ['Yes', 'No'], 1],
+      ['How many', null, ['2'], 0],
+      ['Note', null, [], null],
+    ]);
+    // Each answer lands in its own field; a blank required field gets the agent's default, else an empty value.
+    expect(elicitationContent(mapping!, ['Copy of the session', 'Yes', '3', ''])).toEqual({
+      start: 'fork',
+      read_only: true,
+      count: 3,
+      note: '',
+    });
+    expect(elicitationContent(mapping!, ['', '', '2', 'keep it short'])).toEqual({
+      start: 'blank',
+      read_only: false,
+      count: 2,
+      note: 'keep it short',
+    });
   });
 
   it('sends a free-text answer to a choice-only question instead of declining it', () => {
@@ -124,16 +193,16 @@ describe('Copilot ACP wire mapping', () => {
         },
       },
     });
-    expect(elicitationContent(mapping!, '2 — Moon call')).toEqual({ design: 'moon-call' });
-    expect(elicitationContent(mapping!, 'do all 3 and show them to me')).toEqual({ design: 'do all 3 and show them to me' });
+    expect(elicitationContent(mapping!, ['2 — Moon call'])).toEqual({ design: 'moon-call' });
+    expect(elicitationContent(mapping!, ['do all 3 and show them to me'])).toEqual({ design: 'do all 3 and show them to me' });
 
     const multi = mapElicitation({
       sessionId: 's',
       requestedSchema: { properties: { platforms: { type: 'array', items: { enum: ['web', 'desktop'] } } } },
     });
-    expect(elicitationContent(multi!, 'mobile too')).toEqual({ platforms: ['mobile too'] });
+    expect(elicitationContent(multi!, ['mobile too'])).toEqual({ platforms: ['mobile too'] });
     // A form with no field has nowhere to put the answer.
-    expect(elicitationContent(mapElicitation({ sessionId: 's', requestedSchema: {} })!, 'hello')).toBeNull();
+    expect(elicitationContent(mapElicitation({ sessionId: 's', requestedSchema: {} })!, ['hello'])).toBeNull();
   });
 
   it('maps array-of-enum elicitations to multi-select choices and returns schema values', () => {
@@ -148,33 +217,28 @@ describe('Copilot ACP wire mapping', () => {
             type: 'array',
             items: {
               type: 'string',
-              oneOf: [
+              anyOf: [
                 { const: 'web', title: 'Web app' },
                 { const: 'desktop', title: 'Desktop app' },
               ],
             },
+            default: ['desktop'],
           },
-          note: { type: 'string' },
         },
         required: ['platforms'],
       },
     });
 
     expect(mapping).not.toBeNull();
-    expect(mapping!.choices).toEqual(['Web app', 'Desktop app']);
-    expect(mapping!.multiple).toBe(true);
-    expect(elicitationContent(mapping!, '- Web app\n- Desktop app\n\nInclude tablet too')).toEqual({
-      platforms: ['web', 'desktop'],
-      note: 'Include tablet too',
+    expect(mapping!.fields[0]!.choices).toEqual(['Web app', 'Desktop app']);
+    expect(mapping!.fields[0]!.multiple).toBe(true);
+    expect(mapping!.fields[0]!.recommended).toBe(1);
+    expect(elicitationContent(mapping!, ['- Web app\n- Desktop app\n\nInclude tablet too'])).toEqual({
+      platforms: ['web', 'desktop', 'Include tablet too'],
     });
-    expect(elicitationContent(mapping!, 'Desktop app')).toEqual({ platforms: ['desktop'] });
-    expect(elicitationContent(mapping!, 'Desktop app\n\nPrefer desktop')).toEqual({
-      platforms: ['desktop'],
-      note: 'Prefer desktop',
-    });
-    expect(elicitationContent(mapping!, 'Custom platform')).toEqual({ platforms: ['Custom platform'] });
+    expect(elicitationContent(mapping!, ['Desktop app'])).toEqual({ platforms: ['desktop'] });
+    expect(elicitationContent(mapping!, ['Custom platform'])).toEqual({ platforms: ['Custom platform'] });
   });
-
   it('declines an elicitation it cannot render', () => {
     expect(mapElicitation({ sessionId: 's', mode: 'url', url: 'https://example.com' })).toBeNull();
     expect(mapElicitation({ sessionId: 's', mode: 'form', requestedSchema: {} })).not.toBeNull();

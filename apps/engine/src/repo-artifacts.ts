@@ -390,14 +390,29 @@ export class RepoArtifactStore {
   /** Deletes an artifact and its file; old links then say it was deleted. */
   remove(scopeId: string, id: string): RepoArtifactList {
     const index = this.#index(scopeId);
-    const item = index.artifacts.find((entry) => entry.id === id);
-    if (!item) {
+    if (!index.artifacts.some((entry) => entry.id === id)) {
       this.get(scopeId, id);
       return this.list(scopeId);
     }
-    fs.rmSync(path.join(this.#dir(scopeId), item.id), { recursive: true, force: true });
-    const deleted = [...index.deleted.filter((entry) => entry.id !== id), { id, title: item.title, deletedAt: nowIso() }].slice(-MAX_DELETED);
-    this.#save(scopeId, { artifacts: index.artifacts.filter((entry) => entry.id !== id), deleted });
+    return this.removeMany(scopeId, [id]);
+  }
+
+  /**
+   * Deletes several artifacts in one step: one index write and one `artifacts` event, so the list never shows a
+   * half-deleted state. An id that is not (or no longer) there is skipped, so a repeated request is harmless.
+   */
+  removeMany(scopeId: string, ids: readonly string[]): RepoArtifactList {
+    const index = this.#index(scopeId);
+    const wanted = new Set(ids);
+    const gone = index.artifacts.filter((entry) => wanted.has(entry.id));
+    if (gone.length === 0) return this.list(scopeId);
+    for (const item of gone) fs.rmSync(path.join(this.#dir(scopeId), item.id), { recursive: true, force: true });
+    const at = nowIso();
+    const deleted = [
+      ...index.deleted.filter((entry) => !wanted.has(entry.id)),
+      ...gone.map((item) => ({ id: item.id, title: item.title, deletedAt: at })),
+    ].slice(-MAX_DELETED);
+    this.#save(scopeId, { artifacts: index.artifacts.filter((entry) => !wanted.has(entry.id)), deleted });
     return this.list(scopeId);
   }
 

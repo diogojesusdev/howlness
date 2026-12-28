@@ -5,8 +5,9 @@ import IconButton from '../ui/IconButton.svelte';
 import SearchField from '../ui/SearchField.svelte';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
-import type { AssetOrigin, ConfigField, ModelInfo, SessionMode } from '@howlness/protocol';
+import type { AssetOrigin, ConfigField, ContextTier, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
+import { contextChoiceOptions } from '../openspec/stageContext';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
 import { floating } from '../ui/floating';
 import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
@@ -78,7 +79,7 @@ const copilot = $derived(pickerBackend === 'copilot');
 const keyProblem = $derived(pickerBackend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
 const contextOptions = $derived(store.activeSession
   ? store.activeSession.contextOptions ?? []
-  : [{ value: 'default' as const, name: 'Default' }, { value: 'long_context' as const, name: 'Long' }]);
+  : contextChoiceOptions({ copilot: true, sizes: model?.contextSizes, current: '', emptyLabel: null }).map((item) => ({ value: item.value as ContextTier, name: item.label })));
 const contextLimits = $derived(contextTiers(model?.contextWindow));
 const contextLabel = $derived(copilot
   ? contextOptions.find((item) => item.value === store.picks.contextTier)?.name ?? 'Default'
@@ -173,7 +174,7 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
  * global one from Settings, so the picker shows that one rather than guessing.
  * Read-only review sessions and the My Notes guard stay enforced either way.
  */
-const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
+const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'auto');
 const approvalsLabel = $derived(approvalMode(approvals));
 
 /** The current value of each setting. */
@@ -209,7 +210,11 @@ const rows = $derived<Row[]>([
 ]);
 const openRow = $derived(rows.find((row) => row.id === open) ?? null);
 /** The context size in numbers where they are known: the cap picked, or the model's own window when nothing caps it. */
-const contextWords = $derived(copilot ? `${contextLabel} context` : store.picks.contextLimit || model?.contextWindow ? `${fmtContext((store.picks.contextLimit ?? model?.contextWindow)!)} context` : contextLabel);
+const contextWords = $derived.by(() => {
+  if (!copilot) return store.picks.contextLimit || model?.contextWindow ? `${fmtContext((store.picks.contextLimit ?? model?.contextWindow)!)} context` : contextLabel;
+  const size = model?.contextSizes?.[store.picks.contextTier ?? 'default'];
+  return `${size ? fmtContext(size) : contextLabel} context`;
+});
 const skillCount = $derived(store.picks.skills.length);
 /**
  * What the button says, in the order of the panel. A setting left on its usual value (the Default persona, normal mode,

@@ -13,6 +13,7 @@ import type { IconName } from '../icons';
 import { buildCanvasContext, handleCanvasMessage, isCanvasRequest, isScopeEvent, type CanvasStoreDeps } from '../canvasBridge';
 import { progressView } from '../openspec/progress.svelte';
 import { store } from '../store.svelte';
+import { scopeViewAllowed } from '../noWorkspace';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -360,8 +361,8 @@ function openInTab(): void {
           <IconButton quiet icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
         <IconButton quiet action="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
-        {#if compact}
-          <IconButton quiet icon="maximize-2" label="Open in the Workspace artifacts tab" onclick={openInTab} />
+        {#if compact && scopeViewAllowed('repoArtifacts', !!store.scope(scopeId)?.internal)}
+          <IconButton quiet icon="maximize-2" label="Open in the Workspace artifacts tab" onclick={openInTab} /> onclick={openInTab} />
         {/if}
         <IconButton quiet action="delete" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}

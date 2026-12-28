@@ -29,6 +29,9 @@ export const HEAD_ABOVE = 65;
 /** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
 export const BAND_ABOVE = 51;
 export const BAND_BELOW = 38;
+/** The specs lane's head is one short row (no services), so its band and head start closer to the branch than a repo's. */
+export const SPECS_BAND_ABOVE = 48;
+export const SPECS_HEAD_ABOVE = 44;
 /** A lane head with its environment rows: the repo line plus two 24px rows, 2px apart, 2px below the line. */
 export const ENV_ROWS = 52;
 /** The narrowest a lane head with env rows may get before its service names start to give way (they cut with an ellipsis). */

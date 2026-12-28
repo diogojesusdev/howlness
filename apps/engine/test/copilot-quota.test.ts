@@ -85,6 +85,63 @@ describe('CopilotQuotaMeter', () => {
     expect(seen.map((quota) => quota?.percentLeft ?? null)).toEqual([40, null, 40, null]);
   });
 
+  it('reads at once when the signed-in host changes, and drops a figure that belongs to a host left meanwhile', async () => {
+    let clock = 1_000_000;
+    let host: string | null = 'github.com';
+    const answers: Record<string, unknown> = { 'github.com': body, 'acme.ghe.com': user({ unlimited: false, percent_remaining: 10, entitlement: 100, remaining: 10 }) };
+    const seen: Array<CopilotQuota | null> = [];
+    const meter = new CopilotQuotaMeter({ host: () => host, onChange: (quota) => seen.push(quota), fetchUser: async (target) => answers[target], now: () => clock, ttlMs: 300_000, minGapMs: 20_000 });
+    meter.touch();
+    await meter.refresh();
+    expect(meter.cached()).toMatchObject({ percentLeft: 40 });
+    // A minute later, well inside the cache's life: signed in to another account.
+    clock += 60_000;
+    host = 'https://acme.ghe.com/';
+    meter.touch();
+    expect(meter.cached()).toBeNull();
+    await meter.refresh();
+    expect(meter.cached()).toMatchObject({ percentLeft: 10 });
+    // Signed out: nothing stays on screen for the account that left.
+    host = null;
+    meter.touch();
+    expect(meter.cached()).toBeNull();
+    expect(seen.map((quota) => quota?.percentLeft ?? null)).toEqual([40, null, 10, null]);
+  });
+
+  it('tries again after a moment when the first read failed, not only when the cache would be old', async () => {
+    let clock = 1_000_000;
+    let fail = true;
+    const fetchUser = vi.fn(async () => { if (fail) throw new Error('offline'); return body; });
+    const meter = new CopilotQuotaMeter({ host: () => 'github.com', onChange: () => undefined, fetchUser, now: () => clock, ttlMs: 300_000, minGapMs: 20_000 });
+    meter.touch();
+    await meter.refresh();
+    expect(meter.cached()).toBeNull();
+    clock += 5_000;
+    meter.touch();
+    expect(fetchUser).toHaveBeenCalledTimes(1);
+    fail = false;
+    clock += 20_000;
+    meter.touch();
+    await vi.waitFor(() => expect(fetchUser).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(meter.cached()).toMatchObject({ percentLeft: 40 }));
+  });
+
+  it('discards a read that finished for a host the user has since left, and reads the new one', async () => {
+    let host: string | null = 'github.com';
+    let release: (value: unknown) => void = () => undefined;
+    const fetchUser = vi.fn((target: string) => (target === 'github.com'
+      ? new Promise<unknown>((resolve) => { release = resolve; })
+      : Promise.resolve(user({ unlimited: false, percent_remaining: 10, entitlement: 100, remaining: 10 }))));
+    const meter = new CopilotQuotaMeter({ host: () => host, onChange: () => undefined, fetchUser });
+    const slow = meter.refresh();
+    host = 'acme.ghe.com';
+    meter.touch();
+    release(body);
+    await slow;
+    await vi.waitFor(() => expect(meter.cached()).toMatchObject({ percentLeft: 10 }));
+    expect(fetchUser).toHaveBeenCalledWith('acme.ghe.com');
+  });
+
   it('reads again only when the cache is old, or a turn ended a while after the last read', async () => {
     let clock = 1_000_000;
     const fetchUser = vi.fn(async () => body);

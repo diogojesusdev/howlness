@@ -59,6 +59,10 @@ export function launchedState(session: SessionSummary): LaunchedState {
   return 'idle';
 }
 
+/** How many of `sessions` are mid-turn (running, or waiting on the user): removing one of them loses live work. */
+export const workingCount = (sessions: SessionSummary[]): number =>
+  sessions.filter((session) => { const state = launchedState(session); return state === 'running' || state === 'needs'; }).length;
+
 /** How the rail and its cards mark a session: `needs` is a question mark (it waits for the user), `running` and
  * `failed` are dots, `done` is a check once its last turn ended, and a session that never ran gets no mark at all. */
 export type SessionMark = 'needs' | 'running' | 'failed' | 'done' | '';

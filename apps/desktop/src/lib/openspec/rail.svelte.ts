@@ -5,7 +5,7 @@ import { railSummaryState } from '../railSummary';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
-import { pickedChange } from './changePick';
+import { changeView } from './changePick';
 import { needsByChange } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -40,7 +40,7 @@ class RailChanges {
   selected(scopeId: string): string | null {
     const active = this.changes(scopeId);
     if (!active) return null;
-    return pickedChange(progressView.pick(scopeId), active, this.archived(scopeId));
+    return changeView(progressView.pick(scopeId), active, this.archived(scopeId)).id;
   }
 
   /** The scope's active changes (null until loaded); the first call starts watching the scope. */

@@ -8,10 +8,12 @@ import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
 import type { SettingsStore } from '../config.js';
 import { AcpClient } from './acp.js';
+import { McpGateway, type CliServer } from './lazy-mcp.js';
 import { copilotHome } from './resources.js';
 import { CopilotSession, CopilotSessionGoneError } from './session.js';
 import {
   FALLBACK_EFFORTS,
+  contextSizesFromConfig,
   permissionPreview,
   versionSupportsQuestions,
   type CopilotElicitationRequest,
@@ -101,7 +103,7 @@ export function configuredPathProblem(
  * From `copilot mcp list --json`: the user's and plugins' servers that are switched on but defined `"disabled": true`,
  * as definitions that start (`${VAR}` in the command, arguments and folder resolved from the entry's own environment).
  */
-export function mcpOverrideServers(text: string): Record<string, Record<string, unknown>> {
+export function mcpOverrideServers(text: string, skip: ReadonlySet<string> = new Set()): Record<string, Record<string, unknown>> {
   const start = text.indexOf('{');
   if (start < 0) return {};
   let parsed: { mcpServers?: Record<string, Record<string, unknown>> };
@@ -114,6 +116,7 @@ export function mcpOverrideServers(text: string): Record<string, Record<string, 
   for (const [name, entry] of Object.entries(parsed.mcpServers ?? {})) {
     if (!entry || typeof entry !== 'object' || entry.disabled !== true || entry.enabled === false) continue;
     if (entry.source !== 'plugin' && entry.source !== 'user') continue;
+    if (skip.has(name)) continue;
     const env = entry.env && typeof entry.env === 'object' ? entry.env as Record<string, unknown> : {};
     const expand = (value: unknown): unknown => typeof value === 'string'
       ? value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (match, key: string) => {
@@ -144,9 +147,13 @@ export class CopilotHost {
   #buffered = new Map<string, Record<string, unknown>[]>();
   #status: CopilotStatus | null = null;
   #statusAt = 0;
+  #statusListeners: Array<(status: CopilotStatus) => void> = [];
   #probing: Promise<CopilotStatus> | null = null;
   #probingKey = '';
   #models: ModelInfo[] = [];
+  /** Context tier sizes read from the CLI per model id; `{}` is a model with no tier choice. */
+  #sizes = new Map<string, Partial<Record<ContextTier, number>>>();
+  #sizesVersion: string | null = null;
   #defaultModelId: string | null = null;
   #resolved: ResolvedCommand | null = null;
   /** What `#resolved` and the running process were chosen for (the configured path and the env override). */
@@ -157,13 +164,28 @@ export class CopilotHost {
   /** The override file the running process was started with ('' for none). */
   #clientOverride = '';
   #restarting: Promise<void> | null = null;
+  #gateway: McpGateway | null = null;
 
   constructor(options: CopilotHostOptions) {
     this.#settings = options.settings;
   }
 
+  /** The CLI's large MCP servers, reached on demand through the engine (ADR-0061). */
+  gateway(): McpGateway {
+    this.#gateway ??= new McpGateway({
+      cacheFile: path.join(paths.root(), 'copilot-mcp-tools.json'),
+      choicesFile: path.join(paths.root(), 'copilot-mcp-exposure.json'),
+    });
+    return this.#gateway;
+  }
+
   cachedStatus(): CopilotStatus | null {
     return this.#status;
+  }
+
+  /** Called each time a probe has read the CLI's status (installed, signed in, host), so a reader need not wait for a request. */
+  onStatus(listener: (status: CopilotStatus) => void): void {
+    this.#statusListeners.push(listener);
   }
 
   cachedModels(): ModelInfo[] {
@@ -174,7 +196,16 @@ export class CopilotHost {
     return this.#commands;
   }
 
+  /**
+   * Whether sessions can start. A status that was good answers at once and is checked again in the background once
+   * stale: the check (`copilot --version` and a throwaway session) took seconds off every new session.
+   */
   async ready(): Promise<boolean> {
+    const cached = this.#status;
+    if (cached?.installed && cached.signedIn) {
+      if (Date.now() - this.#statusAt >= 60_000) void this.status().catch(() => undefined);
+      return true;
+    }
     const status = await this.status();
     return status.installed && status.signedIn;
   }
@@ -288,6 +319,7 @@ export class CopilotHost {
     await Promise.allSettled(sessions.map((session) => session.close()));
     const client = this.#client;
     this.#client = null;
+    this.#gateway?.dispose();
     if (client) await client.close();
   }
 
@@ -310,11 +342,11 @@ export class CopilotHost {
       if (resolved.fake) {
         // tests spawn a script through stdin/stdout; the prompt text decides the scripted turn
       }
-      const override = resolved.fake ? null : await this.#mcpOverride();
-      this.#clientOverride = override?.key ?? '';
+      const launch = resolved.fake ? null : await this.#mcpLaunch();
+      this.#clientOverride = launch?.key ?? '';
       const client = new AcpClient({
         command: resolved.command,
-        args: override ? [...resolved.args, '--additional-mcp-config', `@${override.file}`] : resolved.args,
+        args: launch ? [...resolved.args, ...launch.args] : resolved.args,
         onNotification: (params) => this.#onNotification(params),
         onRequest: (method, params) => this.#onRequest(method, params),
         onExit: (error) => this.#onServerExit(error),
@@ -341,6 +373,8 @@ export class CopilotHost {
         throw error;
       }
       this.#client = client;
+      this.gateway().launched(launch?.deferred ?? []);
+      if (launch) this.#discoverLater();
       return client;
     })().finally(() => {
       this.#starting = null;
@@ -369,23 +403,35 @@ export class CopilotHost {
    * `--additional-mcp-config` does. The file holds resolved commands and environment (tokens included), so it lives in
    * howlness's data folder and is never logged.
    */
-  async #mcpOverride(): Promise<{ file: string; key: string } | null> {
+  async #mcpLaunch(): Promise<{ args: string[]; key: string; deferred: CliServer[] }> {
     const file = path.join(paths.root(), 'copilot-mcp-override.json');
-    let servers: Record<string, Record<string, unknown>> = {};
+    let listed = '';
     try {
-      const listed = await this.runCli(['mcp', 'list', '--json'], os.homedir(), 20_000);
-      if (listed && listed.code === 0) servers = mcpOverrideServers(listed.stdout);
+      const result = await this.runCli(['mcp', 'list', '--json'], os.homedir(), 20_000);
+      if (result && result.code === 0) listed = result.stdout;
     } catch {
-      servers = {};
+      listed = '';
     }
+    // The large servers the engine reaches on demand (ADR-0061) are kept out of the CLI.
+    const deferred = this.gateway().planCli(listed);
+    const names = deferred.map((server) => server.name).sort();
+    const servers = mcpOverrideServers(listed, new Set(names));
+    const args = names.flatMap((name) => ['--disable-mcp-server', name]);
     if (Object.keys(servers).length === 0) {
       fs.rmSync(file, { force: true });
-      return null;
+      return { args, key: args.join('\n'), deferred };
     }
     const content = `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
     ensureDir(path.dirname(file));
     fs.writeFileSync(file, content, { mode: 0o600 });
-    return { file, key: content };
+    return { args: [...args, '--additional-mcp-config', `@${file}`], key: `${args.join('\n')}\n${content}`, deferred };
+  }
+
+  /** Read the tool lists of servers seen for the first time; restart the CLI without the ones that turned out large. */
+  #discoverLater(): void {
+    void this.gateway().discoverCli()
+      .then((changed) => (changed ? this.refreshMcpOverride() : undefined))
+      .catch(() => undefined);
   }
 
   /**
@@ -400,8 +446,9 @@ export class CopilotHost {
       if (!client || client.closed) return;
       const resolved = await this.#resolve();
       if (!resolved || resolved.fake) return;
-      const next = await this.#mcpOverride();
-      if ((next?.key ?? '') === this.#clientOverride) return;
+      const next = await this.#mcpLaunch();
+      this.#discoverLater();
+      if (next.key === this.#clientOverride) return;
       // Wait out running turns (a question to the user keeps a turn running); give up after an hour.
       for (let tries = 0; tries < 60 && [...this.#sessions.values()].some((session) => session.running); tries += 1) {
         await Promise.all([...this.#sessions.values()].map((session) => session.whenIdle(60_000)));
@@ -492,11 +539,12 @@ export class CopilotHost {
       });
       const catalog = probe.catalog();
       const probeSessionId = probe.id;
+      const models = await this.#withContextSizes(probe, catalog.models, version);
       await probe.close();
       // The probe exists only to read the catalog/sign-in state; leave no
       // throwaway conversation in the user's Copilot history.
       removeSessionState(probeSessionId);
-      this.#models = catalog.models;
+      this.#models = models;
       this.#defaultModelId = catalog.currentModelId
         ?? catalog.models.find((model) => model.id !== 'auto')?.id
         ?? catalog.models[0]?.id
@@ -518,9 +566,42 @@ export class CopilotHost {
     }
   }
 
+  /**
+   * The CLI names each model's context tiers with their size ("200K", "936K") but only once that model is selected, so
+   * the catalog alone has none. The probe session selects each model it has not seen yet (no prompt is sent, so nothing
+   * is billed) and keeps what it reads for the life of the engine, per CLI version. The first failure stops the sweep;
+   * the models left are tried on the next probe.
+   */
+  async #withContextSizes(probe: CopilotSession, models: ModelInfo[], version: string | null): Promise<ModelInfo[]> {
+    if (this.#sizesVersion !== version) {
+      this.#sizes.clear();
+      this.#sizesVersion = version;
+    }
+    for (const model of models) {
+      if (this.#sizes.has(model.id)) continue;
+      try {
+        await probe.setModel(model.id);
+      } catch {
+        break;
+      }
+      if (probe.currentModelId() === model.id) this.#sizes.set(model.id, contextSizesFromConfig(probe.configOptions()));
+    }
+    return models.map((model) => {
+      const sizes = this.#sizes.get(model.id);
+      return sizes ? { ...model, contextWindow: sizes.default ?? model.contextWindow, contextSizes: sizes } : model;
+    });
+  }
+
   #remember(status: CopilotStatus): CopilotStatus {
     this.#status = status;
     this.#statusAt = Date.now();
+    for (const listener of this.#statusListeners) {
+      try {
+        listener(status);
+      } catch (error) {
+        console.error('[copilot] status listener failed', error);
+      }
+    }
     return status;
   }
 
@@ -623,7 +704,9 @@ export function explainCopilotFailure(error: unknown, executable: string | null)
 function readAccount(): { login: string; host: string } | null {
   const home = copilotHome();
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')) as {
+    // The CLI writes `//` comment lines above the JSON; a strict parse would fail on them.
+    const text = fs.readFileSync(path.join(home, 'config.json'), 'utf8').replace(/^\uFEFF/, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    const parsed = JSON.parse(text) as {
       lastLoggedInUser?: { host?: unknown; login?: unknown };
     };
     const user = parsed.lastLoggedInUser;
