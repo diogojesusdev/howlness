@@ -147,6 +147,7 @@ export class CopilotHost {
   #buffered = new Map<string, Record<string, unknown>[]>();
   #status: CopilotStatus | null = null;
   #statusAt = 0;
+  #statusListeners: Array<(status: CopilotStatus) => void> = [];
   #probing: Promise<CopilotStatus> | null = null;
   #probingKey = '';
   #models: ModelInfo[] = [];
@@ -180,6 +181,11 @@ export class CopilotHost {
 
   cachedStatus(): CopilotStatus | null {
     return this.#status;
+  }
+
+  /** Called each time a probe has read the CLI's status (installed, signed in, host), so a reader need not wait for a request. */
+  onStatus(listener: (status: CopilotStatus) => void): void {
+    this.#statusListeners.push(listener);
   }
 
   cachedModels(): ModelInfo[] {
@@ -589,6 +595,13 @@ export class CopilotHost {
   #remember(status: CopilotStatus): CopilotStatus {
     this.#status = status;
     this.#statusAt = Date.now();
+    for (const listener of this.#statusListeners) {
+      try {
+        listener(status);
+      } catch (error) {
+        console.error('[copilot] status listener failed', error);
+      }
+    }
     return status;
   }
 

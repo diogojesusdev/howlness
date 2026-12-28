@@ -172,6 +172,10 @@ async function main(): Promise<void> {
     },
     onChange: (quota) => hub.publish({ type: 'copilot.quota', sessionId: '', quota }),
   });
+  // The window reads the state once as it opens, usually before the first probe of the CLI has finished, so the
+  // figure cannot wait for a later state read: every probe of the CLI's status (boot, a re-check, signing in or out)
+  // lets the meter read again when the host changed or no figure is known.
+  copilot.onStatus(() => copilotQuota.touch());
   hub.subscribe((event) => {
     if (event.type === 'run.end' && sessions.summaries().some((item) => item.id === event.sessionId && item.backend === 'copilot')) {
       copilotQuota.afterTurn();
