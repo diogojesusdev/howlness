@@ -1,16 +1,17 @@
 <script lang="ts">
-import type { Scope } from '@howlness/protocol';
+import type { RepoTarget, Scope } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Dialog from '../ui/Dialog.svelte';
-import EmptyState from '../ui/EmptyState.svelte';
 import Field from '../ui/Field.svelte';
 import Input from '../ui/Input.svelte';
 import Icon from './Icon.svelte';
+import RepoPicker from './RepoPicker.svelte';
 
 /**
  * Creating a multi-repo workspace, or changing which repos one holds (ADR-0056). It lists the repos and folders already
- * added: a repo belongs to at most one multi-repo workspace, so one taken elsewhere is shown but cannot be ticked.
+ * added: a repo belongs to at most one multi-repo workspace, so one taken elsewhere is shown but cannot be ticked. A repo
+ * or folder not added yet can be added from here, and comes back ticked.
  */
 let { group = null, onClose }: {
   /** The workspace whose repos are edited; null creates a new one. */
@@ -30,9 +31,26 @@ const candidates = $derived(all.filter((scope) => !scope.internal && !scope.back
 const groupLabel = (id: string) => all.find((scope) => scope.id === id)?.label ?? 'another workspace';
 const chosen = $derived(candidates.filter((scope) => picked[scope.id]).map((scope) => scope.id));
 const takenElsewhere = (scope: Scope) => !!scope.group && scope.group !== group?.id;
+/** The add form under the list is open: at once when there is nothing to tick yet. Never tied to the list itself, or
+ *  the form would vanish in the middle of its own add when the new workspace arrives. */
+// svelte-ignore state_referenced_locally
+let adding = $state(candidates.length === 0);
 
 function close(): void {
   if (!busy) onClose();
+}
+
+/**
+ * A repo or folder that is not a workspace yet, added from here the way the rail's Add does it, and ticked. One already
+ * added comes back as it is and is ticked too, unless it is in another multi-repo workspace. The form stays open (and
+ * cleared) so several can be added in a row.
+ */
+async function addNew(target: RepoTarget): Promise<void> {
+  error = null;
+  const scope = await store.addScope(target, { select: false });
+  if (scope.members) throw new Error(`${scope.label} is a multi-repo workspace itself; it cannot be inside another one`);
+  if (takenElsewhere(scope)) throw new Error(`${scope.label} is already in ${groupLabel(scope.group!)}; take it out there first`);
+  picked = { ...picked, [scope.id]: true };
 }
 
 async function save(): Promise<void> {
@@ -61,9 +79,7 @@ async function save(): Promise<void> {
         oninput={(event) => (label = event.currentTarget.value)} />
     </Field>
   {/if}
-  {#if candidates.length === 0}
-    <EmptyState line>No repos added yet. Add each repo as a workspace first, then group them here.</EmptyState>
-  {:else}
+  {#if candidates.length > 0}
     <div class="mrd-list" role="group" aria-label="Repos in this workspace">
       {#each candidates as scope (scope.id)}
         {@const taken = takenElsewhere(scope)}
@@ -77,6 +93,14 @@ async function save(): Promise<void> {
         </label>
       {/each}
     </div>
+  {/if}
+  <!-- A repo that is not a workspace yet is added right here, the way the rail's Add does it (HookEditor's pattern). -->
+  {#if adding}
+    <RepoPicker submitLabel="Add" onAdd={addNew} onCancel={() => (adding = false)}
+      folderHint="Added as a workspace too, and ticked here. Sessions run in the folder itself."
+      repoHint="Added as a workspace too, and ticked here. The app clones it in the background." />
+  {:else}
+    <div><Button size="sm" icon="plus" disabled={busy} onclick={() => (adding = true)}>Add a repo or folder</Button></div>
   {/if}
   {#if error}<div class="banner banner-error small" role="alert">{error}</div>{/if}
   {#snippet footer()}

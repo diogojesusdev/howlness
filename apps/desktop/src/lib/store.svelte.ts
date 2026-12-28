@@ -2739,10 +2739,11 @@ export class Store {
 
   // ---------- scopes ----------
 
-  async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }): Promise<Scope> {
+  /** Adds a repo or folder as a workspace (an existing one comes back as it is), and opens it unless `select` is false. */
+  async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }, { select = true } = {}): Promise<Scope> {
     const scope = await this.api.post<Scope>('/api/scopes', input);
     await this.refreshState();
-    await this.selectScope(scope.id);
+    if (select) await this.selectScope(scope.id);
     return scope;
   }
 
