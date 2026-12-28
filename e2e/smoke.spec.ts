@@ -89,9 +89,19 @@ const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 const send = (page: Page) => page.getByRole('button', { name: 'Send', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
 
-/** The + on the workspace's row, then the first message. */
-async function startSession(page: Page, name: string, prompt: string): Promise<void> {
+/**
+ * The + on the workspace's row, then the first message. `approvals` picks a permission mode first: the default is Auto
+ * (ADR-0057), where the mock's judge allows the call and no approval card shows, so a test that needs the card picks
+ * a mode that asks the user.
+ */
+async function startSession(page: Page, name: string, prompt: string, approvals?: string): Promise<void> {
   await page.locator('.hz-scope-row', { hasText: name }).first().locator('.hz-scope-new').click();
+  if (approvals) {
+    await openPicker(page, 'approvals');
+    await page.getByRole('menuitem', { name: new RegExp(`^${approvals}`) }).click();
+    await page.keyboard.press('Escape');
+    await expect(promptSettings(page)).toContainText(approvals);
+  }
   await composer(page).fill(prompt);
   await send(page).click();
 }
@@ -120,7 +130,7 @@ test('a prompt and a follow-up get replies, and both are there after a reload', 
 test('a tool call waits for approval and runs once allowed', async ({ page }) => {
   const space = await newWorkspace('approval');
   await open(page, space.name);
-  await startSession(page, space.name, '[tool] run something');
+  await startSession(page, space.name, '[tool] run something', 'Allow reads');
   await expect(page.locator('.hl-approval')).toContainText('bash', SLOW);
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider', SLOW);
@@ -143,7 +153,7 @@ test('a turn can be stopped, and what waited for approval does not run', async (
   // A turn waiting for approval cannot end by itself, so there is no race between the reply and the Stop button.
   const space = await newWorkspace('stop');
   await open(page, space.name);
-  await startSession(page, space.name, '[tool] run something');
+  await startSession(page, space.name, '[tool] run something', 'Allow reads');
   await expect(page.locator('.hl-approval')).toContainText('bash', SLOW);
   await stop(page).click();
   await expect(stop(page)).toHaveCount(0, SLOW);
