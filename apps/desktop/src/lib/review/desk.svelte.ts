@@ -5,10 +5,10 @@
  */
 import { tick } from 'svelte';
 import type {
-  AddressedStatus, DiffFile, Finding, Review, ReviewCommentDraft, ReviewConfiguration, ReviewFile, ReviewFreshness,
-  ReviewItemFreshness, ReviewRun, ReviewThread, SessionSummary,
+  AddressedStatus, DiffFile, Finding, Review, ReviewCommentDraft, ReviewConfiguration, ReviewCriteria, ReviewFile, ReviewFreshness,
+  ReviewGroup, ReviewItemFreshness, ReviewRun, ReviewThread, SessionSummary,
 } from '@howlness/protocol';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { githubNames } from '../githubNames.svelte';
 import { findingComment, findingQuote, threadQuote } from '../reviewLinks';
 import { store } from '../store.svelte';
@@ -123,6 +123,7 @@ class ReviewDesk {
 
   /** Shows a pull request: called when another one is selected. Reads the diff, the threads and the drafts at once. */
   open(id: string): void {
+    this.groupKey = null;
     if (this.#loaded === id) return;
     this.#loaded = id;
     this.#locals[id] ??= newLocal();
@@ -588,13 +589,65 @@ class ReviewDesk {
     return { focus, count: focus.findings.length + focus.drafts.length };
   });
 
-  async start(kind: 'single' | 'complex' | 'affected', configuration: ReviewConfiguration): Promise<boolean> {
+  async start(kind: 'single' | 'complex' | 'affected', configuration: ReviewConfiguration, options: { withoutCriteria?: boolean; refreshCriteria?: boolean } = {}): Promise<boolean> {
     const id = this.review?.id;
     if (!id) return false;
+    const focus = kind === 'affected' ? this.affected.focus : undefined;
     return this.act('start', async () => {
-      await store.startReview(id, kind === 'complex' ? 'complex' : 'single', kind === 'affected' ? this.affected.focus : undefined, configuration);
+      try {
+        await store.startReview(id, kind === 'complex' ? 'complex' : 'single', focus, configuration, options);
+      } catch (error) {
+        // Jira could not be read: the review waits for the user to try again or go on without the criteria (ADR-0065).
+        if (!(error instanceof ApiError) || error.code !== 'criteria-missing') throw error;
+        this.missing = { ...this.missing, [id]: { kind, configuration, criteria: error.details as ReviewCriteria | undefined, message: error.message } };
+        return;
+      }
+      delete this.missing[id];
       this.#locals[id]!.runId = null;
       this.chatId = null;
+    });
+  }
+
+  /** Reviews that were refused because the acceptance criteria of their Jira item could not be read, with what to start once the user decides. */
+  missing = $state<Record<string, { kind: 'single' | 'complex' | 'affected'; configuration: ReviewConfiguration; criteria?: ReviewCriteria; message: string }>>({});
+
+  dismissMissing(id: string): void {
+    delete this.missing[id];
+  }
+
+  /** Reads Jira again, or goes on without the criteria when the user says so. */
+  async decideCriteria(id: string, withoutCriteria: boolean): Promise<boolean> {
+    const held = this.missing[id];
+    if (!held || this.review?.id !== id) return false;
+    return this.start(held.kind, held.configuration, withoutCriteria ? { withoutCriteria: true } : { refreshCriteria: true });
+  }
+
+  // ---------- Review all with AI ----------
+
+  /** The newest group of a Jira item. */
+  groupFor(key: string): ReviewGroup | null {
+    return store.reviewGroups.filter((group) => group.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
+  /** The Jira item whose group the page shows instead of a pull request. */
+  groupKey = $state<string | null>(null);
+
+  showGroup(key: string): void {
+    this.groupKey = key;
+  }
+
+  /** Starts the group of a Jira item (or, after a notice, retries it or goes on without the criteria) and shows it. */
+  async reviewAll(key: string, configuration: ReviewConfiguration, options: { kind?: 'single' | 'complex'; withoutCriteria?: boolean; refreshCriteria?: boolean } = {}): Promise<boolean> {
+    const ok = await this.act(`group:${key}`, () => store.startReviewGroup(key, { kind: options.kind ?? 'single', configuration, ...(options.withoutCriteria ? { withoutCriteria: true } : {}), ...(options.refreshCriteria ? { refreshCriteria: true } : {}) }));
+    if (ok) this.groupKey = key;
+    return ok;
+  }
+
+  groupAction(group: ReviewGroup, action: 'stop' | 'resume' | 'remove'): Promise<boolean> {
+    return this.act(`group:${group.id}`, async () => {
+      if (action === 'stop') await store.stopReviewGroup(group.id);
+      else if (action === 'resume') await store.resumeReviewGroup(group.id);
+      else await store.removeReviewGroup(group.id);
     });
   }
 

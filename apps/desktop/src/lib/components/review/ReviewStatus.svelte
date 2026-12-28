@@ -8,6 +8,8 @@ import Spinner from '../Spinner.svelte';
 
 let now = $state(Date.now());
 const run = $derived(desk.activeRun);
+/** The review that was refused because its Jira acceptance criteria could not be read (ADR-0065). */
+const held = $derived(desk.review ? desk.missing[desk.review.id] ?? null : null);
 const broken = $derived(!run && desk.review?.runs[0] && ['error', 'interrupted'].includes(desk.review.runs[0].state) ? desk.review.runs[0] : null);
 const working = $derived(run?.slots?.filter((slot) => slot.state === 'running').map((slot) => slot.label.toLowerCase()).join(' and ') ?? '');
 const news = $derived(!run && !!desk.freshness?.moved);
@@ -20,6 +22,15 @@ $effect(() => {
 });
 </script>
 
+{#if held}
+  <div class="rv-strip bad" role="alert">
+    <Icon name="triangle-alert" size={13} /><span class="rv-wrap">{held.message}</span>
+    <span class="grow"></span>
+    <Button size="sm" quiet action="refresh" busy={!!desk.busy.start} onclick={() => void desk.decideCriteria(desk.review!.id, false)}>Try again</Button>
+    <Button size="sm" quiet busy={!!desk.busy.start} onclick={() => void desk.decideCriteria(desk.review!.id, true)}>Review anyway</Button>
+    <Button size="sm" quiet action="close" onclick={() => desk.dismissMissing(desk.review!.id)}>Dismiss</Button>
+  </div>
+{/if}
 {#if run}
   <div class="rv-strip live" role="status">
     <Spinner size={12} /><span class="rv-cut">{run.focus?.length ? 'AI is checking what changed' : 'AI is reviewing this pull request'}{run.kind === 'complex' && working ? ` (${working})` : ''}. You can read on meanwhile.</span>

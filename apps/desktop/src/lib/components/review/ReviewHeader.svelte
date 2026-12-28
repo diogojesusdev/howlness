@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { desk } from '../../review/desk.svelte';
 import { titleParts } from '../../review/model';
 import { reviewJiraLinks } from '../../reviewJira';
+import { costLabel, costTitle } from '../../reviewCost';
 import { openExternal } from '../../shell';
 import { store } from '../../store.svelte';
 import Chip from '../../ui/Chip.svelte';
@@ -17,6 +18,8 @@ const OK = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const WAITING = new Set(['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING', 'REQUESTED']);
 
 const review = $derived(desk.review!);
+/** What its AI reviews cost: nothing is shown until one has run and been priced. */
+const costText = $derived(costLabel(review.cost));
 const pr = $derived(desk.pr);
 const failing = $derived(pr?.checks.filter((check) => !OK.has(check.state) && !WAITING.has(check.state)).length ?? 0);
 const waiting = $derived(pr?.checks.filter((check) => WAITING.has(check.state)).length ?? 0);
@@ -59,6 +62,7 @@ const openCode = () => desk.act('open-code', () => api.post(`/api/reviews/${revi
         {#if refused.length}<span class="rv-fact bad" data-tip={`Changes requested by ${names(refused)}`}><Icon name="circle-alert" size={12} />{refused.length} requested changes</span>{/if}
       {:else if desk.pollError}<span class="rv-fact bad" data-tip={desk.pollError}>Could not read its state from GitHub</span>{/if}
       <span class="rv-head-tools">
+        {#if costText}<span class="rv-fact rv-cost" data-tip={costTitle(review.cost, 'Spent on AI reviews of this pull request')}>{costText}</span>{/if}
         {#each jira as link (link.key)}<IconButton bare size="sm" icon="jira" label={link.label} onclick={() => void openExternal(link.url)} />{/each}
         <IconButton bare size="sm" action="open-vscode" label="Open the pull request in VS Code, in a separate copy" disabled={!!desk.busy['open-code']} onclick={openCode} />
         <IconButton bare size="sm" action="refresh" label="Reload from GitHub" busy={reloading} onclick={() => void reload()} />

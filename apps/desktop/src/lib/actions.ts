@@ -22,6 +22,8 @@ export const ACTIONS = {
   'open-vscode': { icon: 'open-vscode', words: /\bin VS Code\b/ },
   'open-explorer': { icon: 'open-explorer', words: /\bin (?:(?:the file )?explorer|finder)\b/i },
   'open-jira': { icon: 'jira', words: /\bin Jira\b/ },
+  /** Has the AI review every open pull request of a Jira item, then compare them. */
+  'review-all': { icon: 'scan-search', words: /^Review all\b/ },
   /** Leaves this page for a session. */
   'open-session': { icon: 'arrow-up-right', words: /^(?:Open|Go to) (?:the|this|hook) session\b/i },
   /** Moves a session onto the shared server. */

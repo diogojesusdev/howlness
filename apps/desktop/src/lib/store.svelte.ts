@@ -47,6 +47,8 @@ import type {
   QuestionAnswer,
   Review,
   ReviewCommentDraft,
+  ReviewConfiguration,
+  ReviewGroup,
   ReviewJiraImport,
   ReviewThread,
   ReviewFreshness,
@@ -371,7 +373,8 @@ export class Store {
    */
   modelSwitch = $state<{ from: string | null; to: string } | null>(null);
   reviews = $state<Review[]>([]);
-  /** The pull request the PR Reviews tab shows; null shows the first in the list. */
+  /** "Review all with AI" groups, one per attempt, the newest first. */
+  reviewGroups = $state<ReviewGroup[]>([]);
   reviewId = $state<string | null>(null);
   drafts = $state<ReviewCommentDraft[]>([]);
   toasts = $state<Toast[]>([]);
@@ -3140,6 +3143,33 @@ export class Store {
     this.reviews = await this.api.get<Review[]>('/api/reviews');
   }
 
+  /** The "Review all with AI" groups, newest first (ADR-0065). */
+  async loadReviewGroups(): Promise<void> {
+    this.reviewGroups = await this.api.get<ReviewGroup[]>('/api/review-groups');
+  }
+
+  /** Reviews every open pull request of a Jira item, then compares them. A refusal because Jira could not be read comes back as an `ApiError` with code `criteria-missing`. */
+  async startReviewGroup(key: string, options: { kind: 'single' | 'complex'; configuration?: ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }): Promise<ReviewGroup> {
+    const group = await this.api.post<ReviewGroup>('/api/review-groups', { key, ...options });
+    await Promise.all([this.loadReviewGroups(), this.loadReviews(), this.refreshState()]);
+    return group;
+  }
+
+  async stopReviewGroup(id: string): Promise<void> {
+    await this.api.post(`/api/review-groups/${id}/stop`, {});
+    await Promise.all([this.loadReviewGroups(), this.loadReviews()]);
+  }
+
+  async resumeReviewGroup(id: string): Promise<void> {
+    await this.api.post(`/api/review-groups/${id}/resume`, {});
+    await Promise.all([this.loadReviewGroups(), this.loadReviews()]);
+  }
+
+  async removeReviewGroup(id: string): Promise<void> {
+    await this.api.del(`/api/review-groups/${id}`);
+    await this.loadReviewGroups();
+  }
+
   async addReview(input: { url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
     const review = await this.api.post<Review>('/api/reviews', input);
     await this.refreshState();
@@ -3160,9 +3190,10 @@ export class Store {
     reviewId: string,
     kind: 'single' | 'complex',
     focus?: { findings?: Array<{ id: string; runId?: string }>; drafts?: string[]; posted?: string[] },
-    configuration?: import('@howlness/protocol').ReviewConfiguration,
+    configuration?: ReviewConfiguration,
+    options: { withoutCriteria?: boolean; refreshCriteria?: boolean } = {},
   ): Promise<void> {
-    await this.api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}) });
+    await this.api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}), ...options });
     await this.loadReviews();
     await this.refreshState();
   }

@@ -634,6 +634,13 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - A Jira issue and its pull requests are one group: the issue is a toned band (its key and a PR count, one click opens
   it on Jira), the pull requests hang from it on a hairline rail, and a gap sets one group from the next. Pull requests
   with no issue sit under a "No Jira issue" band once any group exists, so no row floats between groups.
+- A band of two or more pull requests has a quiet "Review all with AI" icon button (a small popover: standard or deep,
+  then Start). Under the band, one line ("Compared" and its state) opens the comparison: verdict, each pull request,
+  each Jira acceptance criterion with the pull requests that cover it, and findings across pull requests. It reads the
+  Jira acceptance criteria; when it cannot, a notice at the top of the comparison says why and offers Try again and
+  Review anyway. It never posts: posting stays on each pull request, and "Review with AI" there works as always.
+- Cost sits in three places only: a chip in the review header, a "repo #n · cost" sub-line on a row, and the Jira band
+  total. The Copilot backend counts in credits, every other backend in dollars; with no priced cost nothing is drawn.
 - One screen, read top to bottom: the AI's summary, then every file. What the AI found and what people said sit under
   the line they are about; the panel beside the diff lists them, and a click there moves the diff.
 - A finding is decided where it is read: Add to review, Edit, Ask AI, Dismiss. Once decided it folds to one line that

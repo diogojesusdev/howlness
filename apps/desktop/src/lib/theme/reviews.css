@@ -51,6 +51,12 @@
 button.rv-group-head { cursor: pointer; }
 button.rv-group-head:hover { background: var(--surface-hover); color: var(--text-bright); }
 .rv-group-count { flex: none; color: var(--faint); font-size: var(--type-hint); font-weight: 400; }
+/* The band is the issue's head plus its "Review all with AI" button; under it, one quiet line shows the comparison. */
+.rv-group-band { display: flex; align-items: center; gap: 2px; padding-right: 4px; background: var(--surface-field); }
+.rv-group-band > .rv-group-head { flex: 1; min-width: 0; width: auto; background: none; }
+.rv-group-status { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 0 10px; border: 0; border-left: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); text-align: left; cursor: pointer; }
+.rv-group-status:hover { background: var(--surface-hover); }
+.rv-group-status.on { border-left-color: var(--primary); background: var(--surface-selected); }
 .rv-group-rows { margin-left: 15px; border-left: 1px solid var(--hairline); }
 /* A listed pull request and its files read as one card: one edge down both, the files indented under the title. */
 .rv-pull.listed { margin-bottom: 4px; border-left: 2px solid var(--border-strong); background: var(--surface-sunken); }
@@ -89,7 +95,8 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-fact.link:hover { color: var(--text); text-decoration: underline; }
 .rv-fact.good { color: var(--ok); }
 .rv-fact.bad, .rv-check.bad { color: var(--error-bright); }
-.rv-head-tools { flex: none; display: inline-flex; }
+.rv-head-tools { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.rv-cost { padding-right: 6px; font-variant-numeric: tabular-nums; }
 .rv-head-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .rv-head-actions .rv-finish-open { height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; }
 .rv-n { margin-left: 6px; font-weight: 700; }
@@ -101,7 +108,27 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-strip { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 1px solid var(--border); color: var(--text); background: var(--surface-highlight); }
 .rv-strip.live { background: color-mix(in srgb, var(--running) 8%, transparent); }
 .rv-strip.bad { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.rv-strip .rv-wrap { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .rv-work { flex: 1; min-height: 0; min-width: 0; display: flex; }
+
+/* ---- Review all with AI: the pull requests of a Jira item, read together ---- */
+.rv-gv-body { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 0 16px; max-width: 100ch; }
+.rv-gv-sec { display: grid; padding-bottom: 6px; }
+.rv-gv-sec > .rv-verdict, .rv-gv-sec > .rv-summary { padding: 0 12px; }
+.rv-gv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; width: 100%; padding: 6px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rv-gv-row:hover:not(:disabled) { background: var(--surface-hover); }
+.rv-gv-row:disabled { cursor: default; color: var(--muted); }
+.rv-gv-ac, .rv-gv-find { display: flex; align-items: flex-start; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--hairline); }
+.rv-gv-ac > .rv-state { width: 84px; line-height: 20px; }
+.rv-gv-find > .rv-sev { width: 50px; line-height: 20px; }
+.rv-gv-text { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; line-height: 1.45; }
+.rv-gv-find > :is(.rv-btn, button) { flex: none; }
+.rv-gv-body > .rv-note { padding: 8px 12px 0; }
+@container rv-main (max-width: 560px) {
+  .rv-gv-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rv-gv-row > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  .rv-gv-ac, .rv-gv-find { flex-wrap: wrap; gap: 4px 12px; }
+}
 
 /* ---- the popovers: start a review, finish it ---- */
 .rv-pop { width: 340px; }

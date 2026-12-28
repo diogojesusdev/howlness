@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Finding, Review, ReviewCommentDraft, ReviewRun } from '@howlness/protocol';
-import { defaultRun, fileChange, fileRows, findingStanding, findingTitle, fromFinding, inDiff, listedFiles, patchMark, placeInline, plainTitle, reviewStatus, sortFindings, titleParts } from './model';
+import type { Finding, Review, ReviewCommentDraft, ReviewGroup, ReviewRun } from '@howlness/protocol';
+import { defaultRun, fileChange, fileRows, findingStanding, findingTitle, fromFinding, groupStatus, inDiff, listedFiles, patchMark, placeInline, plainTitle, reviewStatus, sortFindings, titleParts } from './model';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'F1', severity: 'major', file: 'a.ts', line: 3, problem: 'The value is lost. It should be kept.', ...over });
 const run = (over: Partial<ReviewRun> = {}): ReviewRun => ({ id: 'rv1', reviewId: 'r', kind: 'single', state: 'done', createdAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:10:00Z', sessionIds: [], findings: [finding()], ...over });
@@ -109,6 +109,18 @@ describe('the state of a pull request in the list', () => {
     expect(reviewStatus(review({ submissions: [sent] })).text).toBe('You approved');
     // A newer AI review brings its findings back to the front.
     expect(reviewStatus(review({ submissions: [{ ...sent, at: '2025-12-31T00:00:00Z' }] })).text).toBe('1 finding to check');
+  });
+});
+
+describe('the state of a Review all group under its band', () => {
+  const members = (...states: ReviewGroup['members'][number]['state'][]) => states.map((state, index) => ({ reviewId: `r${index}`, state }));
+  it('says how far it is, and what it concluded', () => {
+    expect(groupStatus({ state: 'criteria-missing', members: [], synthesis: null })).toMatchObject({ text: 'Jira criteria not read', tone: 'warn' });
+    expect(groupStatus({ state: 'reviewing', members: members('done', 'reused', 'running', 'waiting'), synthesis: null })).toEqual({ text: 'Reviewing 2 of 4…', tone: 'live' });
+    expect(groupStatus({ state: 'synthesizing', members: members('done'), synthesis: null }).tone).toBe('live');
+    expect(groupStatus({ state: 'done', members: members('done'), synthesis: { verdict: 'REVISE', summary: null, coverage: [], findings: [] } })).toEqual({ text: 'Needs changes', tone: 'err' });
+    expect(groupStatus({ state: 'done', members: members('done'), synthesis: { verdict: null, summary: null, coverage: [], findings: [] } }).text).toBe('Compared');
+    expect(groupStatus({ state: 'interrupted', members: [], synthesis: null }).tone).toBe('warn');
   });
 });
 

@@ -15,6 +15,7 @@ import Card from '../ui/Card.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import ReviewDiff from './review/ReviewDiff.svelte';
+import ReviewGroupView from './review/ReviewGroupView.svelte';
 import ReviewHeader from './review/ReviewHeader.svelte';
 import ReviewInbox from './review/ReviewInbox.svelte';
 import ReviewPanel from './review/ReviewPanel.svelte';
@@ -45,7 +46,7 @@ function followLink(event: MouseEvent): void {
 function stepByKey(event: KeyboardEvent): void {
   const step = { n: 1, p: -1 }[event.key.toLowerCase()] as 1 | -1 | undefined;
   const target = event.target as HTMLElement | null;
-  if (!step || !shown || event.ctrlKey || event.metaKey || event.altKey || !desk.openFindings.length) return;
+  if (!step || !shown || desk.groupKey || event.ctrlKey || event.metaKey || event.altKey || !desk.openFindings.length) return;
   if (target?.closest('input:not([type="checkbox"]), textarea, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return;
   event.preventDefault();
   desk.stepFinding(step);
@@ -65,12 +66,21 @@ $effect(() => {
   hiddenAt = null;
   untrack(() => {
     void store.loadReviews().catch((error) => store.toast('error', errorText(error)));
+    void store.loadReviewGroups().catch(() => undefined);
     if (stale) void desk.loadThreads();
   });
 });
 
 $effect(() => {
   if (id) untrack(() => desk.open(id));
+});
+
+// A comparison that is going on is followed closely, with the reviews it starts.
+const groupActive = $derived(store.reviewGroups.some((group) => group.state === 'reviewing' || group.state === 'synthesizing'));
+$effect(() => {
+  if (!shown || !groupActive) return;
+  const timer = setInterval(() => void Promise.all([store.loadReviewGroups(), store.loadReviews()]).catch(() => undefined), 2500);
+  return () => clearInterval(timer);
 });
 
 // GitHub is asked for news while the page is on screen, never behind the user's back.
@@ -110,7 +120,9 @@ $effect(() => {
     <div class="rv-rail rv-rail-strip"><CollapseToggle variant="strip" side="left" collapsed label="reviews panel" title="PR Reviews" onToggle={() => setList(true)} /></div>
     <div class="ws-divider" aria-hidden="true"></div>
   {/if}
-  {#if desk.review}
+  {#if desk.groupKey}
+    <ReviewGroupView />
+  {:else if desk.review}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="rv-main" onclickcapture={followLink}>
       <ReviewHeader />
