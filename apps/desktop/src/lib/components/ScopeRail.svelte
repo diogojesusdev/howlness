@@ -2251,6 +2251,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      wide, centred under the workspace's folder icon, so badges, icons and names each share one column.
      The side padding keeps the row's ⋯ (a sliver until hover) clear of the panel's resize handle. */
   .hz-scope-node, .hz-none { --slot: 23px; }
+  .hz-scope-node, .hz-none { --node-slot: var(--slot); }
   .hz-scope-node { padding: 4px 4px 6px; }
   .hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }
   /* A repo of a multi-repo workspace sits under it, one step in, with no line between them. */
@@ -2261,7 +2262,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
      its Change Master banner on top, then the change line, the stage ribbon and its sessions, one line each. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 0 4px; background: var(--surface); min-width: 0; }
+  /* The card is a Master of the workspace like the Workspace Master above it, so it starts one step in: its own badge
+     (--slot, 8px into the card) lands in the column of the Workspace Master's badge (--node-slot), under the folder icon. */
+  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 0 4px calc(var(--node-slot, 23px) - var(--slot)); background: var(--surface); min-width: 0; }
   .hz-group-banner { position: relative; min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -2271,7 +2274,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-change-main .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--sans); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
-  .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
+  .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
   .hz-rib-seg { display: grid; gap: 3px; min-width: 0; }
   .hz-rib-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
   .hz-rib-fill { display: block; height: 100%; width: 0; background: var(--ok); }
