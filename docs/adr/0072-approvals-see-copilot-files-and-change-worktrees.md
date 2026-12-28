@@ -16,7 +16,9 @@ could not write a line. The code lives in worktrees outside the session's folder
 ## Decision
 
 - The file rules (protected paths, "Always denied" paths, the notes folder, untrusted content) apply to **every file a
-  call names**, under any of the CLI's names, by a relative or a full path, and in patches, in every approval mode, Allow all included.
+  call names**, under any of the CLI's names and in patches, in every approval mode, Allow all included.
+  Changing a protected file by its relative path (`.env`) is refused like its full path. Reading one by its relative path
+  keeps following the mode and the untrusted-content rules.
 - **The worktrees howlness made for a change's code repos count as the folder of that change's sessions.** A checkout of
   the user's own that happens to have the branch does not.
 - The first message of a stage the user started is marked as **text howlness wrote and the user sent**: the work it asks

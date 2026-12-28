@@ -57,6 +57,7 @@ export const gatedToolName = (toolName: string): string => (toolName === 'start_
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
 /** Tools whose `path` argument names a file they are about to change. */
 export const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
+const READ_TOOLS: ReadonlySet<string> = new Set(['read', 'grep', 'find', 'ls']);
 /** Tools the file rules (protected paths, "Always denied" paths) apply to; `delete` and `move` are the Copilot CLI's. */
 const FILE_TOOLS: ReadonlySet<string> = new Set([...PATH_TOOLS, ...WRITE_PATH_TOOLS, 'delete', 'move']);
 
@@ -69,6 +70,13 @@ export function callPaths(input: Record<string, unknown>): string[] {
 }
 
 const filesOf = (toolName: string, input: Record<string, unknown>): string[] => (FILE_TOOLS.has(toolName) ? callPaths(input) : []);
+
+/**
+ * The protected file a call names, if any. A change to a relative `.env` counts like one to its full path (hence the
+ * leading slash); reading one by its relative path stays a question for the mode and the untrusted-content rules.
+ */
+const protectedFile = (toolName: string, files: string[]): string | undefined =>
+  files.find((file) => isSensitivePath(READ_TOOLS.has(toolName) ? file : `/${file}`));
 
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
@@ -262,7 +270,7 @@ export function heldForJudgement(toolName: string, input: Record<string, unknown
   const files = filesOf(toolName, input);
   const denied = policy.denyPatterns.filter((entry) => (command && commandMatchesPattern(command, entry)) || files.some((file) => matchesPattern(file, entry)));
   if (denied.some((entry) => !JUDGED_IN_AUTO.has(entry.trim().toLowerCase()))) return false;
-  return denied.length > 0 || files.some(isSensitivePath);
+  return denied.length > 0 || !!protectedFile(toolName, files);
 }
 
 /**
@@ -288,7 +296,7 @@ export function classify(
   }
 
   // Paths that must never be touched by an agent, whatever the mode.
-  if (files.some(isSensitivePath)) {
+  if (protectedFile(toolName, files)) {
     return policy.mode === 'ask' ? 'ask' : 'deny';
   }
 
@@ -319,7 +327,7 @@ export function denialReason(toolName: string, input: Record<string, unknown>, p
   const files = filesOf(toolName, input);
   const pattern = policy.denyPatterns.find((entry) => (command && commandMatchesPattern(command, entry)) || files.some((file) => matchesPattern(file, entry)));
   if (pattern) return `it matches "${pattern}" in the "Always denied" list of the approval settings`;
-  const secret = files.find(isSensitivePath);
+  const secret = protectedFile(toolName, files);
   if (secret) return `${secret} is a protected path (keys, credentials or secrets)`;
   return 'the approval policy does not allow it';
 }
@@ -352,8 +360,7 @@ export function policyFix(reason: string): string {
 }
 
 export function isSensitivePath(value: string): boolean {
-  // The leading slash makes a relative `.env` match like an absolute one.
-  const text = `/${value.replace(/\\/g, '/').toLowerCase()}`;
+  const text = value.replace(/\\/g, '/').toLowerCase();
   // A template holds no secret, and source code about credentials (`src/credentials.ts`) is only named after them.
   if (/\/\.env[\w.-]*\.(?:example|sample|template|dist)$/.test(text)) return false;
   if (/\/credentials(?:\.(?:json|ya?ml|toml|ini|xml|csv|db|enc|txt|bak))?(?:$|\/)/.test(text) && !/\/credentials\/.*\.(?:[cm]?[jt]sx?|svelte|vue|py|go|rs|java|kt|cs|rb|php|md|css|html)$/.test(text)) return true;

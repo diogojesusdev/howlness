@@ -99,6 +99,7 @@ describe('the file rules', () => {
       expect(denialReason('edit', input, auto), name).toContain('protected path');
     }
     expect(classify('delete', { path: '/repo/.env' }, { ...auto, mode: 'all' }, new Set())).toBe('deny');
+    expect(classify('read', { path: '.env' }, { ...auto, mode: 'safe' }, new Set())).toBe('allow');
     expect(classify('edit', patch('*** Update File: src/a.ts'), { ...auto, mode: 'all' }, new Set())).toBe('allow');
   });
 
