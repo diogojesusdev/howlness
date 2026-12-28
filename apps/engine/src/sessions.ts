@@ -523,6 +523,8 @@ interface LiveSession {
   hookNotes?: string[];
   /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
   hookFollowUp?: string[];
+  /** Follow-ups sent after a turn the CLI ended on a refusal, since the user last wrote: capped, so a stubborn agent cannot loop. */
+  refusalFollowUps?: number;
   /** A finalization check or before-agent-output hook is trying to settle the turn. */
   hookSettling?: boolean;
   /** The final answer stays private until the finish checks pass. Tool-call commentary is still published live. */
@@ -558,6 +560,8 @@ const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const SUMMARY_COALESCE_MS = 250;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
+/** Turns in a row the engine restarts, after the CLI ended one on a refused call, to hand the agent the refusal's note. */
+const MAX_REFUSAL_FOLLOW_UPS = 3;
 /** Tools that change files: a successful call fires the `file-changed` hooks. */
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'multi_edit', 'apply_patch', 'delete', 'move', 'create', 'str_replace', 'str_replace_editor']);
 /** What `auto` means for a hook (AGENTIC-HOOKS.md H6): fast and cheap, smart enough to judge. First present wins. */
@@ -3238,6 +3242,7 @@ export class SessionHost {
     ({ text, attachments } = this.numberAttachments(sessionId, attachments, text));
     const live = await this.#ensureLive(record);
     if (options.canStart && !options.canStart()) throw fail('This turn was cancelled before it could start.', 409);
+    if (options.from !== 'hook') live.refusalFollowUps = 0;
     if (!options.from && !options.sender) {
       this.#remember(record);
       this.#backgroundWakes.delete(sessionId);
@@ -4930,6 +4935,7 @@ export class SessionHost {
       const blocked = this.#blockedTurn(live, result.stopReason === 'cancelled');
       if (blocked) {
         this.#failRun(live, new Error(blocked));
+        this.#followUpAfterRefusal(live);
         return;
       }
       this.#settle(live, result.stopReason === 'cancelled');
@@ -4947,6 +4953,24 @@ export class SessionHost {
   #blockedTurn(live: LiveSession, cancelled: boolean): string | null {
     if (live.stopBy) return null;
     return refusedTurnMessage(live.turnDenials ?? [], live.lastText, cancelled);
+  }
+
+  /**
+   * A refused turn goes through `#failRun`, which skips `#afterTurnHooks`, so the note a refusal queued ("take another
+   * way") would wait for a later turn that settles. It is sent now instead, as the next turn, and the agent can try again
+   * with a safer call. The refusal itself stands: nothing here lets the refused call run. At most `MAX_REFUSAL_FOLLOW_UPS`
+   * in a row, until the user writes or a turn settles. A hidden hook run has no one to retry for: its refusal is "no decision".
+   */
+  #followUpAfterRefusal(live: LiveSession): void {
+    const followUp = live.hookFollowUp ?? [];
+    live.hookFollowUp = [];
+    if (!followUp.length || live.record.hookRun) return;
+    const sent = live.refusalFollowUps ?? 0;
+    if (sent >= MAX_REFUSAL_FOLLOW_UPS) return;
+    live.refusalFollowUps = sent + 1;
+    setTimeout(() => {
+      this.message(live.record.id, followUp.join('\n'), [], { from: 'hook' }).catch(() => undefined);
+    }, 0).unref?.();
   }
 
   /** Starts the clock of a turn: its queue wait and start-up are known by now, the rest accrues from events. */
@@ -5188,6 +5212,7 @@ export class SessionHost {
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) {
+      live.refusalFollowUps = 0;
       if (!live.silentPlanTurn) this.#recoverLeakedCalls(live);
       this.#nudgeStalePlan(live, turn);
       this.#afterTurnHooks(live, turn);

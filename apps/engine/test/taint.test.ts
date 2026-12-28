@@ -78,8 +78,28 @@ describe('taint rules', () => {
     expect(bash('cmd /c dir > NUL')).toBeNull();
     expect(bash('Write-Output hi > $null')).toBeNull();
     // A redirect anywhere else is still a write outside the folder.
-    expect(bash('echo hi > /tmp/out.log')).toMatch(/outside the session's folder/);
+    expect(bash('echo hi > /etc/out.log')).toMatch(/outside the session's folder/);
     expect(bash('echo hi 2>../elsewhere.log')).toMatch(/outside the session's folder/);
+  });
+
+  it('takes a redirect into /tmp as scratch output, not a write outside the folder', () => {
+    expect(bash('npm ci > /tmp/npm.log 2>&1')).toBeNull();
+    expect(bash('npm test >> /tmp/run/out.log')).toBeNull();
+    // `..` out of /tmp is not /tmp, and the other outside targets still ask.
+    expect(bash('echo hi > /tmp/../etc/motd')).toMatch(/outside the session's folder/);
+    expect(bash('echo hi > /var/tmp/out.log')).toMatch(/outside the session's folder/);
+    expect(bash('echo hi > ~/notes.txt')).toMatch(/outside the session's folder/);
+    expect(bash('echo hi > /tmpfile')).toMatch(/outside the session's folder/);
+  });
+
+  it('reads a Git Bash drive path (/c/…) as the Windows folder it names', () => {
+    expect(insideWritable('/c/work/repo/a.txt', 'C:/work/repo')).toBe(true);
+    expect(insideWritable('/mnt/c/work/repo/a.txt', 'C:/work/repo')).toBe(true);
+    expect(insideWritable('/cygdrive/c/work/repo/a.txt', 'C:/work/repo')).toBe(true);
+    expect(insideWritable('/c/work/repo2/a.txt', 'C:/work/repo')).toBe(false);
+    expect(insideWritable('/d/work/repo/a.txt', 'C:/work/repo')).toBe(false);
+    expect(bash('echo hi > /c/work/repo/out.log')).toBeNull();
+    expect(bash('echo hi > /c/Users/me/out.log')).toMatch(/outside the session's folder/);
   });
 
   it('reads hosts out of text, and judges folders', () => {
@@ -108,7 +128,7 @@ describe('taint rules', () => {
     expect(taintReason('edit', { path: '../other/x.ts' }, tainted(), posix)).toMatch(/outside the session's folder/);
     expect(taintReason('read', { path: '.env' }, tainted(), posix)).toMatch(/secret/);
     expect(taintReason('bash', { command: 'cd "/work/repo" && npm test' }, tainted(), posix)).toBeNull();
-    expect(taintReason('bash', { command: 'echo hi > /tmp/out.log' }, tainted(), posix)).toMatch(/outside the session's folder/);
+    expect(taintReason('bash', { command: 'echo hi > /etc/out.log' }, tainted(), posix)).toMatch(/outside the session's folder/);
   });
 });
 
@@ -126,6 +146,35 @@ describe('taint rules in a harness worktree', () => {
     expect(inWorktree('cd "C:/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w1" && ls -la && rg -n TODO src')).toBeNull();
     expect(inWorktree('cd "C:/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w1" && git fetch origin main')).toBeNull();
     expect(inWorktree('cat "C:/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w2/apps/engine/src/taint.ts"')).toBeNull();
+  });
+
+  it('takes the scratch folder of the app data folder, in any path style, as ordinary work', () => {
+    const scratch = 'cd "/c/Users/me/AppData/Roaming/com.howlness.app/scratch/vehicle-planning-ui" && npm ci > /tmp/vpui-npm.log 2>&1';
+    expect(inWorktree(scratch)).toBeNull();
+    expect(inWorktree('cat "C:/Users/me/AppData/Roaming/com.howlness.app/scratch/notes/a.md"')).toBeNull();
+    expect(inWorktree('cd "C:\\Users\\me\\AppData\\Roaming\\com.howlness.app\\scratch\\x" && ls')).toBeNull();
+  });
+
+  it('takes the session\'s own folder out of a Git Bash path (/c/Users/…)', () => {
+    const own = 'cd "/c/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w1" && git status';
+    expect(inWorktree(own)).toBeNull();
+    expect(inWorktree(own.replace('/c/', '/mnt/c/'))).toBeNull();
+    // The own folder going does not hide a secret that continues past it.
+    expect(inWorktree('cat "/c/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w1/.env"')).toMatch(/secret or credential/);
+  });
+
+  it('still asks for the secrets next to the scratch and repos areas', () => {
+    const ask = [
+      'cat "/c/Users/me/AppData/Roaming/com.howlness.app/openrouter-key.bin"',
+      'cat "/c/Users/me/AppData/Roaming/com.howlness.app/sessions/index.json"',
+      'cat "C:/Users/me/AppData/Roaming/com.howlness.app/scratch"',
+      'cat "C:/Users/me/AppData/Roaming/com.howlness.app/scratch/../sessions/index.json"',
+      'cat "C:/Users/me/AppData/Roaming/com.howlness.app/repos/../settings.json"',
+      'cat "/c/Users/me/AppData/Roaming/com.howlness.app/scratch/app/.env"',
+      'cat /c/Users/me/.ssh/id_rsa',
+      'cat /c/Users/me/.howlness/agents/x.md',
+    ];
+    for (const command of ask) expect(inWorktree(command), command).toMatch(/secret or credential/);
   });
 
   it('still asks for the rest of the app data folder, and for a secret inside its own', () => {
