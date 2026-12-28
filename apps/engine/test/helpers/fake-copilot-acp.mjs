@@ -354,6 +354,8 @@ async function runPrompt(session, promptId, text) {
           ? {
             platforms: {
               type: 'array',
+              title: 'Platforms',
+              description: 'Where it should run.',
               items: {
                 type: 'string',
                 oneOf: [
@@ -362,7 +364,7 @@ async function runPrompt(session, promptId, text) {
                 ],
               },
             },
-            note: { type: 'string' },
+            note: { type: 'string', title: 'Anything else?' },
           }
           : {
             colour: { type: 'string', title: 'Colour', enum: ['red', 'blue'], enumNames: ['Red', 'Blue'] },

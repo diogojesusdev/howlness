@@ -281,6 +281,8 @@ export interface AskUserReply {
   text: string;
   /** Images travel as content blocks, the same way the prompt composer sends them. */
   images: Array<{ data: string; mimeType: string }>;
+  /** With `rawAnswer`: each question's own answer, in the order asked ('' for one left blank). */
+  answers?: string[];
 }
 
 /** One question of an ask_user call; a call asks one question or a batch of up to four. */
@@ -291,6 +293,8 @@ export interface AskUserQuestion {
   allowFreeform: boolean;
   /** The user may pick several choices (checkboxes); the answer lists them all. */
   multiple?: boolean;
+  /** Which choice the asker recommends (see `Question.recommended`); absent means the first. */
+  recommended?: number | null;
 }
 
 /** What ask_user asks: a batch answered one by one, and who answers it. */

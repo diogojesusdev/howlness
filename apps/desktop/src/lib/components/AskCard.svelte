@@ -93,6 +93,8 @@ const hasAnswer = $derived(composed(current).length > 0 || draft.attachments.len
 const pickedLabels = $derived(answeredChoiceLabels(current.answer));
 /** Several choices can be ticked when the agent said they can apply together. */
 const multiple = $derived(!!current.multiple && current.choices.length > 1);
+/** The choice marked "recommended": the one the agent named, else the first; none when it recommended none. */
+const recommendedIndex = $derived(current.recommended === undefined ? 0 : current.recommended);
 
 let dragOver = $state(false);
 /** A settled single question opens its disclosure only when clicked; collapsed it keeps today's one-line look. */
@@ -448,7 +450,7 @@ async function dismiss() {
                 onclick={() => pick(index)}>
                 <span class="hl-ask-choice-head">
                   <span class="hl-ask-choice-mark"><Icon name={multiple ? (on ? 'square-check' : 'square') : (on ? 'circle-check' : 'circle-dot')} size={14} /></span>
-                  {choiceText(current.choices, draft.edits, index)}{index === 0 && !edited && !/recommended/i.test(item.label) ? ' · recommended' : ''}
+                  {choiceText(current.choices, draft.edits, index)}{index === recommendedIndex && !edited && !/recommended/i.test(item.label) ? ' · recommended' : ''}
                   {#if edited}<span class="hl-ask-edited">edited</span>{/if}
                 </span>
                 {#if item.description}<small>{item.description}</small>{/if}

@@ -2520,6 +2520,11 @@ export interface Question {
   allowFreeform: boolean;
   /** Several choices may apply: the card shows checkboxes, and the answer lists every one picked. */
   multiple?: boolean;
+  /**
+   * The choice the agent recommends, by index. Absent means the first choice (ask_user asks agents to put
+   * their recommendation first); null means the agent recommended none, so the card marks none.
+   */
+  recommended?: number | null;
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;

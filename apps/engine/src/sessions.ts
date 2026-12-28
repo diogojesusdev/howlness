@@ -6428,9 +6428,10 @@ export class SessionHost {
   }
 
   /**
-   * ACP elicitation is how newer Copilot CLIs surface `ask_user`. It becomes the
-   * same choice card PI sessions use; a typed answer outside the choices is sent
-   * as typed, since Copilot treats choices as suggestions.
+   * ACP elicitation is how newer Copilot CLIs surface `ask_user`. Each field of its form becomes
+   * a question of the same card PI sessions use (several are answered one by one), so the user
+   * sees every field's title and description and each answer goes back into its own field;
+   * a typed answer outside the choices is sent as typed, since Copilot treats choices as suggestions.
    */
   async #copilotQuestion(
     live: LiveSession | null,
@@ -6439,16 +6440,19 @@ export class SessionHost {
     if (!live || !askCardsAllowed(live.record.mode)) return { action: 'decline' };
     const mapping = mapElicitation(request);
     if (!mapping) return { action: 'decline' };
-    const reply = await this.askUser(live, {
-      questions: [{
-        question: mapping.question,
-        choices: mapping.choices,
-        allowFreeform: mapping.allowFreeform,
-        ...(mapping.multiple ? { multiple: true } : {}),
-      }],
-    }, { rawAnswer: true });
+    const questions = mapping.fields.length
+      ? mapping.fields.map((field) => ({
+        question: field.question,
+        ...(field.context ? { context: field.context } : {}),
+        choices: field.choices,
+        allowFreeform: true,
+        ...(field.multiple ? { multiple: true } : {}),
+        recommended: field.recommended,
+      }))
+      : [{ question: mapping.question, choices: [], allowFreeform: true, recommended: null }];
+    const reply = await this.askUser(live, { questions }, { rawAnswer: true });
     if (isDismissedAnswer(reply.text)) return { action: 'cancel' };
-    const content = elicitationContent(mapping, reply.text);
+    const content = elicitationContent(mapping, reply.answers ?? [reply.text]);
     if (!content) {
       this.#hub.publish({
         type: 'notice',
@@ -6576,6 +6580,7 @@ export class SessionHost {
       choices: item.choices.map((label) => ({ label })),
       allowFreeform: item.allowFreeform,
       ...(item.multiple ? { multiple: true } : {}),
+      ...(item.recommended !== undefined ? { recommended: item.recommended } : {}),
       createdAt: nowIso(),
       answeredAt: null,
       answer: null,
@@ -6810,7 +6815,11 @@ export class SessionHost {
     const agentText = (agentFirst?.answer ?? '').trim();
     // One unanswered question keeps exactly the tool result it always had; a batch gets one summary.
     const reply = pending.raw
-      ? { text, images: [] as AskUserReply['images'] }
+      ? {
+        text,
+        images: [] as AskUserReply['images'],
+        answers: batch.map((question) => (given.get(question.id)?.answer ?? '').trim()),
+      }
       : batch.length === 1
         ? await this.#answerReply(agentText, agentFirst?.attachments ?? [])
         : await this.#batchReply(batch, forAgent);
