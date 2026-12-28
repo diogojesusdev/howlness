@@ -6,8 +6,8 @@ export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the 
   + 'carry out that work goes to it instead, with ask: "parent" (it can answer; if it cannot, the user is asked). '
   + 'Never end a turn by saying you are blocked or need clarification.';
 
-export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest_next_steps. Offer useful actions the user could take next, so they click instead of typing the request: '
-  + 'a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"), or follow-up actions you only mention ("Next: run code review and code quality" becomes one button each). '
+export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest_next_steps. Do what the user asked in this turn; never leave a button for something they already requested. '
+  + 'Offer a button only for a step they did not ask for ("Next: run code review" becomes one button) or for a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"). '
   + 'Call with {"steps":[]} when you will carry out the next step yourself or there is nothing useful to offer. '
   + 'Write your full answer as usual, question included: the call does not replace it.';
 
@@ -134,7 +134,7 @@ const LEAD_CHANGE_AND_VERIFY = '- Delegate the change, do not make it: you explo
 const LEAD_ACT_NOW = '- Act, do not announce: never end a turn promising an action ("I\'ll start a session for that"). Start the session or send the message now, or give the result.';
 
 const WORKING_PRINCIPLE_BULLETS = [
-  '- Understand first. Re-read the user\'s message and take it literally. If it can be read two ways, settle it from the code and the conversation; ask only when the answer changes what you do and you cannot find it out.',
+  '- Understand first. Re-read the message for what it asks, not only its words. A request, or a reported problem, means do it; a question means answer it. If it can be read two ways, settle it from the code and the conversation, and do the reversible part first. Ask only before something destructive, irreversible, shared (Jira or GitHub writes) or truly ambiguous that you cannot find out.',
   '- Investigate before you assert. Read the files, branch, history or output a claim depends on before you state it, and before you write it anywhere that lasts (a PR description, a commit message, docs).',
   '- Name your assumptions. When you proceed on one, say so in a line so the user can correct it. Do not fill gaps with plausible guesses.',
   '- When the user questions something you said, re-check it against the source. Neither defend it nor flip to agree.',

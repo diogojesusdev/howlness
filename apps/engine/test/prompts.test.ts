@@ -137,6 +137,16 @@ describe('harnessSections', () => {
     }
   });
 
+  it('tells both backends that a request means do it, a question means answer it, and keeps the ask-first guard', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend }).join('\n');
+      expect(text).toContain('A request, or a reported problem, means do it; a question means answer it');
+      expect(text).toContain('do the reversible part first');
+      expect(text).toContain('destructive, irreversible, shared (Jira or GitHub writes) or truly ambiguous');
+      expect(text).not.toContain('take it literally');
+    }
+  });
+
   it('tells both backends to draw a diagram in a fenced mermaid block', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');
@@ -205,7 +215,9 @@ describe('contextHeader', () => {
 describe('next steps guidance', () => {
   it('limits the buttons to real choices and keeps the full answer', () => {
     expect(NEXT_STEPS_GUIDANCE).toMatch(/question you ask them/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/follow-up actions you only mention/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/never leave a button for something they already requested/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/only for a step they did not ask for/);
+    expect(NEXT_STEPS_GUIDANCE).not.toMatch(/you only mention/);
     expect(NEXT_STEPS_GUIDANCE).toMatch(/carry out the next step yourself/);
     expect(NEXT_STEPS_GUIDANCE).toMatch(/question included/);
     expect(NEXT_STEPS_GUIDANCE).not.toMatch(/together with a question/);
