@@ -87,6 +87,8 @@ let recentBusy = $state(false);
 let found = $state<RepoSuggestion[]>([]);
 let foundNote = $state<string | null>(null);
 let foundBusy = $state(false);
+/** The text `found` answers: while it differs from what is typed now, the old hits are only kept where they still fit. */
+let foundFor = $state('');
 let listOpen = $state(false);
 /** The highlighted option by repo, so a list that changes under the pointer keeps the row the user is on. */
 let activeKey = $state<string | null>(null);
@@ -113,10 +115,10 @@ $effect(() => {
 
 const done = (item: RepoSuggestion) => addedKeys.includes(repoKey(item)) || !!isAdded?.(item);
 const sameHost = (item: RepoSuggestion) => !searchHost || item.host.toLowerCase() === searchHost;
-/** The recent repos that fit the text, then what search found: a repo once, and no stale answer for an older text. */
+/** The recent repos that fit the text, then what search found (all of it once it answers this text: GitHub also matches descriptions). */
 const shownRepos = $derived(mergeRepos(
   filterRepos(recent.filter(sameHost), searchText),
-  filterRepos(found.filter(sameHost), searchText),
+  foundFor === searchText ? found.filter(sameHost) : filterRepos(found.filter(sameHost), searchText),
 ).slice(0, 30));
 const active = $derived(activeKey ? shownRepos.findIndex((item) => repoKey(item) === activeKey) : -1);
 /** One short line per host that could not answer; both lookups may say the same thing. */
@@ -181,6 +183,7 @@ $effect(() => {
     const result = await lookup(host, text);
     if (seq !== foundSeq) return;
     found = result.repos;
+    foundFor = text;
     foundNote = result.note;
     foundBusy = false;
   }, REPO_SEARCH_PAUSE_MS);
