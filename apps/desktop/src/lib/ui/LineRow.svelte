@@ -1,13 +1,13 @@
 <script lang="ts">
 /**
- * One line of a `LineList`: a leading mark (`lead`), a bold title, a muted hint that gives way before the title does,
+ * One line of a `LineList`: a leading mark (`lead`), an optional chip (`badge`, e.g. a session's stage), a bold title, a muted hint that gives way before the title does,
  * and a faint tag at the right end (where it runs, how it relates). The whole line is one button. `pressed` makes it
  * a toggle (a picked row gets the amber frame and opens to its whole hint, and `extra` draws under it); leave it
  * unset for a row that just opens something. `tone` colours the hint: `running`, `needs` or `error`.
  */
 import type { Snippet } from 'svelte';
 
-let { title, hint = '', tag = '', tone = '', pressed, disabled = false, tip = '', lead, extra, onclick }: {
+let { title, hint = '', tag = '', tone = '', pressed, disabled = false, tip = '', lead, badge, extra, onclick }: {
   title: string;
   hint?: string;
   tag?: string;
@@ -18,6 +18,8 @@ let { title, hint = '', tag = '', tone = '', pressed, disabled = false, tip = ''
   /** Hover text: everything the line leaves out. */
   tip?: string;
   lead?: Snippet;
+  /** A chip drawn before the title (a session's stage); the title may be empty when the chip says it all. */
+  badge?: Snippet;
   /** What a picked row shows under its line. */
   extra?: Snippet;
   onclick?: () => void;
@@ -30,7 +32,8 @@ const on = $derived(pressed === true);
   <button type="button" class="ln-pick" aria-pressed={pressed} {disabled} data-tip={tip || undefined} {onclick}>
     {#if lead}<span class="ln-lead">{@render lead()}</span>{/if}
     <span class="ln-text">
-      <span class="ln-title">{title}</span>
+      {#if badge}<span class="ln-badge">{@render badge()}</span>{/if}
+      {#if title}<span class="ln-title">{title}</span>{/if}
       {#if hint}<span class={`ln-hint ${tone}`.trim()}>{hint}</span>{/if}
     </span>
     {#if tag}<span class="ln-tag">{tag}</span>{/if}
@@ -56,6 +59,7 @@ const on = $derived(pressed === true);
   .ln-row.on .ln-text { flex-wrap: wrap; gap: 0 8px; }
   .ln-title { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); font-weight: 600; line-height: 1.4; }
   .ln-title:only-child { max-width: 100%; }
+  .ln-badge { flex: none; display: inline-flex; align-self: center; }
   .ln-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--type-micro); line-height: 1.4; }
   .ln-hint.running { color: var(--running); }
   .ln-hint.needs { color: var(--warn); }

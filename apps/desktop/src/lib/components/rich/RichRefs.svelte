@@ -6,6 +6,8 @@ import Button from '../../ui/Button.svelte';
   import { chatStore } from '../../store.svelte';
 const store = chatStore();
   import Icon from '../Icon.svelte';
+  import { railRepos } from '../../openspec/railRepos.svelte';
+  import { sessionRefName } from '../../openspec/sessionRef';
   import type { RichBlock } from '../../rich';
 
   let { block }: { block: RichBlock } = $props();
@@ -26,7 +28,10 @@ const store = chatStore();
   function hint(item: RefItem): string {
     const target = item.target;
     if (target.kind === 'file') return `${target.path}${target.from ? `:${target.from}${target.to ? `-${target.to}` : ''}` : ''}`;
-    if (target.kind === 'session') return store.session(target.id)?.title ?? 'session';
+    if (target.kind === 'session') {
+      const found = store.session(target.id);
+      return found ? sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: found.openspec?.change ? railRepos.names(found.scopeId, found.openspec.change) : null }).text : 'session';
+    }
     if (target.kind === 'pr') return `${target.repo}#${target.number}`;
     if (target.kind === 'jira') return target.key;
     if (target.kind === 'task') return `task ${target.id}`;

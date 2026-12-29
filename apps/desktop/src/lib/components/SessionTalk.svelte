@@ -4,8 +4,11 @@
  * took. The names open the other session; the words open in full in place.
  */
 import type { Snippet } from 'svelte';
-import type { TimelineItem } from '@howlness/protocol';
+import type { SessionSummary, TimelineItem } from '@howlness/protocol';
 import { firstWords } from '../agentLanes';
+import { railRepos } from '../openspec/railRepos.svelte';
+import SessionRefTag from '../openspec/SessionRefTag.svelte';
+import { sessionRefName, type SessionRefName } from '../openspec/sessionRef';
 import type { Talk } from '../chapters';
 import { runFolds } from '../foldState.svelte';
 import { fmtDuration } from '../format';
@@ -40,11 +43,21 @@ const foldId = $derived(`talk:${talk?.id ?? ''}`);
 const open = $derived(openIn ?? runFolds.isOpen(foldId, false));
 const toggle = () => (onToggle ? onToggle() : runFolds.set(foldId, !open));
 
-interface Who { id: string; name: string; emoji: string; alive: boolean; command: boolean; agent?: boolean }
+interface Who { id: string; name: string; emoji: string; alive: boolean; command: boolean; agent?: boolean; ref?: SessionRefName }
+/** An OpenSpec session goes by its stage and subject, as the rail says it; its change shows only when it is another one. */
+const refOf = (known: SessionSummary | null | undefined): SessionRefName | undefined => {
+  if (!known?.openspec) return undefined;
+  const change = known.openspec.change;
+  return sessionRefName(known, { from: store.changeOfSession(store.sessionId), names: railRepos.names(known.scopeId, change) });
+};
+const shown = (known: SessionSummary | null | undefined, fallback: string): Pick<Who, 'name' | 'ref'> => {
+  const ref = refOf(known);
+  return ref?.kind ? { name: [ref.name, ref.other].filter(Boolean).join(' · '), ref } : { name: known?.title ?? fallback };
+};
 const who = $derived.by((): Who[] => {
   if (sent) {
     const known = sent.to ? store.session(sent.to) : null;
-    return [{ id: sent.to, name: known?.title ?? sent.toName, emoji: known?.emoji ?? '', alive: !!known, command: false }];
+    return [{ id: sent.to, ...shown(known, sent.toName), emoji: known?.emoji ?? '', alive: !!known, command: false }];
   }
   return (group?.senders ?? (heard?.sender ? [heard.sender] : [])).map((sender) => {
     if (sender.commandId) return { id: sender.commandId, name: sender.title, emoji: '', alive: store.background.some((item) => item.id === sender.commandId), command: true };
@@ -52,7 +65,7 @@ const who = $derived.by((): Who[] => {
     const known = store.session(sender.sessionId);
     const agent = store.subagents.find((info) => info.childId === sender.sessionId);
     if (agent || known?.parentId) return { id: sender.sessionId, name: agent?.name ?? sender.title, emoji: '', alive: !!known, command: false, agent: true };
-    return { id: sender.sessionId, name: known?.title ?? sender.title, emoji: known?.emoji ?? sender.emoji ?? '', alive: !!known, command: false };
+    return { id: sender.sessionId, ...shown(known, sender.title), emoji: known?.emoji ?? sender.emoji ?? '', alive: !!known, command: false };
   });
 });
 const agents = $derived(who.length > 0 && who.every((entry) => entry.agent));
@@ -94,7 +107,7 @@ function visit(entry: Who): void {
 {#snippet names(list: Who[])}
   {#each list as entry, index (entry.id)}{#if index > 0}{index === list.length - 1 ? ' and ' : ', '}{/if}<button type="button" class="hl-talk-who" disabled={!entry.alive}
       data-tip={entry.command ? (entry.alive ? 'Show its output' : 'Its output is no longer kept') : entry.alive ? 'Open this session' : entry.id ? 'That session no longer exists' : undefined}
-      onclick={() => visit(entry)}>{#if entry.emoji}<span aria-hidden="true">{entry.emoji}</span>{/if}{entry.name}</button>{/each}
+      onclick={() => visit(entry)}>{#if entry.emoji}<span aria-hidden="true">{entry.emoji}</span>{/if}{#if entry.ref}<SessionRefTag name={entry.ref} />{' '}{/if}{entry.name}</button>{/each}
 {/snippet}
 {#snippet spoken(way: 'arrow-right' | 'arrow-left', text: string)}
   <span class="hl-talk-line" class:theirs={way === 'arrow-left'}><span class="way"><Icon name={way} size={13} /></span><span>{text}</span></span>

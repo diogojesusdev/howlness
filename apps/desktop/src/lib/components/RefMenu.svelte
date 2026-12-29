@@ -7,6 +7,10 @@
 import { REF_GROUPS, type RefCandidate } from '@howlness/protocol';
 import { GROUP_ICONS, REF_ICONS } from '../refIcons';
 import Icon from './Icon.svelte';
+import { railRepos } from '../openspec/railRepos.svelte';
+import { sessionRefName } from '../openspec/sessionRef';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 
 let {
   items,
@@ -32,6 +36,13 @@ let {
 } = $props();
 
 const label = (group: string) => REF_GROUPS.find((entry) => entry.id === group)?.label ?? group;
+/** A session row reads as the rail says it (an OpenSpec session: stage and subject), the change only when it is another one. */
+function rowLabel(item: RefCandidate): string {
+  const found = item.ref.kind === 'session' ? store.session(item.ref.id) : null;
+  if (!found) return item.label;
+  const change = found.openspec?.change;
+  return sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: change ? railRepos.names(found.scopeId, change) : null }).text;
+}
 const above = $derived(anchor.top > window.innerHeight - anchor.bottom || anchor.bottom + 300 > window.innerHeight);
 const left = $derived(Math.max(8, Math.min(anchor.left, window.innerWidth - 380)));
 let list = $state<HTMLElement | undefined>();
@@ -59,7 +70,7 @@ $effect(() => {
       <button type="button" role="option" aria-selected={index === active} data-active={index === active} class="hl-refmenu-row" class:on={index === active}
         onmouseenter={() => onhover(index)} onclick={() => onpick(item)}>
         <Icon name={REF_ICONS[item.ref.kind]} size={13} />
-        <span class="hl-refmenu-label">{item.label}</span>
+        <span class="hl-refmenu-label">{rowLabel(item)}</span>
         {#if item.detail}<span class="hl-refmenu-detail">{item.detail}</span>{/if}
         {#if index === active}<kbd class="hl-refmenu-key" title="Press Tab to add this reference">Tab</kbd>{/if}
       </button>

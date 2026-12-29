@@ -90,6 +90,8 @@ import FindBar from './FindBar.svelte';
 import { findMatches, stepIndex } from '../sessionFind';
 import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../findDom';
 import { stripSubjectOwners } from '../openspec/repoGroups';
+import { railRepos } from '../openspec/railRepos.svelte';
+import { sessionRefName } from '../openspec/sessionRef';
 
 let {
   draft = false,
@@ -1530,7 +1532,12 @@ const footerBack = $derived.by((): { session: SessionSummary; role: LeadRole | n
   if (!parent || parent.session.id === launcher?.id || parent.session.id === hookReturn?.id || parent.session.id === cameFrom?.id) return null;
   return { session: parent.session, role: parentLead, fromCard: false };
 });
-const footerBackLabel = $derived(footerBack ? `Back to ${footerBack.role ? leadTitle(footerBack.role) : footerBack.session.title}` : '');
+const footerBackLabel = $derived(footerBack ? `Back to ${footerBack.role ? leadTitle(footerBack.role) : refText(footerBack.session)}` : '');
+/** A session another one points back to: an OpenSpec session as its stage and subject, never its change id (unless it is another change's). */
+function refText(target: SessionSummary): string {
+  const change = target.openspec?.change;
+  return sessionRefName(target, { from: store.changeOfSession(session?.id ?? null), names: change ? railRepos.names(target.scopeId, change) : null }).text;
+}
 let sessionHeader: HTMLDivElement | undefined = $state();
 
 async function returnTo(target: SessionSummary, fromHook = false) {
@@ -1603,18 +1610,18 @@ const kindLabel = $derived(session && !lead && !stage
         aria-label={lead === 'workspace-master' ? 'Workspace Master' : lead === 'change master' ? `Change Master: ${headTitle}` : headTitle}>
         <div class="hl-kind-stack">
           {#if cameFrom && cameFromSession && !cameFromLead}
-            <Button quiet size="sm" icon="arrow-left" class="hl-return hl-back-to" aria-label={`Go back to ${cameFromSession.title}`}
+            <Button quiet size="sm" icon="arrow-left" class="hl-return hl-back-to" aria-label={`Go back to ${refText(cameFromSession)}`}
               title={`Go back to ${cameFromSession.title}, the session you came from`} onclick={() => void returnToCameFrom()}>
-              <span class="hl-return-context hl-back-context"><span>Go back to {cameFromSession.title}</span></span>
+              <span class="hl-return-context hl-back-context"><span>Go back to {refText(cameFromSession)}</span></span>
             </Button>
           {/if}
           {#if launcher && launcher.id !== cameFrom?.id}
-            <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void returnTo(launcher)} />
+            <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${refText(launcher)}, the session this sub-agent works for`} onclick={() => void returnTo(launcher)} />
           {/if}
           {#if hookReturn && hookReturn.id !== launcher?.id && hookReturn.id !== cameFrom?.id}
-            <Button quiet size="sm" icon="arrow-left" class="hl-return" aria-label={`Back to ${hookReturn.title}`}
+            <Button quiet size="sm" icon="arrow-left" class="hl-return" aria-label={`Back to ${refText(hookReturn)}`}
               title={`Back to ${hookReturn.title}, the session this hook ran for`} onclick={() => void returnTo(hookReturn, true)}>
-              <span class="hl-return-context"><span>{hookReturn.title}</span></span>
+              <span class="hl-return-context"><span>{refText(hookReturn)}</span></span>
             </Button>
           {/if}
           {#if kindLabel}

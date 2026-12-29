@@ -14,6 +14,9 @@ import { openInternal } from '../openInternal';
 import { awaitsApproval, stateMark } from '../orchestration';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
+import { railRepos } from '../openspec/railRepos.svelte';
+import { sessionRefName } from '../openspec/sessionRef';
+import SessionRefTag from '../openspec/SessionRefTag.svelte';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import StateMark from './StateMark.svelte';
@@ -26,9 +29,17 @@ const info = $derived(refInfo.info(scope, ref));
 const live = $derived(ref.kind === 'session' ? store.session(ref.id) : null);
 const mark = $derived(live ? stateMark(live) : '');
 const MARK_TEXT: Record<string, string> = { needs: 'waiting for your answer', running: 'working', failed: 'failed', done: 'finished', '': 'not started' };
-const label = $derived(live ? `${live.emoji ? `${live.emoji} ` : ''}${live.title || 'Untitled session'}` : info?.label ?? refFallbackLabel(ref));
+// An OpenSpec session reads as its stage tag and subject, as the rail says it; its change id is in the hover card.
+const named = $derived(live ? sessionRefName(live, {
+  from: store.changeOfSession(scope.sessionId ?? store.sessionId),
+  names: live.openspec?.change ? railRepos.names(live.scopeId, live.openspec.change) : null,
+}) : null);
+const tagged = $derived(!!named?.kind);
+const label = $derived(live && named ? `${live.emoji ? `${live.emoji} ` : ''}${named.text}` : info?.label ?? refFallbackLabel(ref));
+const shownName = $derived(named && tagged ? [named.name, named.other].filter(Boolean).join(' · ') : label);
+const cardTitle = $derived(live && tagged ? live.title : label);
 const broken = $derived(live ? false : info ? !info.ok : false);
-const detail = $derived(live ? `${store.scope(live.scopeId)?.label ?? 'session'} · ${live.archivedAt ? 'archived' : mark === 'needs' && awaitsApproval(live) ? 'waiting for a tool permission' : MARK_TEXT[mark]}` : info?.detail);
+const detail = $derived(live ? `${[store.scope(live.scopeId)?.label ?? 'session', live.openspec?.change].filter(Boolean).join(' · ')} · ${live.archivedAt ? 'archived' : mark === 'needs' && awaitsApproval(live) ? 'waiting for a tool permission' : MARK_TEXT[mark]}` : info?.detail);
 const attachment = $derived(ref.kind === 'att' ? scope.attachments.find((item) => String(item.number) === ref.id) ?? null : null);
 const icon = $derived(iconOf(ref, info?.attachment?.kind ?? attachment?.kind));
 const quote = $derived(ref.kind === 'quote' ? parseQuote(ref.id) : null);
@@ -108,7 +119,8 @@ function open(event: MouseEvent) {
   {:else}
     <Icon name={broken ? 'triangle-alert' : icon} size={12} />
   {/if}
-  <span class="hl-pref-label">{label}</span>
+  {#if named && tagged}<SessionRefTag name={named} />{/if}
+  {#if shownName}<span class="hl-pref-label">{shownName}</span>{/if}
   {#if onremove}
     <button type="button" class="hl-pref-x" aria-label={`Remove the reference to ${label}`}
       onmousedown={(event) => { event.preventDefault(); event.stopPropagation(); }}
@@ -127,7 +139,7 @@ function open(event: MouseEvent) {
       <div class="hl-pref-title"><Icon name="quote" size={12} /> {quote.author === 'you' ? 'You wrote' : 'The agent wrote'}<span class="hl-pref-hint">click to find it</span></div>
       <div class="hl-pref-quote">{quote.text}</div>
     {:else}
-    <div class="hl-pref-title"><Icon name={broken ? 'triangle-alert' : icon} size={12} /> {label}</div>
+    <div class="hl-pref-title"><Icon name={broken ? 'triangle-alert' : icon} size={12} /> {cardTitle}</div>
     {#if detail}<div class="hl-pref-detail">{detail}</div>{/if}
     {/if}
     {#if broken}<div class="hl-pref-problem">Broken: {info?.problem ?? 'it no longer resolves'}.</div>{/if}
