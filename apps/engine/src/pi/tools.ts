@@ -402,6 +402,8 @@ export interface ToolHost extends ToolHostExtensions {
   capabilities?: CapabilityBridge;
   /** Sets the emoji the session is shown with; throws when the value is not one. */
   setEmoji?(emoji: string): void;
+  /** Keeps a skill's instructions word for word across compactions and fresh contexts of this session (or stops doing so); returns what to tell the agent, throws for an unknown or switched-off skill. */
+  pinSkill?(name: string, persistent: boolean): string;
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
@@ -1101,6 +1103,33 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         const emoji = String(params.emoji ?? '').trim();
         setEmoji(emoji);
         return text(`Session emoji set to ${emoji}.`);
+      },
+    });
+  }
+
+  if (host.pinSkill) {
+    const pinSkill = host.pinSkill;
+    tools.push({
+      name: 'pin_skill',
+      label: 'Keep a skill persistent',
+      description:
+        'Mark a skill persistent for this session. A persistent skill keeps its full instructions: after any compaction, '
+        + 'context rollover or fresh context they are repeated word for word in the next prompt, so they are never lost to a '
+        + 'summary. Use it for instructions that must hold for the whole session: coding conventions, review rules, workflow '
+        + 'guardrails. Do not use it for a one-shot utility you will run once. Pass persistent: false to stop (for this '
+        + 'session only). The result holds the skill\'s instructions, so you need not read the file first.',
+      promptSnippet: 'pin_skill: keep a skill\'s instructions word for word across compactions of this session.',
+      promptGuidelines: [
+        'Pin a skill that carries ongoing rules (conventions, review rules, guardrails) and that you must keep following after the context is compacted.',
+        'Do not pin one-shot utilities, and do not pin many skills: each one is repeated in full after every compaction and costs tokens.',
+        'Skills already picked for the session are sent with every prompt; there is nothing to pin for them.',
+      ],
+      parameters: schema({
+        name: { type: 'string', description: 'The skill\'s name, exactly as listed.' },
+        persistent: { type: 'boolean', description: 'true (the default) to keep it across compactions, false to stop doing so for this session.' },
+      }, ['name']),
+      async execute(_callId: string, params: any) {
+        return text(pinSkill(String(params.name ?? ''), params.persistent !== false));
       },
     });
   }

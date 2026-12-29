@@ -21,6 +21,8 @@ interface StateFile {
   seeded?: boolean;
   /** Opt-in built-in skills the user switched on. */
   enabledOptIn?: string[];
+  /** Skills (`<origin>:<id>`) whose instructions a session keeps verbatim across compactions once it has read them. */
+  persistentSkills?: string[];
   disabled: Record<ResourceKind, string[]>;
 }
 
@@ -41,6 +43,7 @@ function load(): StateFile {
   const state = empty();
   state.seeded = raw.seeded === true;
   if (Array.isArray(raw.enabledOptIn)) state.enabledOptIn = raw.enabledOptIn.filter((entry): entry is string => typeof entry === 'string');
+  if (Array.isArray(raw.persistentSkills)) state.persistentSkills = raw.persistentSkills.filter((entry): entry is string => typeof entry === 'string');
   for (const kind of ['skill', 'agent', 'mcp'] as const) {
     const list = raw.disabled?.[kind];
     if (Array.isArray(list)) state.disabled[kind] = list.filter((entry): entry is string => typeof entry === 'string');
@@ -123,7 +126,29 @@ export function setDisabled(kind: ResourceKind, origin: AssetOrigin, ids: string
   return changed;
 }
 
+/** Whether Configure marks this skill persistent: a session that reads it keeps its instructions across compactions. */
+export function isSkillPersistent(origin: AssetOrigin, id: string): boolean {
+  return (load().persistentSkills ?? []).includes(key(origin, id));
+}
+
+/** Mark skills persistent or not in Configure. Returns the ids that actually changed. */
+export function setSkillPersistent(origin: AssetOrigin, ids: string[], persistent: boolean): string[] {
+  const state = load();
+  const current = new Set(state.persistentSkills ?? []);
+  const changed: string[] = [];
+  for (const id of ids) {
+    const entry = key(origin, id);
+    if (persistent ? !current.has(entry) && current.add(entry) : current.delete(entry)) changed.push(id);
+  }
+  if (changed.length) {
+    state.persistentSkills = [...current].sort();
+    save(state);
+  }
+  return changed;
+}
+
 /** Drop a resource's entry when it is removed, so a new one with that name starts enabled. */
 export function forget(kind: ResourceKind, origin: AssetOrigin, id: string): void {
   setDisabled(kind, origin, [id], false);
+  if (kind === 'skill') setSkillPersistent(origin, [id], false);
 }

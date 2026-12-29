@@ -26,6 +26,8 @@ import { RESOURCE_SECTIONS } from '../settingsNav';
 import { activeTab, matches } from '../resourceFilter';
 import { OPENSPEC_SECTION, splitOpenSpec } from '../hooks';
 import { sourceOf, type SourceTab } from '../resourceSources';
+import HowItWorks from './HowItWorks.svelte';
+import { PERSISTENT_HELP, persistentTip } from '../persistentSkills';
 
 /** One list of what sessions of this workspace may use: a section of its settings. */
 let { scopeId, section }: { scopeId: string; section: Section } = $props();
@@ -95,12 +97,15 @@ const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row
 const cliSource = (row: CopilotCliResource): SourceTab => sourceOf({ origin: 'copilot', group: row.group });
 const originLabel = (row: ScopeCapabilityRow) => ownSource(row).label;
 
+/** A row this workspace changes: its on/off switch, or (skills) its persistent mark. */
+const changesHere = (row: ScopeCapabilityRow): boolean => !!row.override || !!row.persistentOverride;
+
 /** What the filter keeps, in every tab and section: the counts and the open list both read these. */
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
   const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
   const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : id === 'hooks' ? caps.hooks : [];
-  return all.filter((row) => (!changedOnly || !!row.override) && matches(query, row.id, row.label, row.description, originLabel(row), row.kind));
+  return all.filter((row) => (!changedOnly || changesHere(row)) && matches(query, row.id, row.label, row.description, originLabel(row), row.kind));
 }
 
 /** The Copilot CLI's skills or servers this workspace switched off: the only override a CLI entry can have. */
@@ -166,7 +171,7 @@ function overridesOf(id: Section): string[] {
   if (!caps) return [];
   if (id === 'cli') return caps.cli.filter((tool) => tool.overrideMode).map((tool) => tool.id);
   const rows = id === 'skills' ? caps.skills : id === 'agents' ? caps.agents : id === 'hooks' ? caps.hooks : caps.mcp;
-  const own = rows.filter((row) => row.override && !(copilotBackend && row.kind !== 'agent' && row.origin === 'copilot')).map((row) => row.id);
+  const own = rows.filter((row) => changesHere(row) && !(copilotBackend && row.kind !== 'agent' && row.origin === 'copilot')).map((row) => row.id);
   return [...new Set([...own, ...(copilotBackend ? offHere(id) : [])])];
 }
 
@@ -180,7 +185,14 @@ async function resetSection(id: Section): Promise<void> {
   if (!ids.length) return;
   resetting = id;
   try {
-    await store.setScopeCapability(scopeId, { kind: id === 'cli' ? 'cli' : id === 'skills' ? 'skill' : id === 'agents' ? 'agent' : id === 'hooks' ? 'hook' : 'mcp', ids, value: null });
+    if (id === 'skills') {
+      const marked = (caps?.skills ?? []).filter((row) => row.persistentOverride).map((row) => row.id);
+      if (marked.length) await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: marked, value: null });
+      const switched = ids.filter((name) => (caps?.skills ?? []).find((row) => row.id === name)?.override || offHere('skills').has(name));
+      if (switched.length) await store.setScopeCapability(scopeId, { kind: 'skill', ids: switched, value: null });
+    } else {
+      await store.setScopeCapability(scopeId, { kind: id === 'cli' ? 'cli' : id === 'agents' ? 'agent' : id === 'hooks' ? 'hook' : 'mcp', ids, value: null });
+    }
   } finally {
     resetting = null;
   }
@@ -205,6 +217,28 @@ async function setRow(row: ScopeCapabilityRow, value: 'on' | 'off' | null): Prom
   await store.setScopeCapability(scopeId, { kind: row.kind, ids: [row.id], value });
 }
 
+/** The pin of a skill: this workspace's own answer, or none when it says what every workspace say. */
+async function setPersistent(row: ScopeCapabilityRow, next: boolean): Promise<void> {
+  if (fixed(row)) return;
+  const value = next === !!row.persistentInherited ? null : next ? 'on' : 'off';
+  await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: [row.id], value });
+}
+
+/** The reset arrow of a row: both its switch and its persistent mark follow every workspace again. */
+async function resetRow(row: ScopeCapabilityRow): Promise<void> {
+  if (fixed(row)) return;
+  if (row.persistentOverride) await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: [row.id], value: null });
+  if (row.override) await setRow(row, null);
+}
+
+const changedWhat = (row: ScopeCapabilityRow): string => {
+  const parts = [
+    row.override ? `switch: ${row.inherited} in every workspace` : '',
+    row.persistentOverride ? `persistent: ${row.persistentInherited ? 'yes' : 'no'} in every workspace` : '',
+  ].filter(Boolean);
+  return `Every workspace: ${parts.join('; ')}`;
+};
+
 async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): Promise<void> {
   await store.setScopeCapability(scopeId, { kind: 'cli', ids: [tool.id], value: mode });
 }
@@ -228,6 +262,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {/if}
   {/snippet}
   <p class="ws-faint small caps-foot">Each row follows the settings of every workspace until you switch it here.</p>
+  {#if section === 'skills'}<HowItWorks id="persistent-skills-workspace">{PERSISTENT_HELP}</HowItWorks>{/if}
 
   {#if !caps}
     <Loading what="this workspace's settings" />
@@ -315,20 +350,24 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
 </Card>
 
 {#snippet capRow(row: ScopeCapabilityRow)}
-  <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
+  <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={changesHere(row)}
     title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
     {#snippet badges()}
-      {#if row.override}<span class="ri-badge edited" title={`Every workspace: ${row.inherited})`}>changed here</span>{/if}
+      {#if changesHere(row)}<span class="ri-badge edited" title={changedWhat(row)}>changed here</span>{/if}
       {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
       {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
     {/snippet}
     {#snippet actions()}
       <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
         <span class="caps-slot">
-          {#if row.override}
-            <IconButton action="undo" size="sm" label={`Follow every workspace again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+          {#if changesHere(row)}
+            <IconButton action="undo" size="sm" label={`Follow every workspace again (${[row.override ? row.inherited : '', row.persistentOverride ? (row.persistentInherited ? 'persistent' : 'not persistent') : ''].filter(Boolean).join(', ')})`} onclick={() => void resetRow(row)} />
           {/if}
         </span>
+        {#if row.kind === 'skill'}
+          <IconButton bare icon="pin" label={persistentTip(row.label ?? row.id, !!row.persistent, 'here')} active={row.persistent} pressed={!!row.persistent}
+            disabled={fixed(row)} data-testid={`cap-persistent-${row.id}`} onclick={() => void setPersistent(row, !row.persistent)} />
+        {/if}
         {#if row.kind === 'hook'}
           <IconButton action="edit" size="sm" label="Edit the hook in Settings" onclick={() => store.openSettings('app', 'hooks', row.id)} />
         {:else}

@@ -1,9 +1,9 @@
-import type { AssetOrigin, ResourceKind, ResourceToggleRequest, ResourceToggleResult } from '@howlness/protocol';
+import type { AssetOrigin, ResourceKind, ResourceToggleRequest, ResourceToggleResult, SkillPersistentRequest, SkillPersistentResult } from '@howlness/protocol';
 import { AssetError } from './assets.js';
 import { copilotSubagentName, invalidateAgents, listAgents } from './agents.js';
 import { setCopilotSubagentsDisabled } from './copilot/resources.js';
 import { listMcpServers, toggleMcpServer } from './mcp.js';
-import { isOptInBuiltin, setDisabled } from './resource-state.js';
+import { isOptInBuiltin, setDisabled, setSkillPersistent } from './resource-state.js';
 import { invalidateSkills, listSkills } from './skills.js';
 
 interface Row {
@@ -20,6 +20,18 @@ function rowsOf(kind: ResourceKind, cwd: string): Row[] {
 /** Every resource howlness lists of a kind, by id, with where it comes from. */
 export function resourceOrigins(kind: ResourceKind, cwd: string): Map<string, string> {
   return new Map(rowsOf(kind, cwd).map((row) => [row.id, row.origin]));
+}
+
+/** Mark skills persistent (or not) in Configure. Unlike switching a skill off, any skill can be marked, builtins included. */
+export function setSkillsPersistent(input: SkillPersistentRequest): SkillPersistentResult {
+  if (typeof input.persistent !== 'boolean') throw new AssetError('Say whether to mark the skill persistent or not.');
+  const ids = [...new Set(Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === 'string' && !!id.trim()) : [])];
+  if (ids.length === 0) throw new AssetError('Pick at least one skill.');
+  const known = new Set(listSkills(input.cwd ?? '').filter((skill) => skill.origin === input.origin).map((skill) => skill.name));
+  const found = ids.filter((id) => known.has(id));
+  const changed = setSkillPersistent(input.origin, found, input.persistent);
+  invalidateSkills();
+  return { changed, skipped: ids.filter((id) => !known.has(id)) };
 }
 
 /** Howlness's own (builtin)

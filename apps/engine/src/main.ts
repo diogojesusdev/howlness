@@ -4,7 +4,7 @@ import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Scope } from '@howlness/protocol';
-import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest, SkillPersistentRequest } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -55,7 +55,7 @@ import { copilotAppInstalled, copyAppSessionState, folderOfAppSession, listAppFo
 import { invalidateCopilotCli, listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli } from './copilot/cli-resources.js';
 import { readCopilotFile, restoreCopilotFile, revertCopilotFile, saveCopilotFile, withEditState } from './copilot/edit-files.js';
 import { importFromCopilot } from './copilot/import.js';
-import { resourceOrigins, toggleResources } from './resource-toggle.js';
+import { resourceOrigins, setSkillsPersistent, toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset, migrateKubernetesPresetEntry } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
@@ -523,6 +523,7 @@ async function main(): Promise<void> {
       });
       return { outcomes } satisfies CopilotAppImportResult;
     })
+    .post('/api/skills/persistent', ({ body }) => setSkillsPersistent(jsonBody<SkillPersistentRequest>(body)))
     .post('/api/resources/toggle', async ({ body }) => {
       const input = jsonBody<ResourceToggleRequest>(body);
       const result = toggleResources(input);

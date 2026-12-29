@@ -51,6 +51,7 @@
 .ws-btn-tiny.ws-btn-icon.ws-btn-bare { width: auto; min-width: 0; height: auto; min-height: 0; padding: 3px 5px; background: transparent; border-color: transparent; color: var(--faint); }
 .ws-btn-tiny.ws-btn-icon.ws-btn-bare:hover:not(:disabled), .ws-btn-tiny.ws-btn-icon.ws-btn-bare:focus-visible { color: var(--accent); background: var(--surface-highlight); }
 .ws-btn-tiny.ws-btn-icon.ws-btn-bare:focus-visible { border-color: var(--border-strong); }
+.ws-btn-tiny.ws-btn-icon.ws-btn-bare.on { color: var(--accent); }
 /* The main action: filled, one per surface. */
 .ws-btn-primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); font-weight: 600; }
 .ws-btn-primary:hover:not(:disabled), .ws-btn-primary:active:not(:disabled) { color: var(--on-primary); background: var(--primary-hover); border-color: var(--primary-hover); }

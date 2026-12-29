@@ -14,10 +14,12 @@ import {
   scopeOverrideCount,
   setScopeCapability,
   setScopeCliMode,
+  setScopeSkillPersistent,
+  skillPersistent,
 } from '../src/capability-scope.js';
 import { cliToolDenial, cliToolMode } from '../src/cli-tools.js';
 import { listMcpServers, mcpServerOfTool } from '../src/mcp.js';
-import { setDisabled } from '../src/resource-state.js';
+import { forget, isSkillPersistent, setDisabled, setSkillPersistent } from '../src/resource-state.js';
 import { invalidateSkills, listSkills } from '../src/skills.js';
 
 let root = '';
@@ -238,6 +240,55 @@ describe('the workspace route', () => {
     applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'skill', ids: ['only-here'], value: 'off' } });
     expect(scopeOverrideCount(A)).toBe(1);
     expect(resourceOn('skill', 'project', 'deleted-skill', A)).toBe(true);
+  });
+});
+
+describe('persistent skills', () => {
+  const apply = (scopeId: string, value: 'on' | 'off' | null) =>
+    applyScopeCapability({ scopeId, scopePath: cwd, settings: settingsWith(), request: { kind: 'skill-persistent', ids: ['only-here', 'not-a-skill'], value } });
+  const persistentIn = (scopeId: string) => listSkills(cwd, scopeId).find((entry) => entry.name === 'only-here')?.persistent === true;
+
+  it('follows Configure until a workspace says otherwise, and back on reset', () => {
+    expect(persistentIn(A)).toBe(false);
+    setSkillPersistent('project', ['only-here'], true);
+    invalidateSkills();
+    expect(persistentIn(A)).toBe(true);
+    expect(apply(A, 'off')).toEqual({ changed: ['only-here'], skipped: ['not-a-skill'] });
+    expect(persistentIn(A)).toBe(false);
+    expect(persistentIn(B)).toBe(true);
+    // A workspace that only changed this is overridden, and resets cleanly.
+    expect(scopeOverrideCount(A)).toBe(1);
+    const row = scopeCapabilitiesView(cwd, {}, A, []).skills.find((entry) => entry.id === 'only-here');
+    expect(row).toMatchObject({ persistent: false, persistentInherited: true, persistentOverride: 'off' });
+    apply(A, null);
+    expect(persistentIn(A)).toBe(true);
+    expect(scopeOverrideCount(A)).toBe(0);
+    expect(fs.existsSync(scopeCapabilitiesFile(A))).toBe(false);
+  });
+
+  it('turns it on for one workspace without changing Configure, and keeps the on/off switch apart', () => {
+    apply(A, 'on');
+    expect(persistentIn(A)).toBe(true);
+    expect(persistentIn(B)).toBe(false);
+    expect(isSkillPersistent('project', 'only-here')).toBe(false);
+    expect(resourceOn('skill', 'project', 'only-here', A)).toBe(true);
+    setScopeCapability(A, 'skill', 'project', 'only-here', null);
+    expect(persistentIn(A)).toBe(true);
+  });
+
+  it('forgets the mark of a skill that is removed, and prunes the override of one that is gone', () => {
+    setSkillPersistent('project', ['only-here'], true);
+    forget('skill', 'project', 'only-here');
+    expect(isSkillPersistent('project', 'only-here')).toBe(false);
+    setScopeSkillPersistent(A, 'project', 'deleted-skill', 'on');
+    expect(scopeOverrideCount(A)).toBe(1);
+    apply(A, 'on');
+    expect(scopeOverrideCount(A)).toBe(1);
+    expect(skillPersistent('project', 'deleted-skill', A)).toBe(false);
+    // The skills' own overrides are a separate set: pruning one never touches the other.
+    setScopeCapability(A, 'skill', 'copilot', 'cli-only', 'off');
+    apply(A, 'off');
+    expect(resourceOn('skill', 'copilot', 'cli-only', A)).toBe(false);
   });
 });
 

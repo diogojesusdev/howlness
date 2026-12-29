@@ -115,6 +115,8 @@ export interface ScopeCapabilityOverrides {
   mcp: Record<string, ScopeCapabilityValue>;
   /** Agentic hooks, keyed `user:<id>` or `builtin:<id>`. */
   hooks: Record<string, ScopeCapabilityValue>;
+  /** Skills this workspace marks persistent (`on`) or not (`off`) against Configure, keyed `<origin>:<id>`. */
+  persistentSkills: Record<string, ScopeCapabilityValue>;
   cli: Record<string, ScopeCliSetting>;
 }
 
@@ -138,6 +140,13 @@ export interface ScopeCapabilityRow {
   description?: string;
   /** A hook's audience. `openspec`: only listed in a workspace that has OpenSpec. */
   tag?: HookTag;
+  /**
+   * Skills only: whether a session keeps this skill's instructions word for word across compactions once it has read
+   * it (Configure's answer, this workspace's override, and what that comes to).
+   */
+  persistent?: boolean;
+  persistentInherited?: boolean;
+  persistentOverride?: ScopeCapabilityValue | null;
 }
 
 /** One CLI tool as one workspace sees it. */
@@ -172,9 +181,9 @@ export interface ScopeCapabilities {
   copilotOff?: { skills: string[]; mcp: string[] };
 }
 
-/** `POST /api/scopes/:scopeId/capabilities`: `value: null` drops the override and inherits Configure again. */
+/** `POST /api/scopes/:scopeId/capabilities`: `value: null` drops the override and inherits Configure again. `skill-persistent` sets the persistent mark of skills. */
 export interface ScopeCapabilityRequest {
-  kind: ScopeResourceKind | 'cli';
+  kind: ScopeResourceKind | 'cli' | 'skill-persistent';
   ids: string[];
   value: ScopeCapabilityValue | CliToolMode | null;
 }

@@ -86,10 +86,20 @@ async function rig() {
     const until = Date.now() + 10_000;
     while (prompts.length === before && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 15));
   };
-  return { host, timeline, record, prompts, opened, closed, goCold, send };
+  return { host, timeline, record, prompts, opened, closed, goCold, send, fire: (event: unknown) => emit(event) };
 }
 
 const dividers = (r: Awaited<ReturnType<typeof rig>>): number => r.timeline.list(r.record.id).filter((item) => item.kind === 'compaction' && item.rollover).length;
+
+const RULE = 'Always write the changelog entry before the commit.';
+const writeSkill = (name: string): void => {
+  const file = `${dataDir}/.github/skills/${name}/SKILL.md`;
+  fs.mkdirSync(`${dataDir}/.github/skills/${name}`, { recursive: true });
+  fs.writeFileSync(file, `---\nname: ${name}\ndescription: ${name} rules\n---\n\n# ${name}\n\n${RULE}\n`, 'utf8');
+};
+const pin = async (r: Awaited<ReturnType<typeof rig>>, args: Record<string, unknown>): Promise<string> =>
+  (await r.host.copilotMcpTools(r.record.id).call('pin_skill', args)) as string;
+const blocks = (prompt: string): number => (prompt.match(/<persistent_skills>/g) ?? []).length;
 
 describe('Smart compact before a prompt', () => {
   it('starts a fresh CLI conversation with a recap, and keeps the thread and the spend', async () => {
@@ -155,5 +165,91 @@ describe('Smart compact before a prompt', () => {
     await r.send('Three.');
     expect(r.opened).toHaveLength(2);
     expect(dividers(r)).toBe(1);
+  }, 30_000);
+});
+
+describe('persistent skills (pin_skill)', () => {
+  it('pins and unpins a skill, and refuses one that is unknown or already picked', async () => {
+    writeSkill('conventions');
+    writeSkill('picked-skill');
+    const r = await rig();
+    const pinned = await pin(r, { name: 'conventions' });
+    expect(pinned).toContain(RULE);
+    expect(pinned).toContain('word for word');
+    expect(r.record.pinnedSkills).toEqual(['conventions']);
+    expect(r.record.skillUses?.some((use) => use.name === 'conventions')).toBe(true);
+    await expect(pin(r, { name: 'no-such-skill' })).rejects.toThrow(/no skill named "no-such-skill".*conventions/);
+    r.record.skills = ['picked-skill'];
+    expect(await pin(r, { name: 'picked-skill' })).toContain('nothing to pin');
+    expect(r.record.pinnedSkills).toEqual(['conventions']);
+    expect(await pin(r, { name: 'conventions', persistent: false })).toContain('no longer persistent');
+    expect(r.record.pinnedSkills).toBeUndefined();
+  }, 30_000);
+
+  it('repeats a pinned skill word for word once after a compaction, not on every turn', async () => {
+    writeSkill('conventions');
+    const r = await rig();
+    await pin(r, { name: 'conventions' });
+    await r.send('Two.');
+    expect(blocks(r.prompts[1])).toBe(0);
+    r.fire({ type: 'compaction' });
+    await r.send('Three.');
+    expect(blocks(r.prompts[2])).toBe(1);
+    expect(r.prompts[2]).toContain('persistent="true"');
+    expect(r.prompts[2]).toContain(RULE);
+    await r.send('Four.');
+    expect(blocks(r.prompts[3])).toBe(0);
+  }, 30_000);
+
+  it('repeats it after a Smart compact rollover, and the recap does not ask for it again', async () => {
+    writeSkill('conventions');
+    const r = await rig();
+    await pin(r, { name: 'conventions' });
+    r.goCold(120_000, 11 * 60_000);
+    await r.send('Add CSV output.');
+    expect(r.opened).toHaveLength(2);
+    expect(blocks(r.prompts[1])).toBe(1);
+    expect(r.prompts[1]).toContain(RULE);
+    expect(r.prompts[1]).not.toMatch(/Skills loaded earlier[^\n]*conventions/);
+    await r.send('Again.');
+    expect(blocks(r.prompts[2])).toBe(0);
+  }, 30_000);
+
+  it('does not repeat a skill that every prompt already carries', async () => {
+    writeSkill('conventions');
+    const r = await rig();
+    r.record.skills = ['conventions'];
+    r.record.pinnedSkills = ['conventions'];
+    r.fire({ type: 'compaction' });
+    await r.send('Two.');
+    expect(blocks(r.prompts[1])).toBe(0);
+    expect(r.prompts[1].match(/<skill name="conventions"/g)).toHaveLength(1);
+  }, 30_000);
+
+  it('persists a skill the user marked persistent only once the session has read it', async () => {
+    writeSkill('conventions');
+    writeSkill('unread-rules');
+    const { setSkillPersistent } = await import('../src/resource-state.js');
+    const { invalidateSkills } = await import('../src/skills.js');
+    setSkillPersistent('project', ['conventions', 'unread-rules'], true);
+    invalidateSkills();
+    try {
+      const r = await rig();
+      r.record.skillUses = [{ at: new Date().toISOString(), name: 'conventions', how: 'read' }];
+      await r.send('Two.');
+      expect(blocks(r.prompts[1])).toBe(0);
+      r.fire({ type: 'compaction' });
+      await r.send('Three.');
+      expect(r.prompts[2]).toContain('name="conventions"');
+      expect(r.prompts[2]).not.toContain('name="unread-rules"');
+      // This session opted out of it: reading it again does not bring it back.
+      await pin(r, { name: 'conventions', persistent: false });
+      r.fire({ type: 'compaction' });
+      await r.send('Four.');
+      expect(blocks(r.prompts[3])).toBe(0);
+    } finally {
+      setSkillPersistent('project', ['conventions', 'unread-rules'], false);
+      invalidateSkills();
+    }
   }, 30_000);
 });

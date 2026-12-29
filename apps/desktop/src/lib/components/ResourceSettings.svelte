@@ -47,6 +47,7 @@ const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
   overridesBuiltin: skill.overridesBuiltin,
   optIn: skill.optIn,
   disabled: skill.disabled,
+  persistent: skill.persistent,
   edit: skill.edit,
 })));
 

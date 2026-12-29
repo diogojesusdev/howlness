@@ -63,6 +63,8 @@ import type {
   SessionMetrics,
   SessionPlan,
   ResourceToggleRequest,
+  SkillPersistentRequest,
+  SkillPersistentResult,
   ResourceToggleResult,
   SessionSkills,
   SessionUsage,
@@ -3131,6 +3133,18 @@ export class Store {
   async toggleResources(request: Omit<ResourceToggleRequest, 'cwd'>): Promise<ResourceToggleResult | null> {
     try {
       const result = await this.api.post<ResourceToggleResult>('/api/resources/toggle', { ...request, cwd: this.cwd });
+      await this.refreshLibrary();
+      return result;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  /** Marks skills persistent (or not) for every workspace: sessions that read them keep their instructions across compactions. */
+  async setSkillsPersistent(request: Omit<SkillPersistentRequest, 'cwd'>): Promise<SkillPersistentResult | null> {
+    try {
+      const result = await this.api.post<SkillPersistentResult>('/api/skills/persistent', { ...request, cwd: this.cwd });
       await this.refreshLibrary();
       return result;
     } catch (error) {

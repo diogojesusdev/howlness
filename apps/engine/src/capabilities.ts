@@ -33,13 +33,16 @@ import {
   scopeCliMode,
   scopeCopilotOff,
   scopeOverrideValue,
+  scopePersistentOverride,
   setScopeCapability,
   setScopeCliMode,
+  setScopeSkillPersistent,
 } from './capability-scope.js';
 import { CLI_TOOLS, cliToolDef, cliToolMode, resolveAllowedIdentities, usesDefaultIdentity } from './cli-tools.js';
 import { findBinary, lastDetectedTools } from './cli-tools-detect.js';
 import { findRoot } from './features/openspec/detect.js';
 import { listMcpServers, trustMcpServer } from './mcp.js';
+import { isSkillPersistent } from './resource-state.js';
 import { invalidateSkills, listSkills } from './skills.js';
 
 /**
@@ -380,7 +383,17 @@ function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin
 export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'], scopeId: string, tools: CliToolStatus[]): ScopeCapabilities {
   return {
     scopeId,
-    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description, ...(skill.overridesBuiltin ? { howlness: true } : {}) }, !skill.disabled)),
+    skills: listSkills(cwd).map((skill) => {
+      const persistentInherited = isSkillPersistent(skill.origin, skill.name);
+      const persistentOverride = scopePersistentOverride(skill.origin, skill.name, scopeId);
+      return row('skill', skill.origin, skill.name, scopeId, {
+        description: skill.description,
+        ...(skill.overridesBuiltin ? { howlness: true } : {}),
+        persistent: persistentOverride ? persistentOverride === 'on' : persistentInherited,
+        persistentInherited,
+        persistentOverride,
+      }, !skill.disabled);
+    }),
     agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description, ...(agent.overridesBuiltin ? { howlness: true } : {}) })),
     mcp: listMcpServers(cwd).map((server) => row('mcp', server.origin, server.name, scopeId, {
       // A project server runs only once it is trusted; an override alone starts nothing.
@@ -457,6 +470,18 @@ export function applyScopeCapability(input: {
       else if (setScopeCapability(scopeId, 'hook', origin, id, value)) changed.push(id);
     }
     pruneScopeOverrides(scopeId, { hooks: new Set([...hooks].map(([id, origin]) => overrideKey(origin, id))) });
+    return { changed, skipped };
+  }
+  if (request.kind === 'skill-persistent') {
+    if (value !== null && value !== 'on' && value !== 'off') throw new AssetError('Say whether to mark it persistent or not.');
+    const skills = new Map(listSkills(scopePath).map((skill) => [skill.name, skill.origin]));
+    for (const id of ids) {
+      const origin = skills.get(id);
+      if (!origin) skipped.push(id);
+      else if (setScopeSkillPersistent(scopeId, origin, id, value)) changed.push(id);
+    }
+    invalidateSkills();
+    pruneScopeOverrides(scopeId, { persistentSkills: new Set(listSkills(scopePath).map((skill) => overrideKey(skill.origin, skill.name))) });
     return { changed, skipped };
   }
   if (request.kind !== 'skill' && request.kind !== 'agent' && request.kind !== 'mcp') throw new AssetError('Unknown resource kind.');

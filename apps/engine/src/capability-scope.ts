@@ -11,7 +11,7 @@ import type {
 } from '@howlness/protocol';
 import { CLI_TOOL_MODES } from '@howlness/protocol';
 import { paths } from './paths.js';
-import { isDisabled } from './resource-state.js';
+import { isDisabled, isSkillPersistent } from './resource-state.js';
 import { readJson, writeJson } from './store.js';
 
 /**
@@ -42,7 +42,7 @@ export function overrideKey(origin: AssetOrigin, id: string): string {
 }
 
 function emptyOverrides(): ScopeCapabilityOverrides {
-  return { skills: {}, agents: {}, mcp: {}, hooks: {}, cli: {} };
+  return { skills: {}, agents: {}, mcp: {}, hooks: {}, persistentSkills: {}, cli: {} };
 }
 
 function valueOf(raw: unknown): ScopeCapabilityValue | null {
@@ -52,12 +52,12 @@ function valueOf(raw: unknown): ScopeCapabilityValue | null {
 function readFile(scopeId: string): ScopeCapabilityOverrides {
   const raw = readJson<Partial<Record<keyof ScopeCapabilityOverrides, unknown>>>(scopeCapabilitiesFile(scopeId), {});
   const overrides = emptyOverrides();
-  for (const kind of KINDS) {
-    const list = raw[FIELD[kind]];
+  for (const field of [...KINDS.map((kind) => FIELD[kind]), 'persistentSkills' as const]) {
+    const list = raw[field];
     if (!list || typeof list !== 'object' || Array.isArray(list)) continue;
     for (const [key, value] of Object.entries(list as Record<string, unknown>)) {
       const clean = valueOf(value);
-      if (clean) overrides[FIELD[kind]][key] = clean;
+      if (clean) overrides[field][key] = clean;
     }
   }
   const cli = raw.cli;
@@ -71,8 +71,13 @@ function readFile(scopeId: string): ScopeCapabilityOverrides {
 }
 
 function isEmpty(overrides: ScopeCapabilityOverrides): boolean {
-  return !Object.keys(overrides.skills).length && !Object.keys(overrides.agents).length
-    && !Object.keys(overrides.mcp).length && !Object.keys(overrides.hooks).length && !Object.keys(overrides.cli).length;
+  return countOf(overrides) === 0;
+}
+
+function countOf(overrides: ScopeCapabilityOverrides): number {
+  return Object.keys(overrides.skills).length + Object.keys(overrides.agents).length
+    + Object.keys(overrides.mcp).length + Object.keys(overrides.hooks).length
+    + Object.keys(overrides.persistentSkills).length + Object.keys(overrides.cli).length;
 }
 
 /** Every write tells the callers whose caches hold the old answer (skills and agents are cached per folder and
@@ -133,6 +138,29 @@ export function resourceOn(kind: ResourceKind, origin: AssetOrigin, id: string, 
   return override ? override === 'on' : configuredOn(kind, origin, id, defaultOn);
 }
 
+/** What this workspace says about a skill's persistent mark, or null when it inherits Configure's. */
+export function scopePersistentOverride(origin: AssetOrigin, id: string, scopeId?: string | null): ScopeCapabilityValue | null {
+  return scopeOverrides(scopeId)?.persistentSkills[overrideKey(origin, id)] ?? null;
+}
+
+/** Whether a session of `scopeId` keeps this skill's instructions across compactions once it has read it: the workspace's override, else Configure. */
+export function skillPersistent(origin: AssetOrigin, id: string, scopeId?: string | null): boolean {
+  const override = scopePersistentOverride(origin, id, scopeId);
+  return override ? override === 'on' : isSkillPersistent(origin, id);
+}
+
+/** Sets or drops (`null`) one skill's persistent mark in one workspace. Returns whether anything changed. */
+export function setScopeSkillPersistent(scopeId: string, origin: AssetOrigin, id: string, value: ScopeCapabilityValue | null): boolean {
+  const overrides = scopeOverrides(scopeId) ?? emptyOverrides();
+  const key = overrideKey(origin, id);
+  const before = overrides.persistentSkills[key] ?? null;
+  if (value === null) delete overrides.persistentSkills[key];
+  else overrides.persistentSkills[key] = value;
+  if ((overrides.persistentSkills[key] ?? null) === before) return false;
+  writeFile(scopeId, overrides);
+  return true;
+}
+
 /** The mode this workspace pins for a CLI tool, or null when it inherits Configure's. */
 export function scopeCliMode(scopeId: string | null | undefined, toolId: string): CliToolMode | null {
   const mode = scopeOverrides(scopeId)?.cli[toolId]?.mode;
@@ -178,7 +206,7 @@ export function setScopeCliMode(scopeId: string, toolId: string, mode: CliToolMo
  */
 export function pruneScopeOverrides(
   scopeId: string,
-  known: Partial<Record<'skills' | 'agents' | 'mcp' | 'hooks' | 'cli', Set<string>>>,
+  known: Partial<Record<'skills' | 'agents' | 'mcp' | 'hooks' | 'cli' | 'persistentSkills', Set<string>>>,
 ): void {
   const overrides = scopeOverrides(scopeId);
   if (!overrides) return;
@@ -200,6 +228,13 @@ export function pruneScopeOverrides(
       changed = true;
     }
   }
+  // A persistent mark follows its skill: when the skill is gone, so is the mark.
+  for (const key of known.persistentSkills ? Object.keys(overrides.persistentSkills) : []) {
+    if (!known.persistentSkills!.has(key)) {
+      delete overrides.persistentSkills[key];
+      changed = true;
+    }
+  }
   if (changed) writeFile(scopeId, overrides);
 }
 
@@ -212,9 +247,7 @@ export function scopeCopilotOff(kind: 'skill' | 'mcp', scopeId?: string | null):
 /** How many settings this workspace keeps of its own: the number its tab shows. */
 export function scopeOverrideCount(scopeId: string): number {
   const overrides = scopeOverrides(scopeId);
-  if (!overrides) return 0;
-  return Object.keys(overrides.skills).length + Object.keys(overrides.agents).length
-    + Object.keys(overrides.mcp).length + Object.keys(overrides.hooks).length + Object.keys(overrides.cli).length;
+  return overrides ? countOf(overrides) : 0;
 }
 
 /** Follow Configure again for everything in this workspace. */

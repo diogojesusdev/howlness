@@ -84,7 +84,7 @@ import { rolloverReason } from './rollover.js';
 import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
-import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
+import { disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, skillPaths, skillRead } from './skills.js';
 import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
 import { checkWorktreeBase } from './approach-worktrees.js';
 import type { AttachmentStore } from './attachments.js';
@@ -284,6 +284,12 @@ export interface SessionRecord {
   modeAnnounced?: SessionMode;
   /** Every moment this session used a skill, oldest first. */
   skillUses?: SkillUse[];
+  /** Skills the agent pinned with `pin_skill`: kept word for word across compactions and fresh contexts. */
+  pinnedSkills?: string[];
+  /** Skills the agent unpinned although Configure marks them persistent, so they are not brought back by a read. */
+  unpinnedSkills?: string[];
+  /** A compaction happened: the next prompt repeats the persistent skills in full. Cleared once it has. */
+  skillsReinject?: boolean;
   /** The CLI tools this session ran and the MCP servers it called, folded per command group and per server. */
   cliUses?: UsageEntry[];
   mcpUses?: UsageEntry[];
@@ -671,6 +677,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_repos', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'todo_tick', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
+  // Keeping a skill's instructions across compactions (ADR-0089): it only writes howlness's own record of the session.
+  'pin_skill',
   // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.
   'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
   // Public web pages and search, the same two tools PI sessions have.
@@ -4251,6 +4259,8 @@ export class SessionHost {
   /** Counts a compaction that worked and marks it in the thread. */
   #compacted(record: SessionRecord, reason: string): void {
     record.compactions = (record.compactions ?? 0) + 1;
+    // The summary may have dropped a persistent skill's instructions: the next prompt repeats them.
+    record.skillsReinject = true;
     this.#save();
     this.#hub.publish({ type: 'compaction', sessionId: record.id, phase: 'end', reason });
     this.#timeline.append(record.id, { kind: 'compaction', id: timelineItemId('c'), at: nowIso() });
@@ -5895,7 +5905,13 @@ export class SessionHost {
 
   /** What a rollover recap needs to name what the thread had loaded: the skill history, the skills every prompt re-sends, and the folder. */
   #recapSkills(record: SessionRecord): { skillUses?: SkillUse[]; pickedSkills?: string[]; cwd?: string } {
-    return { skillUses: record.skillUses, pickedSkills: record.skills, cwd: record.cwd };
+    // A persistent skill comes back in full with the same prompt, so the recap does not ask the agent to load it again.
+    const persistent = persistentSkillNames(record.cwd, record.scopeId, this.#sessionSkills(record));
+    return { skillUses: record.skillUses, pickedSkills: [...record.skills, ...persistent], cwd: record.cwd };
+  }
+
+  #sessionSkills(record: SessionRecord): { pinned?: string[]; unpinned?: string[]; uses?: SkillUse[]; picked?: string[] } {
+    return { pinned: record.pinnedSkills, unpinned: record.unpinnedSkills, uses: record.skillUses, picked: record.skills };
   }
 
   /**
@@ -6157,6 +6173,16 @@ export class SessionHost {
     if (!midTask) {
       const forced = forceSkillPrompt(record.cwd, record.skills, record.scopeId);
       if (forced) parts.push(forced);
+      // Once per compaction or fresh context (not every turn, so the prompt cache holds): the persistent skills, in full.
+      const fresh = record.skillsReinject || (record.backend === 'copilot' ? !record.copilotGreeted : !!record.piRecap);
+      if (fresh) {
+        const persistent = persistentSkillPrompt(record.cwd, persistentSkillNames(record.cwd, record.scopeId, this.#sessionSkills(record)), record.scopeId);
+        if (persistent) parts.push(persistent);
+        if (record.skillsReinject) {
+          record.skillsReinject = undefined;
+          this.#save();
+        }
+      }
       // Composed per turn, so a mode picked mid-session applies from the next message.
       const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
       // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
@@ -6744,6 +6770,12 @@ export class SessionHost {
           ...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId).map((server) => String(server.name)),
         ]) ?? event.name;
         this.#toolStarted(live, toolName);
+        // The CLI's own `skill` tool, or a view of a SKILL.md, is the moment it uses a skill (a persistent one then survives compaction).
+        const read = skillRead(record.cwd, toolName, event.args);
+        if (read && this.#logSkills(record, [read.name], 'read', read.path)) {
+          this.#save();
+          this.#publishSummary(record);
+        }
         (live.copilotTools ??= new Map()).set(event.callId, {
           name: toolName,
           args: (event.args ?? {}) as Record<string, unknown>,
@@ -8541,6 +8573,42 @@ export class SessionHost {
   }
 
   /**
+   * `pin_skill`: keep a skill's instructions word for word across compactions and fresh contexts of this session (or stop
+   * doing so). Pinning also returns the instructions, so the agent need not read the file first.
+   */
+  #pinSkill(record: SessionRecord, rawName: string, persistent: boolean): string {
+    const name = String(rawName ?? '').trim();
+    const available = listSkills(record.cwd, record.scopeId);
+    const skill = available.find((entry) => entry.name === name);
+    if (!skill) {
+      const names = available.filter((entry) => !entry.disabled).map((entry) => entry.name);
+      throw new Error(`There is no skill named "${name}" here.${names.length ? ` Skills available: ${names.join(', ')}.` : ' No skills are available.'}`);
+    }
+    if (skill.disabled) throw new Error(`The skill "${name}" is switched off in Settings, so it cannot be pinned.`);
+    const pinned = new Set(record.pinnedSkills ?? []);
+    const unpinned = new Set(record.unpinnedSkills ?? []);
+    if (!persistent) {
+      pinned.delete(name);
+      // Configure marks it persistent: say that this session opted out, or reading it again would bring it back.
+      if (skill.persistent) unpinned.add(name);
+      record.pinnedSkills = pinned.size ? [...pinned] : undefined;
+      record.unpinnedSkills = unpinned.size ? [...unpinned] : undefined;
+      this.#save();
+      return `"${name}" is no longer persistent for this session: it is not repeated after a compaction any more.`;
+    }
+    if (record.skills.includes(name)) return `"${name}" is already picked for this session: every prompt carries its instructions, so there is nothing to pin.`;
+    pinned.add(name);
+    unpinned.delete(name);
+    record.pinnedSkills = [...pinned];
+    record.unpinnedSkills = unpinned.size ? [...unpinned] : undefined;
+    if (this.#logSkills(record, [name], 'read', skill.path)) this.#publishSummary(record);
+    this.#save();
+    const body = forceSkillPrompt(record.cwd, [name], record.scopeId);
+    return `"${name}" is persistent for this session: its instructions are repeated word for word in the first prompt after any compaction or context refresh, so they are never lost. `
+      + `Its instructions follow.\n\n${body}`;
+  }
+
+  /**
    * The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). A later
    * suggest_next_steps call in the same turn replaces the block already written, same id and position, so a revised
    * list is the only one the user sees. A turn started by an internal message (howlness's own nudge, hidden from the
@@ -8669,6 +8737,7 @@ export class SessionHost {
       setEmoji: leadRole(record) ? undefined : (emoji: string) => {
         this.setEmoji(record.id, emoji);
       },
+      pinSkill: (name: string, persistent: boolean) => this.#pinSkill(record, name, persistent),
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
       runApproach: (input, signal) => this.runApproach(record.id, input, signal),
       // Not for sessions nobody follows: a sub-agent or a hook run ends with its turn, and a shared session has no side
@@ -9454,6 +9523,7 @@ function toolTitle(name: string, args: unknown): string {
   const value = args as Record<string, unknown>;
   if (name.startsWith('ui_')) return uiTitle(name, value);
   if (name === 'set_session_emoji') return typeof value.emoji === 'string' ? value.emoji : 'pick an emoji';
+  if (name === 'pin_skill') return typeof value.name === 'string' ? value.name : 'a skill';
   if (typeof value.command === 'string') return value.command.slice(0, 140);
   if (typeof value.path === 'string') return value.path;
   if (typeof value.query === 'string') return value.query;

@@ -7,7 +7,7 @@ import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './built
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
 import { findRoot } from './features/openspec/detect.js';
-import { resourceOn } from './capability-scope.js';
+import { resourceOn, skillPersistent } from './capability-scope.js';
 import { copilotSkillRoot } from './copilot/resources.js';
 import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
@@ -170,6 +170,7 @@ export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
       const builtin = skill.origin === 'builtin' ? BUILTIN_SKILLS.find((entry) => entry.name === skill.name) : undefined;
       const defaultOn = builtin?.defaultFor === 'openspec-store' && Boolean(cwd && findRoot(cwd)?.storeId);
       if (!resourceOn('skill', skill.origin, skill.name, scopeId, defaultOn)) skill.disabled = true;
+      if (skillPersistent(skill.origin, skill.name, scopeId)) skill.persistent = true;
       if (skill.origin === 'builtin' && OPT_IN_SKILL_NAMES.has(skill.name)) skill.optIn = true;
       skills.push(skill);
     }
@@ -191,6 +192,18 @@ export function scanSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
   return listSkills(cwd, scopeId);
 }
 
+/** One `<skill>` block, the way PI itself builds it for `/skill:name`; null when the file is gone. */
+function skillBlock(skill: SkillInfo, attributes = ''): string | null {
+  try {
+    const { body } = readFrontmatter(fs.readFileSync(skill.path, 'utf8'));
+    return `<skill name="${skill.name}" location="${skill.path}"${attributes}>\n`
+      + `References are relative to ${path.dirname(skill.path)}.\n\n${body.trim()}\n</skill>`;
+  } catch {
+    // A skill that disappeared between the picker and this turn is skipped.
+    return null;
+  }
+}
+
 /**
  * The `<skill>` blocks PI itself would build for `/skill:name`, for a session
  * that forced one or more skills in the picker. Built here instead of prefixing
@@ -204,28 +217,61 @@ export function forceSkillPrompt(cwd: string, names: string[], scopeId?: string 
   for (const name of names) {
     const skill = available.find((entry) => entry.name === name);
     if (!skill || skill.disabled) continue;
-    try {
-      const { body } = readFrontmatter(fs.readFileSync(skill.path, 'utf8'));
-      blocks.push(
-        `<skill name="${skill.name}" location="${skill.path}">\n`
-        + `References are relative to ${path.dirname(skill.path)}.\n\n${body.trim()}\n</skill>`,
-      );
-    } catch {
-      // A skill that disappeared between the picker and this turn is skipped.
-    }
+    const block = skillBlock(skill);
+    if (block) blocks.push(block);
   }
   return blocks.join('\n\n');
 }
 
 /**
- * The skill an agent opened, when one of its tool calls reads a `SKILL.md`.
- * PI lists its skills in the prompt and expects the agent to read the file, so a
- * read is the moment a skill is actually used (a picked skill is in every turn).
+ * The skills a session keeps word for word across compactions and fresh context (ADR-0089): the ones the agent pinned
+ * with `pin_skill`, plus the ones it has read that the user marked persistent (Configure, or this workspace), minus the
+ * ones it unpinned and the ones every prompt already carries (`picked`, see forceSkillPrompt).
+ */
+export function persistentSkillNames(
+  cwd: string,
+  scopeId: string | null | undefined,
+  session: { pinned?: string[]; unpinned?: string[]; uses?: Array<{ name: string }>; picked?: string[] },
+): string[] {
+  const available = listSkills(cwd, scopeId);
+  const picked = new Set(session.picked ?? []);
+  const unpinned = new Set(session.unpinned ?? []);
+  const names = new Set(session.pinned ?? []);
+  for (const use of session.uses ?? []) {
+    if (!unpinned.has(use.name) && available.find((skill) => skill.name === use.name)?.persistent) names.add(use.name);
+  }
+  return [...names].filter((name) => !picked.has(name) && available.some((skill) => skill.name === name && !skill.disabled));
+}
+
+/**
+ * The persistent skills of a session as one block for its next prompt: their full instructions, unchanged, so a
+ * compaction or a fresh context never costs the agent a rule it was following. Empty when there are none.
+ */
+export function persistentSkillPrompt(cwd: string, names: string[], scopeId?: string | null): string {
+  const available = listSkills(cwd, scopeId);
+  const blocks = names.flatMap((name) => {
+    const skill = available.find((entry) => entry.name === name);
+    const block = skill && !skill.disabled ? skillBlock(skill, ' persistent="true"') : null;
+    return block ? [block] : [];
+  });
+  if (blocks.length === 0) return '';
+  return `<persistent_skills>\nThese skills were loaded earlier in this session and are marked persistent. The conversation was compacted or started afresh, so their instructions are repeated here word for word. Keep following them.\n\n${blocks.join('\n\n')}\n</persistent_skills>`;
+}
+
+/**
+ * The skill an agent opened, when one of its tool calls reads a `SKILL.md` or loads it by name (the Copilot CLI's own
+ * `skill` tool). PI lists its skills in the prompt and expects the agent to read the file, so a read is the moment a
+ * skill is actually used (a picked skill is in every turn).
  */
 export function skillRead(cwd: string, toolName: string, args: unknown): { name: string; path: string } | null {
-  if (toolName !== 'read' && toolName !== 'cat') return null;
-  const input = args as { path?: unknown } | null;
-  const raw = typeof input?.path === 'string' ? input.path.trim() : '';
+  const input = args as { path?: unknown; file_path?: unknown; skill?: unknown; name?: unknown } | null;
+  if (toolName === 'skill') {
+    const wanted = typeof input?.skill === 'string' ? input.skill.trim() : typeof input?.name === 'string' ? input.name.trim() : '';
+    const known = wanted ? listSkills(cwd).find((skill) => skill.name === wanted) : undefined;
+    return known ? { name: known.name, path: known.path } : null;
+  }
+  if (toolName !== 'read' && toolName !== 'cat' && toolName !== 'view') return null;
+  const raw = typeof input?.path === 'string' ? input.path.trim() : typeof input?.file_path === 'string' ? input.file_path.trim() : '';
   if (!raw || !/(^|[\\/])SKILL\.md$/i.test(raw)) return null;
   const file = path.resolve(cwd, raw);
   let name = path.basename(path.dirname(file));

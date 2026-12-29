@@ -26,6 +26,8 @@ import IconButton from '../ui/IconButton.svelte';
 import { activeTab, matches } from '../resourceFilter';
 import { sourceOf, sourceTabs } from '../resourceSources';
 import { loadSubtab, saveSubtab } from '../subtab-store';
+import HowItWorks from './HowItWorks.svelte';
+import { PERSISTENT_HELP, persistentTip } from '../persistentSkills';
 
 export interface LibraryItem {
   /** Skill name or agent id. */
@@ -40,6 +42,8 @@ export interface LibraryItem {
   optIn?: boolean;
   /** Switched off in Configure: listed, but not offered to sessions. */
   disabled?: boolean;
+  /** Marked persistent in Configure: a session that reads it keeps its full instructions across compactions. */
+  persistent?: boolean;
   /** Listed by the Copilot CLI only: switched in Copilot's own settings, edited by its file path. */
   cli?: boolean;
   /** The Copilot group (`Plugin · x`, `Copilot built in`, ...) that picks its source tab. */
@@ -245,6 +249,15 @@ async function toggleItem(item: LibraryItem): Promise<void> {
   }
 }
 
+async function togglePersistent(item: LibraryItem): Promise<void> {
+  working = item.id;
+  try {
+    await store.setSkillsPersistent({ ids: [item.id], origin: item.origin, persistent: !item.persistent });
+  } finally {
+    working = null;
+  }
+}
+
 /** Switch every item of the open tab: the Copilot CLI's rows in Copilot, the rest by origin. */
 async function setAll(group: LibraryItem[], disabled: boolean): Promise<number | null> {
   const pending = group.filter((item) => !!item.disabled !== disabled && (item.origin !== 'builtin' || item.optIn));
@@ -377,6 +390,7 @@ async function install(overwrite = false): Promise<void> {
     </MenuButton>
   </header>
   <p class="ws-faint small library-blurb" title={blurb}>{blurb}</p>
+  {#if kind === 'skill'}<HowItWorks id="persistent-skills">{PERSISTENT_HELP}</HowItWorks>{/if}
 
   {#if uploading}
     <BulkUpload {kind} {cwd} {projectCwd} onDone={() => onChanged()} onCancel={() => (uploading = false)} />
@@ -420,6 +434,10 @@ async function install(overwrite = false): Promise<void> {
           {/snippet}
           {#snippet actions()}
             {#if loading === item.id}<Spinner size={12} />{/if}
+            {#if kind === 'skill' && !item.cli}
+              <IconButton bare icon="pin" label={persistentTip(item.name, !!item.persistent, 'everywhere')} active={item.persistent} pressed={!!item.persistent}
+                busy={working === item.id} data-testid={`persistent-${item.id}`} onclick={() => togglePersistent(item)} />
+            {/if}
             {#if !item.cli}
               <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null}>
                 {#if item.origin !== 'builtin' && !item.overridesBuiltin}

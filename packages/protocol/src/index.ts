@@ -2344,8 +2344,29 @@ export interface SkillInfo {
   disabled?: boolean;
   /** A built-in that ships switched off: the user turns it on in Configure. */
   optIn?: boolean;
+  /**
+   * Marked persistent: a session that reads this skill keeps its instructions word for word across compactions and
+   * context refreshes. In a scoped list this is what the workspace comes to; in the app-wide list, Configure's mark.
+   */
+  persistent?: boolean;
   /** The user changed a howlness or Copilot skill: whether it can be reverted or an edit restored. */
   edit?: ResourceEditState;
+}
+
+/** `POST /api/skills/persistent`: mark skills persistent (or not) in Configure. */
+export interface SkillPersistentRequest {
+  ids: string[];
+  origin: AssetOrigin;
+  persistent: boolean;
+  /** The folder the lists are resolved for. */
+  cwd?: string;
+}
+
+export interface SkillPersistentResult {
+  /** Ids whose mark changed. */
+  changed: string[];
+  /** Ids that are not a skill here. */
+  skipped: string[];
 }
 
 /**

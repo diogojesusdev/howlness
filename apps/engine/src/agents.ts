@@ -63,6 +63,7 @@ const CUSTOM_TOOLS = new Set([
   'request_capability',
   'link_sessions',
   'read_my_notes',
+  'pin_skill',
   'set_goal',
   'todo_write',
   'todo_tick',
