@@ -232,33 +232,20 @@ describe('the stale-plan nudge: work done while the visible plan is empty or fin
     expect(planBeforeRequestNote(planWith('blocked'))).toMatch(/marked blocked/);
     expect(planBeforeRequestNote({ goal: null, todos: [{ id: 'td', content: 'orphan', status: 'pending' }] })).toMatch(/no goal/);
     expect(planBeforeRequestNote(planWith('done'))).toMatch(/only a question/);
-    // Nothing for a session that never wrote a plan, or whose plan is current.
-    expect(planBeforeRequestNote(emptyPlan())).toBeNull();
+    // A fresh session gets a one-line hint; a plan that is current gets nothing.
+    expect(planBeforeRequestNote(emptyPlan())).toBe('No goal or todos yet — if this takes multiple steps, call set_goal with todos before starting.');
     expect(planBeforeRequestNote(planWith('active', 2))).toBeNull();
   });
 
-  it('nudges when a turn delegated while showing no plan at all', () => {
-    const nudge = stalePlanNudge(emptyPlan(), work({ started: 1, toolCalls: 1 }));
-    expect(nudge).toMatch(/started 1 session/);
-    expect(nudge).toMatch(/you show the user no plan/);
-    expect(nudge).toMatch(/set_goal.*todo_write/);
+  it('no longer invents a plan after the work is over, whatever the turn did', () => {
+    expect(stalePlanNudge(emptyPlan(), work({ started: 1, toolCalls: 9 }))).toBeNull();
+    expect(stalePlanNudge(planWith('done', 2), work({ toolCalls: PLAN_STALE_TOOL_CALLS }))).toBeNull();
+    expect(stalePlanNudge(planWith('blocked'), work({ toolCalls: 5 }))).toBeNull();
   });
 
-  it('nudges when a long turn ran with the goal marked done or blocked', () => {
-    expect(stalePlanNudge(planWith('done', 2), work({ toolCalls: PLAN_STALE_TOOL_CALLS }))).toMatch(/still marked done/);
-    expect(stalePlanNudge(planWith('blocked'), work({ toolCalls: 5 }))).toMatch(/still marked blocked/);
-  });
-
-  it('says what the turn did', () => {
-    const nudge = stalePlanNudge(planWith('done'), work({ started: 2, messaged: 1, toolCalls: 4 }));
-    expect(nudge).toMatch(/started 2 sessions, messaged 1 other session, ran 4 tools/);
-  });
-
-  it('stays quiet for a turn that wrote the plan, an active goal, a short turn and a one-tool question', () => {
+  it('stays quiet for a turn that wrote the plan, an active goal and a plan with nothing open', () => {
     expect(stalePlanNudge(planWith('done'), work({ toolCalls: 6, planned: true }))).toBeNull();
     expect(stalePlanNudge(planWith('active', 1), work({ toolCalls: 9 }))).toBeNull();
-    expect(stalePlanNudge(emptyPlan(), work({ toolCalls: PLAN_STALE_TOOL_CALLS - 1 }))).toBeNull();
-    expect(stalePlanNudge(emptyPlan(), work({ toolCalls: 1 }))).toBeNull();
     expect(stalePlanNudge(emptyPlan(), work())).toBeNull();
   });
 
@@ -293,12 +280,12 @@ describe('the mid-turn plan reminder', () => {
 
   it('names the header, the open count and the step in hand, in one line', () => {
     const reminder = planReminder(open('completed', 'in_progress', 'pending'));
-    expect(reminder).toBe('Todo list (shown in the session header): 2 open, next is "Run checks" — tick what you finished with todo_tick, so the user sees the real state.');
+    expect(reminder).toBe('[Plan: 2 open, next "Run checks" — todo_tick what you finished]');
     expect(reminder!.includes('\n')).toBe(false);
   });
 
-  it('stays quiet with no list, or a list with nothing open', () => {
-    expect(planReminder(emptyPlan())).toBeNull();
+  it('asks an empty list to be set, and stays quiet when nothing is open', () => {
+    expect(planReminder(emptyPlan())).toBe('[Plan: none yet — call set_goal with todos (or todo_write) if this is multi-step]');
     expect(planReminder(open('completed', 'completed'))).toBeNull();
   });
 
@@ -340,14 +327,36 @@ describe('todo_tick: one step marked without rewriting the list', () => {
   const statuses = (result: ReturnType<typeof tickTodo>) => ('error' in result ? result.error : result.todos.map((item) => item.status));
 
   it('marks a step by its 1-based position', () => {
-    expect(statuses(tickTodo(list, { step: 2, status: 'completed' }))).toEqual(['completed', 'completed', 'pending']);
+    expect(statuses(tickTodo(list, { step: 2, status: 'completed', advance: false }))).toEqual(['completed', 'completed', 'pending']);
     expect(statuses(tickTodo(list, { step: 3, status: 'in_progress' }))).toEqual(['completed', 'pending', 'in_progress']);
     expect(statuses(tickTodo(list, { step: 3, status: 'pending' }))).toEqual(['completed', 'in_progress', 'pending']);
   });
 
   it('marks a step by its exact content', () => {
     expect(statuses(tickTodo(list, { content: 'Run checks', status: 'in_progress' }))).toEqual(['completed', 'pending', 'in_progress']);
-    expect(statuses(tickTodo(list, { content: '  Make the change  ', status: 'completed' }))).toEqual(['completed', 'completed', 'pending']);
+    expect(statuses(tickTodo(list, { content: '  Make the change  ', status: 'completed', advance: false }))).toEqual(['completed', 'completed', 'pending']);
+  });
+
+  it('starts the next pending step when one is completed, unless told not to', () => {
+    expect(statuses(tickTodo(list, { step: 2, status: 'completed' }))).toEqual(['completed', 'completed', 'in_progress']);
+    expect(statuses(tickTodo(list, { content: 'Make the change', status: 'completed' }))).toEqual(['completed', 'completed', 'in_progress']);
+    // The last step has no next one; with every step done nothing is promoted.
+    const last = tickTodo((tickTodo(list, { step: 2, status: 'completed' }) as { todos: TodoItem[] }).todos, { step: 3, status: 'completed' });
+    expect(statuses(last)).toEqual(['completed', 'completed', 'completed']);
+  });
+
+  it('leaves a step already in progress alone, and goes back to an earlier pending step when none follows', () => {
+    const busy: TodoItem[] = [
+      { id: 'a', content: 'A', status: 'in_progress' },
+      { id: 'b', content: 'B', status: 'in_progress' },
+      { id: 'c', content: 'C', status: 'pending' },
+    ];
+    expect(statuses(tickTodo(busy, { step: 1, status: 'completed' }))).toEqual(['completed', 'in_progress', 'pending']);
+    const behind: TodoItem[] = [
+      { id: 'a', content: 'A', status: 'pending' },
+      { id: 'b', content: 'B', status: 'in_progress' },
+    ];
+    expect(statuses(tickTodo(behind, { step: 2, status: 'completed' }))).toEqual(['in_progress', 'completed']);
   });
 
   it('keeps the ids of the rows the user is looking at', () => {

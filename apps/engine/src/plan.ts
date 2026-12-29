@@ -215,11 +215,6 @@ export interface PlanWork {
   planned?: boolean;
 }
 
-/** Whether a turn did work a visible plan should describe: it delegated, or it ran several tools. */
-export function planWorthWork(work: PlanWork): boolean {
-  return work.started > 0 || work.messaged > 0 || work.toolCalls >= PLAN_STALE_TOOL_CALLS;
-}
-
 /** Whether the plan the session shows the user is out of date: there is none, or its goal is marked finished. */
 export function planNotCurrent(plan: SessionPlan): boolean {
   return !plan.goal || plan.goal.status === 'done' || plan.goal.status === 'blocked';
@@ -229,10 +224,11 @@ export function planNotCurrent(plan: SessionPlan): boolean {
  * What the agent is told at the start of a request from the user when the plan the header draws is the previous
  * request's: finished (goal done or blocked) or a list with no goal. The end-of-turn nudge comes too late for that — it
  * is skipped once the turn wrote any plan, and a Workspace Master that explored for several calls before rewriting it left
- * a finished plan on screen as if it were current. Nothing for a session that never wrote a plan.
+ * a finished plan on screen as if it were current. A session that never wrote a plan gets a one-line hint, so the first
+ * multi-step request starts with a list.
  */
 export function planBeforeRequestNote(plan: SessionPlan): string | null {
-  if (!plan.goal && plan.todos.length === 0) return null;
+  if (!plan.goal && plan.todos.length === 0) return 'No goal or todos yet — if this takes multiple steps, call set_goal with todos before starting.';
   if (!planNotCurrent(plan)) return null;
   const shown = plan.goal ? `the goal "${plan.goal.objective}" (marked ${plan.goal.status})` : 'a todo list with no goal';
   return `The plan shown in the session header is from the previous request: ${shown}. `
@@ -251,9 +247,8 @@ function didWhat(work: PlanWork): string {
 }
 
 /**
- * What the agent is told after a turn that did work while the plan it shows the user was empty or finished. An
- * Workspace Master that marked its goal done and then took four more requests left the header drawing a finished plan for
- * hours; this is the backstop for the silence, where `PlanWatch` only catches a goal changed under an open list.
+ * What a persistent session is told after a turn that did work and never touched a todo list that still has open steps.
+ * Never a nudge to invent a list after the work is over: nobody gains from a retroactive plan, and it costs a model call.
  */
 export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null {
   if (work.planned) return null;
@@ -264,12 +259,7 @@ export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null
     return `The todo list shown in the session header has not been touched since it was written: you ${did} since then and ${open === 1 ? 'one step is' : `${open} steps are`} still open, which is what the user reads. `
       + 'Re-evaluate it now: call todo_write with every step at its true status (completed for what is finished, the next one in progress, drop or reword what no longer applies), even if nothing changed. Answer in one short line.';
   }
-  if (!planNotCurrent(plan) || !planWorthWork(work)) return null;
-  const did = didWhat(work) || `ran ${count(work.toolCalls, 'tool')}`;
-  const shown = plan.goal
-    ? `the goal you show the user is still marked ${plan.goal.status}`
-    : 'you show the user no plan';
-  return `This turn you ${did}, but ${shown}. The plan in the session header is what the user reads: call set_goal with what you are working towards now, then todo_write with the steps (the first in progress), and answer in one short line.`;
+  return null;
 }
 
 const FILLER = /^(?:please|kindly|let'?s|we need to|i want to|i need to|make sure(?: that)?|ensure(?: that)?|the|a|an)\s+/i;
@@ -299,14 +289,15 @@ export function nextOpenStep(plan: SessionPlan): TodoItem | null {
 }
 
 /**
- * One short line for the agent while it works: what the header draws, and the step to do next. Nothing when no step is
- * open — a finished list needs no reminder.
+ * One short line for the agent while it works, appended to a tool result (no turn of its own): what the header draws,
+ * and the step to do next; with no list, a prompt to write one. Nothing when every step is completed.
  */
 export function planReminder(plan: SessionPlan): string | null {
+  if (plan.todos.length === 0) return '[Plan: none yet — call set_goal with todos (or todo_write) if this is multi-step]';
   const next = nextOpenStep(plan);
   if (!next) return null;
   const open = plan.todos.filter((item) => item.status !== 'completed').length;
-  return `Todo list (shown in the session header): ${open} open, next is "${next.content}" — tick what you finished with todo_tick, so the user sees the real state.`;
+  return `[Plan: ${open} open, next "${next.content}" — todo_tick what you finished]`;
 }
 
 /**
@@ -325,11 +316,11 @@ export function planResult(plan: SessionPlan): string {
  * Marks one step of the list without rewriting it: the cheap tick a model actually makes between tool calls. The step
  * is named by its 1-based position (as `describePlan` numbers it) or by its exact content; an unknown one is an error
  * that names the list. Only one step is in progress: the one just ticked takes the marker from whichever had it, and
- * `setTodos` still has the last word.
+ * `setTodos` still has the last word. A completed tick promotes the next pending step (see `advance`).
  */
 export function tickTodo(
   previous: TodoItem[],
-  input: { step?: unknown; content?: unknown; status?: unknown },
+  input: { step?: unknown; content?: unknown; status?: unknown; advance?: unknown },
 ): { todos: TodoItem[] } | { error: string } {
   const status = asTodoStatus(input.status);
   const hasContent = typeof input.content === 'string' && clip(input.content, MAX_TODO_TEXT) !== '';
@@ -355,6 +346,12 @@ export function tickTodo(
     content: item.content,
     status: at === index ? status : status === 'in_progress' && item.status === 'in_progress' ? 'pending' : item.status,
   }));
+  // Completing a step moves the marker on by itself unless the caller said not to or another step already holds it.
+  if (status === 'completed' && input.advance !== false && !next.some((item) => item.status === 'in_progress')) {
+    const after = next.findIndex((item, at) => at > index && item.status === 'pending');
+    const promote = after !== -1 ? after : next.findIndex((item) => item.status === 'pending');
+    if (promote !== -1) next[promote] = { ...next[promote]!, status: 'in_progress' };
+  }
   return { todos: setTodos(previous, next) };
 }
 

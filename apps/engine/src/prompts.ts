@@ -75,17 +75,14 @@ export const NAME_GUIDANCE = 'Your name is what the user sees in their list of s
   + 'rename_session (a title and no session_id) in the same turn, rather than leaving a name that misleads. Keep it one short line '
   + 'that names the work, without ids or prefixes; leave it alone while it still fits.';
 
-export const PLAN_GUIDANCE = 'Give every session a goal, on your first turn: call set_goal with the objective whenever the work will '
-  + 'take more than a couple of steps — a delegation, a change across files, anything with a plan — because a session without a '
-  + 'goal looks idle to the user, who cannot see what it was asked or what it is working towards. Say what "done" means when it is '
-  + 'not obvious, and set the status to done or blocked when that is the truth. For multi-step work call todo_write with the ordered '
-  + 'steps, keep exactly one in_progress, and rewrite the list as you go, marking finished items completed instead of deleting them. '
-  + 'Ticking is cheap: todo_tick marks one step by its position, so tick as you finish each one rather than leaving the list ' 
-  + 'unchanged while you work, and the header then draws what is really done. ' 
-  + 'Redefine the goal or the list when the task changes: the user is watching it, so keep it accurate rather than optimistic. '
-  + 'A new goal comes with a new list in the same turn (set_goal, then todo_write): the old steps would otherwise be shown as its plan. '
-  + 'Titles are shown in a narrow strip: write the goal as a short title (about 8 words) and each todo as a 3-6 word imperative, '
-  + 'and keep explanations out of them.';
+export const PLAN_GUIDANCE = 'The user follows your progress in the session header, so for any work of more than a couple of steps make the first '
+  + 'tool call set_goal with the objective (a title of about 8 words) and todos (the ordered steps, 3-6 word imperatives, the first in_progress): '
+  + 'one call sets both. todo_tick marks a step by its position; completing one starts the next by itself, so tick each as you '
+  + 'finish it. Rewrite the list with todo_write when the task changes, and set the goal status to done or blocked when that is the truth. '
+  + 'Questions that one answer settles need no plan.';
+
+/** Copilot has a `todos` table of its own that the header never reads directly. */
+export const COPILOT_PLAN_NOTE = 'Use set_goal / todo_write / todo_tick for your steps, not the built-in sql todos table, so the session header shows live progress.';
 
 export const ARTIFACT_GUIDANCE = [
   'Artifacts & Live HTML Canvases: this repo/folder has a Workspace artifacts tab and a right-side session panel where the user opens, reads, edits, quotes and deletes what sessions publish '
@@ -247,6 +244,8 @@ export function harnessSections(options: HarnessOptions): string[] {
     options.presetPrompt?.trim() ?? '',
     // Binding whatever the preset says: a custom preset gets it here, and a built-in one that has it already is not told twice.
     options.presetPrompt?.includes(INSTRUCTIONS_ARE_BINDING) ? '' : INSTRUCTIONS_ARE_BINDING,
+    // Early, before the long output sections: a rule read late in a long prompt is the one a model forgets.
+    options.plan ?? pi ? (pi ? PLAN_GUIDANCE : `${PLAN_GUIDANCE} ${COPILOT_PLAN_NOTE}`) : '',
     options.emoji ? EMOJI_GUIDANCE : '',
     options.rename ? NAME_GUIDANCE : '',
     pi && (options.ask ?? true) ? ASK_GUIDANCE : '',
@@ -257,7 +256,6 @@ export function harnessSections(options: HarnessOptions): string[] {
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
     ORCHESTRATION_GUIDANCE,
-    options.plan ?? pi ? PLAN_GUIDANCE : '',
     options.ui ? UI_GUIDANCE : '',
     options.notes ? NOTES_GUIDANCE : '',
     options.artifacts ? ARTIFACT_GUIDANCE : '',

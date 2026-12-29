@@ -177,7 +177,29 @@ export interface PlanBridge {
   setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string }): { plan: SessionPlan; text: string };
   writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
   /** Marks one step by position or content; it throws with the list named when there is no such step. */
-  tickTodo(input: { step?: unknown; content?: unknown; status?: unknown }): { plan: SessionPlan; text: string };
+  tickTodo(input: { step?: unknown; content?: unknown; status?: unknown; advance?: unknown }): { plan: SessionPlan; text: string };
+}
+
+const TODOS_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      content: { type: 'string', description: 'One step as a short title: an imperative of 3-6 words, under 40 characters, e.g. "Add retry to client". No explanations.' },
+      status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+    },
+    required: ['content'],
+  },
+};
+
+/** The steps a model sent to set_goal or todo_write, as the plan bridge takes them. */
+function todoInput(raw: unknown): Array<{ content: string; status: TodoStatus }> {
+  return Array.isArray(raw)
+    ? raw.map((entry: { content?: unknown; status?: unknown } | null) => ({
+      content: String(entry?.content ?? ''),
+      status: entry?.status === 'in_progress' || entry?.status === 'completed' ? entry.status : 'pending',
+    }))
+    : [];
 }
 
 /** The Artifacts tab of this session's repo/folder: what agents chose to keep in front of the user. */
@@ -946,10 +968,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Set or redefine the end state this session is working towards, so the user can see it and you do not drift from it. '
           + 'Call it on your first turn whenever the work will take more than a couple of steps — a delegation, a change across '
           + 'files, anything with a plan — because a session without a goal looks idle to the user. Call it again when the goal '
-          + 'changes. An empty objective clears it. This is not the task list: use todo_write for the steps.',
-        promptSnippet: 'set_goal: give the session its goal on the first turn of any non-trivial work, and update it when it changes.',
+          + 'changes. An empty objective clears it. Pass todos (the ordered steps, the first in_progress) to set the goal and the '
+          + 'todo list in one call; todo_write rewrites the list alone.',
+        promptSnippet: 'set_goal: give the session its goal (and, in the same call, its todos) on the first turn of any non-trivial work, and update it when it changes.',
         promptGuidelines: [
-          'Set the goal on the first turn for multi-step work — a delegation, a multi-file change, anything with a plan: a session without a goal looks idle to the user. A short title of the outcome, about 8 words (under 70 characters), not the method; put detail in done_when.',
+          'Set the goal on the first turn for multi-step work — a delegation, a multi-file change, anything with a plan: a session without a goal looks idle to the user. A short title of the outcome, about 8 words (under 70 characters), not the method; put detail in done_when. Pass todos in the same call.',
           'Set status "done" when it is met and "blocked" when something outside your control stops it.',
         ],
         parameters: schema({
@@ -958,6 +981,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           status: { type: 'string', enum: ['active', 'done', 'blocked'], description: 'Defaults to active; redefining keeps the current status unless given.' },
           note: { type: 'string', description: 'A short remark, e.g. what blocks it.' },
           title: { type: 'string', description: 'Optional: the session name, at most 40 characters (the objective shortened). The session is renamed to it unless the user named it themselves.' },
+          todos: { ...TODOS_SCHEMA, description: 'Optional: the ordered steps, same as todo_write, so one call sets the goal and the list.' },
         }, ['objective']),
         async execute(_callId: string, params: any) {
           const status = params.status === 'done' || params.status === 'blocked' || params.status === 'active' ? params.status : undefined;
@@ -968,6 +992,9 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             note: typeof params.note === 'string' ? params.note : undefined,
             title: typeof params.title === 'string' ? params.title : undefined,
           });
+          if (Array.isArray(params.todos) && params.todos.length && String(params.objective ?? '').trim()) {
+            return text(`Goal set.\n\n${plan.writeTodos(todoInput(params.todos)).text}`);
+          }
           return text(result.text);
         },
       },
@@ -981,26 +1008,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptSnippet: 'todo_write: the ordered steps, exactly one in progress.',
         promptGuidelines: ['Call it before starting multi-step work, and again whenever a step finishes or the plan changes.'],
         parameters: schema({
-          todos: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                content: { type: 'string', description: 'One step as a short title: an imperative of 3-6 words, under 40 characters, e.g. "Add retry to client". No explanations.' },
-                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
-              },
-              required: ['content'],
-            },
-          },
+          todos: TODOS_SCHEMA,
         }, ['todos']),
         async execute(_callId: string, params: any) {
-          const todos = Array.isArray(params.todos)
-            ? params.todos.map((entry: { content?: unknown; status?: unknown } | null) => ({
-              content: String(entry?.content ?? ''),
-              status: entry?.status === 'in_progress' || entry?.status === 'completed' ? entry.status : 'pending',
-            }))
-            : [];
-          return text(plan.writeTodos(todos).text);
+          return text(plan.writeTodos(todoInput(params.todos)).text);
         },
       },
       {
@@ -1010,19 +1021,21 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Mark one step of the visible todo list without rewriting it: the cheap call to make between tools as you work. '
           + 'Name the step by its 1-based position (as todo_write numbers them) or by its exact content, with the status it '
           + 'has now. Only one step is in progress: ticking another one in progress takes the marker from the previous one. '
+          + 'Completing a step moves the marker to the next pending step by itself (advance: false keeps it). '
           + 'The result is the list as it now stands, with the step to do next.',
-        promptSnippet: 'todo_tick: tick one step without rewriting the list.',
+        promptSnippet: 'todo_tick: tick one step without rewriting the list; completing a step starts the next.',
         promptGuidelines: [
-          'Tick a step the moment you finish it (status completed) and move the marker on (status in_progress), instead of re-sending the whole list with todo_write.',
+          'Tick a step the moment you finish it (status completed): the next step starts by itself, so that is one call per step. Do not re-send the whole list with todo_write.',
           'Rewrite the list with todo_write when its steps change; use todo_tick when only a status or two moved.',
         ],
         parameters: schema({
           step: { type: 'number', description: 'The 1-based position of the step, as the todo list numbers them.' },
           content: { type: 'string', description: 'The step\'s exact text, instead of its position.' },
           status: { type: 'string', enum: ['pending', 'in_progress', 'completed'], description: 'The status the step has now.' },
+          advance: { type: 'boolean', description: 'Default true: completing a step marks the next pending one in progress. Pass false to leave the marker.' },
         }, ['status']),
         async execute(_callId: string, params: any) {
-          return text(plan.tickTodo({ step: params.step, content: params.content, status: params.status }).text);
+          return text(plan.tickTodo({ step: params.step, content: params.content, status: params.status, advance: params.advance }).text);
         },
       },
     );

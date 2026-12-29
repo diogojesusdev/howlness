@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_DELEGATION_GUIDANCE, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { COPILOT_PLAN_NOTE, OUTPUT_GUIDANCE, PLAN_GUIDANCE, PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_DELEGATION_GUIDANCE, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -39,6 +39,20 @@ describe('binding repo instructions', () => {
 });
 
 describe('harnessSections', () => {
+  it('puts the plan guidance up front, and points Copilot away from its own sql todos table', () => {
+    const pi = harnessSections({ backend: 'pi', plan: true });
+    const copilot = harnessSections({ backend: 'copilot', plan: true });
+    for (const sections of [pi, copilot]) {
+      const text = sections.join('\n');
+      expect(text.indexOf(PLAN_GUIDANCE)).toBeGreaterThan(-1);
+      expect(text.indexOf(PLAN_GUIDANCE)).toBeLessThan(text.indexOf(OUTPUT_GUIDANCE));
+    }
+    expect(copilot.join('\n')).toContain(COPILOT_PLAN_NOTE);
+    expect(pi.join('\n')).not.toContain(COPILOT_PLAN_NOTE);
+    expect(PLAN_GUIDANCE).toContain('set_goal');
+    expect(PLAN_GUIDANCE).toContain('todo_tick');
+  });
+
   it('gives both backends the working principles first, then the preset', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const sections = harnessSections({ backend, presetPrompt: ' Do the thing. ' });

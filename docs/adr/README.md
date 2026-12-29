@@ -70,6 +70,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0078](0078-pr-checks-are-the-latest-run-of-each-job.md) | A pull request's checks are the latest run of each job, not every row GitHub lists | Accepted | 2026-12-29 |
 | [0079](0079-delegations-send-the-files-they-point-at.md) | A delegation sends the files it points at (`⟦att:N⟧`), only those, within the same workspace | Accepted | 2026-12-29 |
 | [0080](0080-delegate-early-keep-the-user-talking.md) | Masters delegate early and keep answering; ordinary sessions hand off bounded subtasks, not the whole request | Accepted | 2026-12-29 |
+| [0083](0083-plan-reminders-ride-on-tool-answers.md) | Plan reminders ride on tool answers as a one-line footer, `set_goal` takes the steps, `todo_tick` auto-advances, Copilot `sql` todos are mirrored; no extra silent turns | Accepted | 2026-12-29 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets

@@ -40,6 +40,8 @@ interface Rig {
   reply: (text: string) => void;
   /** Emits one finished tool call in the turn that is running. */
   toolCall: (name?: string) => void;
+  /** Emits one finished tool call with arguments. */
+  emitTool: (callId: string, name: string, args: Record<string, unknown>) => void;
   /** Holds the next turn open until `cancel` arrives, then answers as a cancelled turn. */
   holdNextTurn: () => void;
   /** What the model says when the engine asks for the answer after a quiet final (`<required_answer>`). */
@@ -153,6 +155,10 @@ async function rig(presetId = 'default'): Promise<Rig> {
       emit({ type: 'tool.start', callId, name, title: name, args: {} });
       emit({ type: 'tool.end', callId, name, ok: true, result: { content: [{ type: 'text', text: 'ok' }] } });
     },
+    emitTool: (callId, name, args) => {
+      emit({ type: 'tool.start', callId, name, title: name, args });
+      emit({ type: 'tool.end', callId, name, ok: true, result: { content: [{ type: 'text', text: 'ok' }] } });
+    },
     holdNextTurn: () => { hold = true; cancelled = false; },
     setRequiredAnswer: (text: string) => { requiredAnswer = text; },
   };
@@ -179,9 +185,15 @@ const NOTE = '<internal_plan_note>';
 const notes = (prompts: string[]): string[] => prompts.filter((text) => text.includes(NOTE));
 // The start-of-request note names the same tools, but it is not the end-of-turn nudge.
 const nudges = (prompts: string[]): string[] => prompts.filter((text) => text.includes('set_goal') && text.includes('todo_write') && !text.includes(NOTE));
+const backstops = (prompts: string[]): string[] => prompts.filter((text) => text.includes('has not been touched since it was written'));
+const seed = (): Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> => [
+  { content: 'Read the code', status: 'completed' },
+  { content: 'Make the change', status: 'in_progress' },
+  { content: 'Run checks', status: 'pending' },
+];
 
-describe('the stale-plan nudge', () => {
-  it('asks once for a plan after a turn that delegated with none', async () => {
+describe('the end-of-turn plan nudge', () => {
+  it('does not invent a plan after a turn that delegated with none', async () => {
     const r = await rig();
     const first = await r.created();
     const second = await r.created();
@@ -189,18 +201,12 @@ describe('the stale-plan nudge', () => {
       await r.host.copilotMcpTools(first.record.id).call('message_session', { session_id: second.record.id, text: 'more work' });
     });
     await r.host.message(first.record.id, 'Take this on.');
-    await waitFor(() => nudges(r.prompts).length > 0);
-
-    const asked = nudges(r.prompts);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/messaged 1 other session/);
-    expect(asked[0]).toMatch(/you show the user no plan/);
-    // The nudge runs as a turn of its own, and that turn cannot nudge again.
     await quiet(r, first.record.id);
-    expect(nudges(r.prompts)).toHaveLength(1);
+    expect(nudges(r.prompts)).toHaveLength(0);
+    expect(r.prompts.some((text) => text.includes('you show the user no plan'))).toBe(false);
   }, 30_000);
 
-  it('asks after a long turn while the goal is marked done', async () => {
+  it('does not rewrite a finished plan after a long turn', async () => {
     const r = await rig();
     const session = await r.created();
     r.host.setGoal(session.record.id, { objective: 'The last round', status: 'done' });
@@ -210,12 +216,44 @@ describe('the stale-plan nudge', () => {
       r.toolCall('bash');
     });
     await r.host.message(session.record.id, 'Another round please.');
-    await waitFor(() => nudges(r.prompts).length > 0);
+    await quiet(r, session.record.id);
+    expect(nudges(r.prompts).filter((text) => !text.includes('previous request'))).toHaveLength(0);
+  }, 30_000);
 
-    const asked = nudges(r.prompts);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/still marked done/);
-    expect(asked[0]).toMatch(/ran 3 tools/);
+  it('leaves open steps to the footer for an ordinary session', async () => {
+    const r = await rig();
+    const session = await r.created();
+    r.host.writeTodos(session.record.id, seed());
+    r.during(async () => {
+      for (let index = 0; index < 3; index += 1) r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Keep going.');
+    await quiet(r, session.record.id);
+    expect(backstops(r.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('still asks a lead session once per prompt when it left steps open', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.host.create({ scope: r.scope, title: 'Lead', kind: 'workspace-master', cwd: dataDir, backend: 'copilot' });
+    r.host.writeTodos(id, seed());
+    const longTurn = () => {
+      r.during(async () => {
+        r.toolCall();
+        r.toolCall();
+        r.toolCall();
+      });
+      return r.host.message(id, 'Keep going.');
+    };
+    await longTurn();
+    await waitFor(() => backstops(r.prompts).length > 0);
+    await quiet(r, id);
+    expect(backstops(r.prompts)).toHaveLength(1);
+
+    // The next prompt is a new request: it gets its own nudge, and still only one.
+    await longTurn();
+    await waitFor(() => backstops(r.prompts).length > 1);
+    await quiet(r, id);
+    expect(backstops(r.prompts)).toHaveLength(2);
   }, 30_000);
 
   it('stays quiet for a turn that wrote the plan, an active goal and a short turn', async () => {
@@ -286,29 +324,6 @@ describe('the stale-plan nudge', () => {
     await quiet(r, session.record.id);
     expect(nudges(r.prompts)).toHaveLength(0);
   }, 30_000);
-
-  it('asks once per prompt, and again for the next one', async () => {
-    const r = await rig();
-    const session = await r.created();
-    const longTurn = () => {
-      r.during(async () => {
-        r.toolCall();
-        r.toolCall();
-        r.toolCall();
-      });
-      return r.host.message(session.record.id, 'Keep going.');
-    };
-    await longTurn();
-    await waitFor(() => nudges(r.prompts).length > 0);
-    await quiet(r, session.record.id);
-    expect(nudges(r.prompts)).toHaveLength(1);
-
-    // The next prompt is a new request: it gets its own nudge, and still only one.
-    await longTurn();
-    await waitFor(() => nudges(r.prompts).length > 1);
-    await quiet(r, session.record.id);
-    expect(nudges(r.prompts)).toHaveLength(2);
-  }, 30_000);
 });
 
 describe('a real turn cannot end on the quiet reply', () => {
@@ -348,194 +363,122 @@ describe('a real turn cannot end on the quiet reply', () => {
   }, 30_000);
 });
 
-describe('the mid-turn plan reminder', () => {
-  const REMINDER = 'Todo list (shown in the session header)';
-  const reminders = (prompts: string[]): string[] => prompts.filter((text) => text.includes(REMINDER));
-  const backstops = (prompts: string[]): string[] => prompts.filter((text) => text.includes('has not been touched since it was written'));
-  const seed = (id: string): Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> => [
+describe('the plan footer on tool answers', () => {
+  const seed = (): Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> => [
     { content: 'Read the code', status: 'completed' },
     { content: 'Make the change', status: 'in_progress' },
     { content: 'Run checks', status: 'pending' },
   ];
+  const notes4 = (r: Rig): void => { for (let index = 0; index < 4; index += 1) r.toolCall(); };
 
-  it('records a hidden boundary before a reminder reads status and updates the checklist', async () => {
-    const r = await rig();
-    const lead = (title: string, launchedBy?: string) => r.host.create({
-      scope: r.scope, title, kind: 'workspace-master', cwd: dataDir, backend: 'copilot', launchedBy,
-    });
-    const upstream = (await lead('Upstream')).record.id;
-    const coordinator = (await lead('Coordinator', upstream)).record.id;
-    const { record: { id } } = await r.created(coordinator);
-    const reports = (recipient: string, sender: string) => r.host.chat(recipient).items
-      .filter((item) => item.kind === 'user' && item.from === 'app' && item.sender?.sessionId === sender);
-    const statusTool = 'mcp__howlness__openspec_status';
-    const tickTool = 'mcp__howlness__todo_tick';
-    r.host.writeTodos(id, seed(id));
-    r.during(async () => {
-      r.toolCall(statusTool);
-      for (let index = 0; index < 3; index += 1) r.toolCall();
-      r.reply('The requested work is complete.');
-    });
-    r.duringReminder(async () => {
-      r.toolCall(statusTool);
-      r.toolCall(tickTool);
-      await r.host.copilotMcpTools(id).call('todo_tick', { step: 2, status: 'completed' });
-    });
-
-    await r.host.message(id, 'Finish the change.');
-    await waitFor(() => r.host.planOf(id).todos[1]?.status === 'completed' && stateOf(r, id) === 'idle');
-    // Room for a follow-up to start: the end-of-turn nudge queued with the reminder described the plan before the
-    // reminder run ticked it, so it must be dropped rather than run as a third, silent turn.
-    await quiet(r, id);
-    expect(backstops(r.prompts)).toEqual([]);
-
-    const events = r.published.mock.calls.map(([event]) => event).filter((event) => event.sessionId === id);
-    const answer = events.findIndex((event) => event.type === 'message.end' && event.text === 'The requested work is complete.');
-    const boundary = events.findIndex((event) => event.type === 'message.user' && event.from === 'internal');
-    const reminderRun = events.findIndex((event, index) => index > answer && event.type === 'run.start');
-    expect(answer).toBeGreaterThanOrEqual(0);
-    expect(boundary).toBeGreaterThan(answer);
-    expect(reminderRun).toBeGreaterThan(boundary);
-    expect(events.filter((event) => event.type === 'tool.start' && event.name === statusTool)).toHaveLength(2);
-    expect(events.some((event) => event.type === 'message.end' && event.text === 'Acknowledged the reminder.')).toBe(false);
-    expect(events.slice(answer).filter((event) => event.type === 'run.end').map(({ reason, quiet }) => ({ reason, quiet }))).toEqual([
-      { reason: 'done', quiet: undefined },
-      { reason: 'done', quiet: true },
-    ]);
-
-    r.timeline.flush(id);
-    const saved = new TimelineStore().list(id);
-    const savedAnswer = saved.findIndex((item) => item.kind === 'assistant');
-    expect(savedAnswer).toBeGreaterThan(0);
-    expect(saved.slice(savedAnswer - 1, savedAnswer + 4)).toMatchObject([
-      { kind: 'tool', name: 'read' },
-      { kind: 'assistant', text: 'The requested work is complete.' },
-      { kind: 'user', from: 'internal', text: '' },
-      { kind: 'tool', name: statusTool },
-      { kind: 'tool', name: tickTool },
-    ]);
-    expect(r.host.chat(id).lastPrompt).toBe('Finish the change.');
-    await waitFor(() => reports(coordinator, id).length > 0 && stateOf(r, coordinator) === 'idle');
-    r.during(async () => r.reply('The retry finished.'));
-    await r.host.retry(id);
-    await waitFor(() => stateOf(r, id) === 'idle');
-    expect(r.host.chat(id).items.slice(-2)).toMatchObject([
-      { kind: 'user', text: 'Finish the change.' },
-      { kind: 'assistant', text: 'The retry finished.' },
-    ]);
-    await waitFor(() => reports(coordinator, id).some((item) => item.kind === 'user' && item.text.includes('The retry finished.')));
-    expect(reports(coordinator, id)).toMatchObject([
-      { text: expect.stringContaining('The requested work is complete.') },
-      { text: expect.stringContaining('The retry finished.') },
-    ]);
-    await waitFor(() => r.published.mock.calls.filter(([event]) => event.type === 'run.end' && event.sessionId === coordinator).length >= 2);
-    expect(r.published.mock.calls.map(([event]) => event)
-      .filter((event) => event.type === 'run.end' && event.sessionId === coordinator)).toMatchObject([
-      { reason: 'done', quiet: true },
-      { reason: 'done', quiet: true },
-    ]);
-    expect(reports(upstream, coordinator)).toEqual([]);
-  }, 30_000);
-
-  it('still announces a meaningful briefing in reply to an automatic report', async () => {
+  it('adds one line to a howlness tool answer after four tools, then again after four more, and costs no turn', async () => {
     const r = await rig();
     const { record: { id } } = await r.created();
-    r.published.mockClear();
-    r.during(async () => r.reply('SonarQube found a regression that needs a decision.'));
-    await r.host.message(id, 'howlness: A session finished its turn.', [], {
-      from: 'app', sender: { sessionId: 'child', title: 'SonarQube' },
-    });
-    await waitFor(() => stateOf(r, id) === 'idle');
-    const ends = r.published.mock.calls.map(([event]) => event)
-      .filter((event) => event.type === 'run.end').filter((event) => event.sessionId === id);
-    expect(ends).toHaveLength(1);
-    expect(ends[0]?.quiet).toBeUndefined();
-    expect(r.host.record(id)?.lastResult).toBe('SonarQube found a regression that needs a decision.');
-  });
-
-  it('reminds once, naming the next step, when four tools ran since the plan — and the turn-end nudge still follows', async () => {
-    const r = await rig();
-    const session = await r.created();
-    r.host.writeTodos(session.record.id, seed(session.record.id));
+    r.host.writeTodos(id, seed());
+    const answers: string[] = [];
     r.during(async () => {
-      for (let index = 0; index < 6; index += 1) r.toolCall();
-      expect(r.host.chat(session.record.id).queue).toEqual([]);
-      expect(reminders(r.prompts)).toEqual([]);
-      expect(await r.host.message(session.record.id, 'A real follow-up.')).toMatchObject({ queued: true });
-      expect(r.host.chat(session.record.id).queue.map((item) => item.text)).toEqual(['A real follow-up.']);
+      const tools = r.host.copilotMcpTools(id);
+      const ask = async () => { answers.push(String(await tools.call('read_my_notes', {}))); };
+      r.toolCall(); r.toolCall(); r.toolCall();
+      await ask();
+      notes4(r);
+      await ask();
+      await ask();
+      notes4(r);
+      await ask();
     });
-    await r.host.message(session.record.id, 'Keep going.');
-    await waitFor(() => backstops(r.prompts).length > 0);
-    await quiet(r, session.record.id);
-
-    const heard = reminders(r.prompts);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toContain('2 open, next is "Make the change"');
-    expect(heard[0]).toContain('todo_tick');
-    // The reminder does not consume the once-per-prompt gate: a model that ignores it is still caught at the end.
-    expect(backstops(r.prompts)).toHaveLength(1);
-    expect(r.prompts.some((text) => text.includes('A real follow-up.'))).toBe(true);
-    const events = JSON.stringify(r.published.mock.calls);
-    expect(events).not.toContain(REMINDER);
-    expect(events).not.toContain('Acknowledged the reminder.');
-    expect(events).toContain('A real follow-up.');
-    // The plan is still open at the end of the turn: nothing ticked it for the model.
-    expect(r.host.planOf(session.record.id).todos.map((todo) => todo.status)).toEqual(['completed', 'in_progress', 'pending']);
+    await r.host.message(id, 'Keep going.');
+    await quiet(r, id);
+    expect(answers[0]).not.toContain('[Plan:');
+    expect(answers[1]).toContain('[Plan: 2 open, next "Make the change"');
+    expect(answers[2]).not.toContain('[Plan:');
+    expect(answers[3]).toContain('[Plan: 2 open');
+    // The turn ended with no extra silent run for the reminder.
+    expect(r.prompts.filter((text) => text.includes('[Plan:'))).toHaveLength(0);
+    expect(r.prompts.filter((text) => text.includes('has not been touched'))).toHaveLength(0);
   }, 30_000);
 
-  it('stays quiet while three tools ran since the plan', async () => {
+  it('names an empty plan, and stops once the plan is written through a prefixed plan tool', async () => {
     const r = await rig();
-    const session = await r.created();
-    r.host.writeTodos(session.record.id, seed(session.record.id));
+    const { record: { id } } = await r.created();
+    const answers: string[] = [];
     r.during(async () => {
-      r.toolCall();
-      r.toolCall();
-      r.toolCall();
+      const tools = r.host.copilotMcpTools(id);
+      notes4(r);
+      answers.push(String(await tools.call('read_my_notes', {})));
+      // The CLI names its MCP tools with the server prefix; they count as plan writes, not as work.
+      r.toolCall('howlness-set_goal');
+      await tools.call('set_goal', { objective: 'Do it', todos: seed() });
+      r.toolCall(); r.toolCall(); r.toolCall();
+      answers.push(String(await tools.call('read_my_notes', {})));
     });
-    await r.host.message(session.record.id, 'Keep going.');
-    await quiet(r, session.record.id);
-    expect(reminders(r.prompts)).toHaveLength(0);
-    // Three tools is still a turn the end-of-turn nudge reads as work worth re-planning.
-    expect(backstops(r.prompts)).toHaveLength(1);
+    await r.host.message(id, 'Go.');
+    await quiet(r, id);
+    expect(answers[0]).toContain('[Plan: none yet');
+    expect(answers[1]).not.toContain('[Plan:');
+    expect(r.host.planOf(id).todos.map((todo) => todo.content)).toEqual(['Read the code', 'Make the change', 'Run checks']);
   }, 30_000);
 
-  it('never reminds a preset that cannot plan', async () => {
-    const r = await rig('read-only');
-    const session = await r.created();
-    r.host.writeTodos(session.record.id, seed(session.record.id));
+  it('never adds it to a plan tool answer or for a preset that cannot plan', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    const answers: string[] = [];
     r.during(async () => {
-      for (let index = 0; index < 6; index += 1) r.toolCall();
+      notes4(r);
+      answers.push(String(await r.host.copilotMcpTools(id).call('todo_write', { todos: seed() })));
     });
-    await r.host.message(session.record.id, 'Look around.');
-    await quiet(r, session.record.id);
-    expect(reminders(r.prompts)).toHaveLength(0);
-    expect(backstops(r.prompts)).toHaveLength(0);
+    await r.host.message(id, 'Go.');
+    await quiet(r, id);
+    expect(answers[0]).not.toContain('[Plan:');
+
+    const quietRig = await rig('read-only');
+    const session = await quietRig.created();
+    quietRig.host.writeTodos(session.record.id, seed());
+    quietRig.during(async () => {
+      notes4(quietRig);
+      answers.push(String(await quietRig.host.copilotMcpTools(session.record.id).call('read_my_notes', {})));
+    });
+    await quietRig.host.message(session.record.id, 'Look.');
+    await quiet(quietRig, session.record.id);
+    expect(answers[1]).not.toContain('[Plan:');
   }, 30_000);
 
-  it('counts the plan as current again after a tick, and catches a plan written early when the turn ends', async () => {
+  it('mirrors the CLI sql todos into the visible plan until the agent writes the plan itself', async () => {
     const r = await rig();
-    const session = await r.created();
-    // A turn that writes its plan first and then works: the old "the turn touched the plan" exemption hid exactly this.
+    const { record: { id } } = await r.created();
+    const sql = (query: string, name = 'sql') => {
+      const callId = 's' + Math.random().toString(36).slice(2, 8);
+      emitSql(r, callId, name, query);
+    };
     r.during(async () => {
-      await r.host.copilotMcpTools(session.record.id).call('todo_write', { todos: seed(session.record.id) });
-      r.toolCall();
-      r.toolCall();
-      r.toolCall();
+      sql("INSERT INTO todos (id, title) VALUES ('a', 'Read the code'), ('b', 'Make the change')");
+      sql("UPDATE todos SET status = 'done' WHERE id = 'a'");
     });
-    await r.host.message(session.record.id, 'Start on it.');
-    await waitFor(() => backstops(r.prompts).length > 0);
-    await quiet(r, session.record.id);
-    const heard = backstops(r.prompts);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toContain('you ran 3 tools since then');
-    expect(heard[0]).toContain('2 steps are still open');
+    await r.host.message(id, 'Plan with sql.');
+    await quiet(r, id);
+    expect(r.host.planOf(id).todos).toMatchObject([
+      { content: 'Read the code', status: 'completed' },
+      { content: 'Make the change', status: 'pending' },
+    ]);
+
+    r.during(async () => {
+      await r.host.copilotMcpTools(id).call('todo_write', { todos: [{ content: 'Mine', status: 'in_progress' }] });
+      sql("INSERT INTO todos (id, title) VALUES ('c', 'Ignored')");
+    });
+    await r.host.message(id, 'Now directly.');
+    await quiet(r, id);
+    expect(r.host.planOf(id).todos.map((todo) => todo.content)).toEqual(['Mine']);
   }, 30_000);
 });
 
+function emitSql(r: Rig, callId: string, name: string, query: string): void {
+  r.emitTool(callId, name, { query });
+}
 describe('the start-of-request plan note', () => {
   it('tells the agent about a finished plan before its first tool call, once per user turn', async () => {
     const r = await rig();
     const { record: { id } } = await r.created();
+    r.prompts.length = 0;
     r.host.setGoal(id, { objective: 'The previous request', status: 'done' });
 
     const seen: Array<{ noted: boolean; before: number }> = [];
@@ -566,6 +509,7 @@ describe('the start-of-request plan note', () => {
   it('a set_goal written in the turn stops the end-of-turn nudge', async () => {
     const r = await rig();
     const { record: { id } } = await r.created();
+    r.prompts.length = 0;
     r.host.setGoal(id, { objective: 'Done before', status: 'done' });
     r.during(async () => {
       r.toolCall();
@@ -579,15 +523,18 @@ describe('the start-of-request plan note', () => {
     expect(nudges(r.prompts).filter((text) => text.includes('you show the user no plan'))).toHaveLength(0);
   }, 30_000);
 
-  it('says nothing to a session that never wrote a plan, and nothing while the plan is current', async () => {
+  it('hints a fresh session once to start with set_goal and todos, and says nothing while the plan is current', async () => {
     const none = await rig();
     const fresh = await none.created();
+    none.prompts.length = 0;
     await none.host.message(fresh.record.id, 'First request.');
     await quiet(none, fresh.record.id);
-    expect(notes(none.prompts)).toHaveLength(0);
+    expect(notes(none.prompts)).toHaveLength(1);
+    expect(notes(none.prompts)[0]).toContain('No goal or todos yet');
 
     const current = await rig();
     const working = await current.created();
+    current.prompts.length = 0;
     current.host.setGoal(working.record.id, { objective: 'Still going', status: 'active' });
     await current.host.message(working.record.id, 'Carry on.');
     await quiet(current, working.record.id);
@@ -597,6 +544,7 @@ describe('the start-of-request plan note', () => {
   it('says nothing for an app report or an internal turn', async () => {
     const r = await rig();
     const { record: { id } } = await r.created();
+    r.prompts.length = 0;
     r.host.setGoal(id, { objective: 'Finished earlier', status: 'done' });
     await r.host.message(id, 'howlness: A session finished its turn.', [], { from: 'app', sender: { sessionId: 'child', title: 'Child' } });
     await quiet(r, id);
@@ -610,6 +558,7 @@ describe('the start-of-request plan note', () => {
   it('says nothing to a preset without the plan tools', async () => {
     const r = await rig('read-only');
     const { record: { id } } = await r.created();
+    r.prompts.length = 0;
     r.host.setGoal(id, { objective: 'Finished earlier', status: 'done' });
     await r.host.message(id, 'Another request.');
     await quiet(r, id);

@@ -44,6 +44,31 @@ const outputOf = (result: unknown): string => {
 };
 
 describe('session tools', () => {
+  it('sets the goal and the steps in one set_goal call, and passes advance to todo_tick', async () => {
+    const calls: string[] = [];
+    const plan = { goal: null, todos: [{ id: 'a', content: 'One', status: 'in_progress' as const }] };
+    const host: ToolHost = {
+      ...makeHost(),
+      plan: {
+        setGoal: (input) => { calls.push(`goal:${input.objective}`); return { plan, text: 'ok' }; },
+        writeTodos: (todos) => { calls.push(`todos:${todos.length}`); return { plan, text: 'ok' }; },
+        tickTodo: (input) => { calls.push(`tick:${String(input.advance)}`); return { plan, text: 'ok' }; },
+      },
+    };
+    const tools = createCustomTools(host);
+    expect(findTool(tools, 'set_goal').parameters.properties).toHaveProperty('todos');
+    expect(findTool(tools, 'todo_tick').parameters.properties).toHaveProperty('advance');
+    const out = await findTool(tools, 'set_goal').execute('c1', { objective: 'Ship it', todos: [{ content: 'One' }, { content: 'Two' }] } as never, undefined, undefined, undefined as never);
+    expect(calls).toEqual(['goal:Ship it', 'todos:2']);
+    expect(outputOf(out)).toContain('Goal set.');
+    await findTool(tools, 'todo_tick').execute('c2', { step: 1, status: 'completed', advance: false } as never, undefined, undefined, undefined as never);
+    expect(calls[2]).toBe('tick:false');
+    // Without steps it is the plain goal call it always was.
+    calls.length = 0;
+    await findTool(tools, 'set_goal').execute('c3', { objective: 'Only a goal' } as never, undefined, undefined, undefined as never);
+    expect(calls).toEqual(['goal:Only a goal']);
+  });
+
   it('tells every delegation tool to quote the user\'s request verbatim, attributed, with unseen files named', () => {
     const tools = createCustomTools(makeHost(makeBridge()));
     for (const name of ['task', 'start_session', 'message_session'] as const) {

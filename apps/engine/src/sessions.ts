@@ -158,6 +158,7 @@ import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
 import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, samePlan, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
+import { applyTodoSql, type SqlTodoRows } from './plan-sql.js';
 import { createUiTools } from './pi/ui-tools.js';
 import { BACKGROUND_RULE, BackgroundCommands, endedNotice, MAX_BACKGROUND_WAKES, MAX_ENDED_COMMANDS } from './background.js';
 import { runBackgroundShell } from './pi/background-shell.js';
@@ -502,8 +503,12 @@ interface LiveSession {
   turnLagOff?: (() => void) | null;
   /** What the running turn did besides the plan tools, read once when it ends (see #nudgeStalePlan). */
   turnWork?: TurnWork | null;
-  /** Copilot steering and end-of-turn plan nudges wait here, outside the user's editable queue. */
+  /** Plan nudges that wait for the end of a turn (a changed goal over old steps), outside the user's editable queue. */
   planReminders?: string[];
+  /** The rows of Copilot's own `todos` table as its `sql` tool wrote them, mirrored into the plan (see #mirrorSqlTodos). */
+  sqlTodos?: SqlTodoRows;
+  /** The agent wrote the plan with set_goal / todo_write / todo_tick: its list stays authoritative over the CLI's table. */
+  directPlan?: boolean;
   silentPlanTurn?: boolean;
   /** This run was started by a report, not by a report steered into an already-running turn. */
   notificationReply?: boolean;
@@ -608,8 +613,8 @@ interface TurnWork {
   nextStepCalls?: number;
   /** The turn wrote the plan at all: with nothing since, the plan is what the turn last did, so it is current. */
   wrotePlan: boolean;
-  /** The turn already heard the mid-turn plan reminder: at most one per turn (see #remindStalePlan). */
-  planReminded?: boolean;
+  /** Tool calls since the plan footer was last shown or the plan last written: a footer goes out every PLAN_REMINDER_TOOL_CALLS (see #planFooter). */
+  sinceFooter?: number;
   /** PI's next response may be a quiet acknowledgement; do not stream it before we know. */
   planReplyPending?: boolean;
   offeredNextSteps?: boolean;
@@ -3013,9 +3018,13 @@ export class SessionHost {
           },
           request: (request) => this.#requestApproval(liveRef.current, request),
           beforeHook: async (toolName, input) => (liveRef.current ? this.#hooksBeforeTool(liveRef.current, toolName, input) : {}),
-          afterHook: async (toolName, input, resultText, ok) => (liveRef.current
-            ? this.#hooksAfterTool(liveRef.current, toolName, input, resultText, ok, liveRef.current.record.branch ?? null)
-            : undefined),
+          afterHook: async (toolName, input, resultText, ok) => {
+            if (!liveRef.current) return undefined;
+            const replaced = await this.#hooksAfterTool(liveRef.current, toolName, input, resultText, ok, liveRef.current.record.branch ?? null);
+            // The plan reminder rides on the result: no steering, no extra turn.
+            const footer = ok ? this.#planFooter(record.id, toolName) : null;
+            return footer ? `${replaced ?? resultText}${footer}` : replaced;
+          },
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
           // A command that gives no timeout gets the default, so a hung one ends with a message the agent can act on.
@@ -4433,12 +4442,14 @@ export class SessionHost {
           return { text, images: imageBlocks(result.content), isError: (result as { isError?: boolean }).isError === true };
         }
         const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
+        // The plan reminder rides on the answer of a tool that is not a plan tool: no extra turn.
+        const footer = this.#planFooter(sessionId, name) ?? '';
         // Outside text (a page, another session's words) arrives in the same envelope PI sessions get.
         const live = this.#live.get(sessionId);
-        if (!live || !resultIsUntrusted(name)) return text;
+        if (!live || !resultIsUntrusted(name)) return text + footer;
         const source = sourceOf(name, (args ?? {}) as Record<string, unknown>);
         this.#markUntrusted(live, source);
-        return wrapUntrusted(text, source, nonceFor(live.runId ?? ''));
+        return wrapUntrusted(text, source, nonceFor(live.runId ?? '')) + footer;
       },
     };
    return record.sideOf ? coordination : combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
@@ -5442,22 +5453,20 @@ export class SessionHost {
   }
 
   /**
-   * The ways the plan a session shows the user goes out of date, all caught when a turn ends:
-   * - it did work and left todo steps open without touching the list, or wrote it early and never came back to it (the
-   *   usual "finished, but the header still shows pending steps");
+   * The ways the plan a session shows the user goes out of date that are still caught when a turn ends — one follow-up
+   * through the queue, never for a preset without the plan tools and never after a stopped turn:
    * - it changed the goal and left the old steps open (PlanWatch: one per changed goal);
-   * - it did work a plan should describe while showing no plan, or one whose goal is marked done or blocked, and never
-   *   touched the plan in that turn. Silence is invisible to PlanWatch, and a Workspace Master that marked its goal done and
-   *   then took four more requests left the header drawing a finished plan for hours.
-   * Either way it is one follow-up through the queue, at most once per prompt, never for a preset without the plan tools
-   * and never after a stopped turn.
+   * - a persistent lead session did work and left todo steps open without touching the list, at most once per prompt.
+   * Not caught any more: a turn that did work with no plan at all, or under a finished one. A list invented after the work
+   * is done helps nobody and costs a model call; the reminder footers (see #planFooter) and the note on the next request
+   * (planBeforeRequestNote) cover those without one.
    */
   #nudgeStalePlan(live: LiveSession, turn: TurnRecord | null): void {
     const work = live.turnWork ?? { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false };
     live.turnWork = null;
     if (live.canPlan === false) return;
     const changed = this.#planWatch(live.record.id).nudge(live.meta.plan);
-    const stale = live.planNudged
+    const stale = live.planNudged || !leadRole(live.record)
       ? null
       : stalePlanNudge(live.meta.plan, {
         toolCalls: Math.max(0, (turn?.toolCalls ?? 0) - (work.nextStepCalls ?? 0)),
@@ -5489,8 +5498,28 @@ export class SessionHost {
     const work = live?.turnWork;
     if (work) {
       work.sincePlan = 0;
+      work.sinceFooter = 0;
       work.wrotePlan = true;
     }
+  }
+
+  /** The agent itself wrote the plan: the CLI's `todos` table no longer overrides it. */
+  #markDirectPlan(sessionId: string): void {
+    const live = this.#live.get(sessionId);
+    if (live) live.directPlan = true;
+  }
+
+  /**
+   * Copilot's `sql` tool wrote its own `todos` table: show those rows in the header the way todo_write would, unless the
+   * agent has written the plan itself (then its list is the truth). Statements it cannot read change nothing.
+   */
+  #mirrorSqlTodos(live: LiveSession, query: unknown): void {
+    
+    if (typeof query !== 'string' || live.directPlan || live.canPlan === false || !/\btodos\b/i.test(query)) return;
+    const rows = new Map(live.sqlTodos ?? []);
+    if (!applyTodoSql(query, rows)) return;
+    live.sqlTodos = rows;
+    this.writeTodos(live.record.id, [...rows.values()]);
   }
 
   /** Records what the running turn did, for the plan reminders (when it ends, and while it runs). */
@@ -5502,60 +5531,40 @@ export class SessionHost {
   }
 
   /**
-   * A tool call started: the turn's clock counts it, and the plan counter says how far the turn has run since it last
-   * wrote the plan. A plan tool is not counted — it restarts the count itself when it writes (see #planWritten).
+   * A tool call started: the turn's clock counts it, and the plan counters say how far the turn has run since it last
+   * wrote the plan. A plan tool is not counted — it restarts the count itself when it writes (see #planWritten); that
+   * includes the engine's own tools as the Copilot CLI names them (`howlness-todo_write`).
    */
   #toolStarted(live: LiveSession, name: string): void {
     live.turn?.toolStart();
     if (!isBookkeepingTool(name)) live.lastReply = undefined;
     const work = live.turnWork;
-    if (!work || PLAN_TOOLS.has(name)) return;
+    if (!work || PLAN_TOOLS.has(name) || PLAN_TOOLS.has(ownMcpToolName(name) ?? '')) return;
     if (name === 'suggest_next_steps' || ownMcpToolName(name) === 'suggest_next_steps') {
       work.nextStepCalls = (work.nextStepCalls ?? 0) + 1;
       return;
     }
     work.sincePlan += 1;
-    this.#remindStalePlan(live);
-  }
-
-  /** Whether the agent asked the user something and is waiting: no reminder goes into that wait. */
-  #waitingForUser(live: LiveSession): boolean {
-    return live.questions.size > 0
-      || live.secrets.size > 0
-      || live.approvals.size > 0
-      || live.meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
-      || live.meta.secrets.some((request) => !request.answeredAt && !request.dismissedAt)
-      || live.meta.approvals.some((approval) => !approval.decision);
+    work.sinceFooter = (work.sinceFooter ?? 0) + 1;
   }
 
   /**
-   * The mid-turn plan reminder: after PLAN_REMINDER_TOOL_CALLS tools since the last plan write, with a step still open,
-   * the agent hears once in that turn what the header draws — as steering on PI, as a queued note on Copilot, whose CLI
-   * cannot take steering mid-turn. It never consumes `planNudged`, the once-per-prompt gate of the end-of-turn nudge: a
-   * reminder the agent ignores must still be caught when the turn ends.
+   * The mid-turn plan reminder: a one-line footer for the result of a tool the agent just ran, once
+   * PLAN_REMINDER_TOOL_CALLS tools have run since the plan was last written or the footer last shown, and again every
+   * PLAN_REMINDER_TOOL_CALLS after that. It rides on a result the model reads anyway — no steering, no turn of its own,
+   * no extra request — on PI (through the tool_result hook) and on Copilot (through the engine's MCP answers).
    */
-  #remindStalePlan(live: LiveSession): void {
-    const work = live.turnWork;
-    if (!work || work.planReminded || live.silentPlanTurn || live.canPlan === false) return;
-    if (work.sincePlan < PLAN_REMINDER_TOOL_CALLS) return;
-    // Never the last word of a turn: a stop in flight, an answer the hooks are judging, a question the user must answer.
-    if (!live.running || !live.turn || live.stopBy || live.hookSettling || this.#waitingForUser(live)) return;
+  #planFooter(sessionId: string, toolName: string): string | null {
+    const live = this.#live.get(sessionId);
+    const work = live?.turnWork;
+    const tool = ownMcpToolName(toolName) ?? toolName;
+    if (PLAN_TOOLS.has(tool) || tool === 'suggest_next_steps') return null;
+    if (!live || !work || live.silentPlanTurn || live.canPlan === false) return null;
+    if ((work.sinceFooter ?? 0) < PLAN_REMINDER_TOOL_CALLS) return null;
     const reminder = planReminder(live.meta.plan);
-    if (!reminder) return;
-    work.planReminded = true;
-    if (live.session) {
-      live.session.sendCustomMessage({
-        customType: 'plan-reminder',
-        // Never invite the quiet reply here: this steers into the middle of a real turn, and a model that read
-        // "reply exactly NO_REPLY" as permission ended the user's turn with an empty answer.
-        content: `<internal_plan_reminder>${reminder}\nThis is a mid-turn reminder, not a message to answer: do not reply to it and do not end your turn here. `
-          + 'Update the todo list if it changed (todo_tick or todo_write), then carry on with the user\'s request and write your final answer to the user at the end. '
-          + 'Never answer NO_REPLY while working on the user\'s request.</internal_plan_reminder>',
-        display: false,
-      }, { deliverAs: 'steer', triggerTurn: true }).catch(() => { work.planReminded = false; });
-      return;
-    }
-    (live.planReminders ??= []).push(reminder);
+    if (!reminder) return null;
+    work.sinceFooter = 0;
+    return `\n\n${reminder}`;
   }
 
   /**
@@ -6613,6 +6622,9 @@ export class SessionHost {
           this.#markUntrusted(live, sourceOf(started.name === 'webfetch' ? 'web_fetch' : started.name, started.args));
         }
         const images = this.#storeImages(event.images ?? []);
+        // The CLI's own todo table (its `sql` tool) is mirrored into the header, unless the agent writes the plan itself.
+        
+        if (started?.name === 'sql' && event.ok) this.#mirrorSqlTodos(live, started.args.query);
         // A failed call always says why; an engine-side refusal with no text still reads as one.
         const resultText = event.ok ? event.resultText : failedResultText(event.resultText);
         this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
@@ -8491,14 +8503,17 @@ export class SessionHost {
       artifacts: this.artifactTools(record.id),
       plan: {
         setGoal: (input) => {
+          this.#markDirectPlan(record.id);
           const result = this.setGoal(record.id, input);
           return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
         },
         writeTodos: (input) => {
+          this.#markDirectPlan(record.id);
           const result = this.writeTodos(record.id, input);
           return { plan: result.plan, text: `${result.text}\n\n${planResult(result.plan)}` };
         },
         tickTodo: (input) => {
+          this.#markDirectPlan(record.id);
           const result = this.tickTodo(record.id, input);
           return { plan: result.plan, text: planResult(result.plan) };
         },
