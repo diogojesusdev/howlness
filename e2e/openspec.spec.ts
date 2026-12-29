@@ -404,9 +404,9 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   // The side dock's own collapse toggle folds the panel away (6c8205b), and the strip brings it back. The toggle lives in
   // the dock's header, outside the column's own region. Checked before a stage runs: a change that starts waiting for the
   // user brings its progress forward, so a collapse during a running stage may be undone by design.
-  await page.getByRole('button', { name: 'Collapse the side panel', exact: true }).click();
+  await page.getByRole('button', { name: /^Collapse the .*panel$/ }).last().click();
   await expect(panel).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand the side panel', exact: true }).click();
+  await page.getByRole('button', { name: /^Expand the .*panel$/ }).click();
   await expect(panel).toBeVisible();
 
   // Next puts Apply's prompt in the draft; sending it starts Apply and selects the new session right here.
