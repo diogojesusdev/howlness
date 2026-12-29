@@ -17,4 +17,8 @@ const LINES: Record<string, string> = {
   Summary: 'Write a short summary of the change for other people.',
 };
 
-export const stageLine = (stage: string | null | undefined): string | null => (stage ? LINES[stage] ?? null : null);
+const BY_NAME = new Map(Object.entries(LINES).map(([name, line]) => [name.toLowerCase(), line]));
+
+/** By the stage's name, whatever its case (a check is listed as "Code Review"), or by a button that names it ("Run Code Review"). */
+export const stageLine = (stage: string | null | undefined): string | null =>
+  BY_NAME.get((stage ?? '').trim().toLowerCase().replace(/^(?:run|start) /, '')) ?? null;

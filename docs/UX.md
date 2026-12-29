@@ -203,10 +203,25 @@ the thing being read get emphasis.
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
-- **OpenSpec workspaces open on OpenSpec Overview, and it is the change graph.** The side panel's first tab draws every step of
-  every repo, with the next steps above it (ADR-0037; its Summary view is deprecated and not shown). A tab the user explicitly
-  picked stays selected for that workspace.
-- **All changes says what needs you across changes.** Beside OpenSpec Overview, the All changes tab lists every open
+- **An OpenSpec workspace opens on All changes; OpenSpec Overview beside it is the change graph** (ADR-0077, ADR-0037). A tab the
+  user explicitly picked stays selected for that workspace.
+- **An empty OpenSpec workspace asks one question.** No change and no session that ran: the Workspace Master's chat shows "What do
+  you want to change?" over its composer, and the side panel, change picker and other views wait (the views in More) until there is
+  work (`openspec/firstStart.ts`).
+- **A change says one line and offers one button.** OpenSpec Overview shows where the change stands in one sentence and the one
+  thing to do now; everything else is in "Other steps", with "Why these steps?". The order never differs between places: waiting
+  for the user, running, conflict, review comments, failing checks, next stage. Until GitHub answered, it says so and offers nothing.
+- **Rows never move by themselves.** Changes and sessions keep the order they were made in; attention is a mark on the row.
+- **A question is not repeated on the session that shows it.** While its session is open, the rail, the panel and the step do not
+  mark it again; everywhere else they do.
+- **Old content stays while new content loads.** Say "Updating…" beside it; never blank it. Repeated reads go through `keepFresh`
+  and the slow-read queue (`lib/slowReads.ts`), so a click always finds a free connection.
+- **Say the real reason.** When GitHub gives a message ("the account is locked due to a billing issue"), show that message. Checks
+  that never started are "did not start", never "failing", and no agent is offered to fix them.
+- **A stage name carries one plain sentence** wherever it can be started (`openspec/stageLines.ts`). A new built-in stage needs one.
+- **Optional tools do not warn.** A missing Jira address is marked only for a workspace that uses Jira.
+- **After the user's own Stop, Continue is the last thing in the chat** until they write something else.
+- **All changes says what needs you across changes.** The All changes tab lists every open
   change once, grouped by who moves it next: Needs you (a question, a tool to allow, a failure), Working, Ready for the
   next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
   the change in OpenSpec Overview. The count of sessions waiting for the user is on this tab, since it is about all changes.
@@ -308,8 +323,7 @@ the thing being read get emphasis.
   runs, the preview line and the source half keep the working look until the real link line appears. Linking is
   drag-and-drop only: there are no "Link to…" chips in the half's detail, no click-a-target path, and deliberately no
   keyboard path. There is no link form anywhere else.
-- **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
-  Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
+- **The reasons behind the steps unfold in place.** "Why these steps?" in "Other steps" opens them under the button, not in a
   floating panel over the graph.
 - **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local env
   and K8s env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
@@ -521,12 +535,13 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **The Copilot plan's usage is always in view, and small.** Beside the backend under the app's name: `(N% used)`, on every page, turning warning and then danger as it runs low (with the Copilot mark when the backend is another
   one). The exact figures and the reset date are in its tooltip. It is shown once, there (ADR-0073).
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
-  shows as a tab. OpenSpec validate is always in the row of an OpenSpec workspace, never under More.
+  shows as a tab. OpenSpec validate is under More: the change
+  carries its result as a badge that opens it (ADR-0077).
 - **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,
   Session artifacts what the open session published.
 - **The side panel appears only when it has something to show.** A folder workspace has no side panel (and no collapsed
   strip) until its open session publishes an artifact or a link opens one in the panel; its remembered open state and
-  picked tab apply when it appears. An OpenSpec workspace keeps the panel for OpenSpec Overview and All changes, with
+  picked tab apply when it appears. An OpenSpec workspace with work in it keeps the panel for All changes and OpenSpec Overview, with
   the Session artifacts tab only when the open session has something in it. Workspace artifacts stay in the Workspace
   artifacts view (ADR-0049).
 - **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.

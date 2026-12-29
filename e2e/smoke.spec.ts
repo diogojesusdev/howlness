@@ -226,7 +226,7 @@ test('an OpenSpec change shows its steps, and Next starts its stage', async ({ p
   const panel = openspecPanel(page);
   await expect(panel.getByRole('button', { name: /^Propose:/ })).toBeVisible(SLOW);
   const next = panel.locator('.os-next-btn').first();
-  await expect(next).toHaveText(/Next: .*Review/, SLOW);
+  await expect(next).toHaveText(/Review/, SLOW);
   await next.click();
   await expect(composer(page)).toContainText('Work on change smoke-change', SLOW);
   await send(page).click();

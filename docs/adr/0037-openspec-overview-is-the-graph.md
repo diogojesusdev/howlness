@@ -1,6 +1,6 @@
 # ADR-0037: OpenSpec Overview is the change graph alone; its Summary is deprecated
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0077)
 - **Date:** 2026-12-22
 - **Sources:** the user's request of 2026-12-22: "on openspec workspaces, make the openspec overview summary tab hidden completely. we are deprecating it in favor of the graph!"; supersedes ADR-0032.
 

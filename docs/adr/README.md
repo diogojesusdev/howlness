@@ -99,9 +99,10 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0076](0076-agents-manage-the-code-repos-of-a-change.md) | Agents manage the code repos of a change, and Open PR asks for its permission first | Accepted | 2026-12-29 |
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
-| [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted | 2026-12-22 |
+| [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted (superseded in part by ADR-0077) | 2026-12-22 |
 | [0060](0060-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
-| [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted | 2026-12-26 |
+| [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077) | 2026-12-26 |
+| [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted | 2026-12-29 |
 | [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Superseded by ADR-0073 | 2026-12-28 |
 | [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Accepted | 2026-12-28 |
 

@@ -146,7 +146,7 @@ test('the change picker says "needs you" when a session of the change asks a que
   await openScope(page, 'openspec-needs-store');
   const panel = openspecPanel(page);
   await pickChange(page, 'add-dark-mode');
-  await expect(panel.locator('.os-needs-badge')).toHaveCount(0);
+  await expect(panel.locator('.cg-now.needs')).toHaveCount(0);
 
   // A stage session of harden-auth asks a question while add-dark-mode is shown.
   await pickCodeRepo(scope.id, 'harden-auth', path.join(path.dirname(workspace), 'openspec-needs-store'));
@@ -159,5 +159,5 @@ test('the change picker says "needs you" when a session of the change asks a que
   // The chip picks that change for the column, which says it needs you.
   await other.click();
   await expect(panel.locator('.os-change-title')).toHaveAttribute('data-tip', /changes\/harden-auth$/);
-  await expect(panel.locator('.os-change-title .os-needs-badge')).toHaveText(/needs you/);
+  await expect(panel.locator('.cg-now')).toHaveText(/Waiting for your answer/);
 });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { PrepareReposResult } from '../packages/protocol/src/index';
-import { changeGroup, openspecPanel, pickChange, showGraph } from './change-picker';
+import { changeGroup, openspecPanel, pickChange, showGraph, showOverview } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -210,8 +210,9 @@ test('the OpenSpec Overview column shows a store\'s change, its tasks, its delta
   await expect(filesTab(page)).toBeVisible();
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
-  // The tab carries the needs-you badge when a session waits, which is part of its accessible name.
-  await expect(page.getByRole('tab', { name: /^OpenSpec Overview/ })).toHaveAttribute('aria-selected', 'true');
+  // A store lands on All changes; the picked change is one tab away (ADR-0077).
+  await expect(page.getByRole('tab', { name: /^All changes/ })).toHaveAttribute('aria-selected', 'true');
+  await showOverview(page);
   // The progress tab is hidden: the Overview is the side panel's one OpenSpec tab.
   await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
@@ -342,7 +343,8 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   // the session starts when that prompt is sent -- here at once, and in the Sessions tab.
   await pickChange(page, 'add-dark-mode');
   const next = panel.locator('.os-next-btn');
-  await expect(next).toHaveText(/Next: .*Review/);
+  await expect(next).toHaveText(/Review/);
+  await expect(panel.locator('.cg-lead-line')).toContainText('Check the plan for gaps');
   await next.click();
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
@@ -354,14 +356,14 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   const row = page.locator('.hz-sess', { has: page.locator('.hz-sess-stage', { hasText: /^Review$/ }) });
   await expect(row.getByRole('button', { name: 'Review · add-dark-mode', exact: true })).toBeVisible();
 
-  // Review is now running: its Next button keeps its place with the running sheen and opens that session.
-  await expect(panel.locator('.os-next-btn')).toHaveClass(/is-running/);
-  await expect(panel.locator('.os-next-btn')).toHaveAttribute('data-tip', /already running/);
+  // Review is now running in the session on screen: the line says so, and no button offers to open what is open.
+  await expect(panel.locator('.cg-now')).toContainText(/Review|Working|running/i);
+  await expect(panel.locator('.os-next-btn')).toHaveCount(0);
 
   // gated-change has tasks but its review says REVISE: Next is the Review that fixes it, with the verdict as its reason.
   await pickChange(page, 'gated-change');
-  await expect(panel.locator('.cg-next-lead')).toHaveText(/Next: Fix the review findings/);
-  await expect(panel.locator('.cg-next-lead')).toHaveAttribute('data-tip', /review verdict is REVISE/);
+  await expect(panel.locator('.cg-next-lead')).toHaveText(/Fix the review findings/);
+  await expect(panel.locator('.cg-now')).toContainText(/review verdict is REVISE/);
   // The Review step's own panel says the gate is closed and offers the override.
   await panel.getByRole('button', { name: /^Review:/ }).click();
   await expect(panel.locator('.ws-lock-row')).toContainText('Apply is locked: the review verdict is REVISE: fix the findings and run Review again');
@@ -385,8 +387,8 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
 
   const panel = openspecPanel(page);
-  await expect(panel).toBeVisible();
   await pickChange(page, 'harden-auth');
+  await expect(panel).toBeVisible();
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
   await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
 
@@ -593,4 +595,27 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await expect(page.locator('.hl-tooltip')).toHaveText('1 uncommitted file');
   await expect(row.locator('.os-repo-state')).toHaveCount(0);
   await expect(row).not.toContainText('uncommitted');
+});
+
+test('a store nobody worked in opens on one question, and the rest comes with the first change', async ({ page }, testInfo) => {
+  const dir = path.join(path.dirname(workspace), `openspec-first-start-${testInfo.retry}`);
+  fs.mkdirSync(path.join(dir, 'openspec', 'changes'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+  await addScope(dir);
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, path.basename(dir));
+  await expect(page.getByRole('heading', { name: 'What do you want to change?' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  await expect(views(page).getByRole('button', { name: 'Source control' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /^All changes/ })).toHaveCount(0);
+  // Nothing is out of reach: the other views wait in More.
+  await views(page).getByRole('button', { name: /^More views/ }).click();
+  await expect(page.getByRole('menuitem', { name: /^Source control/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const change = path.join(dir, 'openspec', 'changes', 'first-change');
+  fs.mkdirSync(change, { recursive: true });
+  fs.writeFileSync(path.join(change, 'proposal.md'), '# First change\n\n## Why\n\nTo begin.\n');
+  await expect(page.getByRole('tab', { name: /^All changes/ })).toBeVisible();
+  await expect(views(page).getByRole('button', { name: 'Source control' })).toBeVisible();
 });

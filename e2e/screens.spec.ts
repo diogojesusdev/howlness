@@ -3,7 +3,7 @@ import { openView } from './tabs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { changeGroup, changeLabels, openspecPanel, pickChange, showChangeGroups } from './change-picker';
+import { changeGroup, changeLabels, openspecPanel, pickChange, showChangeGroups, showOverview } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -173,12 +173,12 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.length).toBeGreaterThanOrEqual(3);
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
-  // The store: the same views plus OpenSpec validate, always in the row, and Retro under More; the change itself lives in the Sessions tab's column.
+  // The store: the same views, with OpenSpec validate and Retro under More (the change carries validation as a badge); the change itself lives in the Sessions tab's column.
   // Its Files tab is called OpenSpec artifacts.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
   expect(store).toContain('OpenSpec artifacts');
-  await expect(views(page).getByRole('button', { name: 'OpenSpec validate', exact: true })).toBeVisible();
+  await expect(views(page).getByRole('button', { name: 'OpenSpec validate', exact: true })).toHaveCount(0);
   expect(store).toContain('Retro');
   expect(store).toContain('OpenSpec validate');
 
@@ -189,6 +189,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
+  await showOverview(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   // The Overview is the graph alone: its Summary is deprecated and no longer shown (ADR-0037).
   await expect(panel.getByRole('radio', { name: 'Summary' })).toHaveCount(0);
@@ -271,6 +272,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   const panel = openspecPanel(page);
+  await showOverview(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
   for (const name of ['OpenSpec artifacts', 'OpenSpec validate', 'Retro']) {

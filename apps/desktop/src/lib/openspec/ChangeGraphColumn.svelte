@@ -197,12 +197,14 @@ $effect(() => {
   if (!name) return;
   // Never blank on a change switch or a remount: the last reads of this change stay drawn until new ones land.
   repos = lastSeen<ChangeReposData>(cacheKey('repos', id, name));
-  report = lastSeen<ChangeReport>(cacheKey('report', id, name));
-  next = lastSeen<ChangeNextSteps>(cacheKey('next', id, name));
+  // Into plain values first: reading back the state this effect sets would run it again, forever.
+  const [knownReport, knownNext] = [lastSeen<ChangeReport>(cacheKey('report', id, name)), lastSeen<ChangeNextSteps>(cacheKey('next', id, name))];
+  report = knownReport;
+  next = knownNext;
   env = lastSeen<LocalEnvStatus>(cacheKey('env', id, name));
   checks = lastSeen<ChecksReport>(cacheKey('checks', id, name));
   related = lastSeen<RelatedPrsData>(cacheKey('related', id, name));
-  factsRead = !!next && !!report;
+  factsRead = !!knownNext && !!knownReport;
 });
 
 // The panel's own facts (repos, next steps, env, checks, report, related PRs) load once the change's detail is in.
@@ -303,6 +305,8 @@ const now = $derived.by(() => {
   const row = summary ? boardRow(summary, detail, store.sessionIndex.all.filter((session) => session.scopeId === scopeId && store.sessionIndex.change(session) === summary.id)) : null;
   return changeNow({ row, steps: nextChoices, settled: factsRead, report, archived: !!detail?.archived, openId: store.sessionId });
 });
+/** What the main button's stage does, in plain words. */
+const leadLine = $derived(now.button?.kind === 'step' ? stageLine(now.button.step.stage ?? now.button.step.label) : null);
 const nextHasWarning = $derived(!!next?.invalidations.some((item) => item.state !== 'fresh'));
 let nextWhyOpen = $state(false);
 $effect(() => {
@@ -852,12 +856,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#snippet children()}
                 {#each now.others as option, index (index)}
                   <MenuItem immediate disabled={!canStart(option)} title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined}
-                    onclick={() => void runNext(option)}><span class="cg-step-name">{option.label}{#if stageLine(option.stage)}<span class="cg-step-line">{stageLine(option.stage)}</span>{/if}</span>{#if option.scope === 'change'}<span class="cg-next-wide">all repos</span>{/if}</MenuItem>
+                    onclick={() => void runNext(option)}><span class="cg-step-name">{option.label}{#if stageLine(option.stage ?? option.label)}<span class="cg-step-line">{stageLine(option.stage ?? option.label)}</span>{/if}</span>{#if option.scope === 'change'}<span class="cg-next-wide">all repos</span>{/if}</MenuItem>
                 {/each}
                 <MenuItem onclick={() => (nextWhyOpen = !nextWhyOpen)}>Why these steps?</MenuItem>
               {/snippet}
             </MenuButton>
           {/if}
+          {#if leadLine}<span class="cg-step-line cg-lead-line">{leadLine}</span>{/if}
           {#if nextWhyOpen}
             <div class="cg-next-reasons" class:warn={nextHasWarning}>
               <div class="cg-next-reasons-head"><span class="cg-next-reasons-title">Why these steps</span><IconButton quiet size="sm" action="close" label="Close" onclick={() => (nextWhyOpen = false)} /></div>
@@ -1051,7 +1056,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .cg-next .cg-next-lead.ws-next-btn { flex: none; box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding: 0 12px; font-size: var(--type-hint); line-height: 1.15; align-items: center; }
   .cg-step-name { display: grid; min-width: 0; text-align: left; }
+  .cg-step-name .cg-step-line { max-width: 260px; }
   .cg-step-line { display: block; font-size: var(--type-hint); font-weight: 400; line-height: 1.4; color: var(--faint); white-space: normal; }
+  .cg-lead-line { flex-basis: 100%; }
   .cg-step-beside { flex: 1 1 160px; min-width: 0; }
   .cg-valid { display: inline-flex; align-items: center; justify-self: start; gap: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--type-hint); color: var(--muted); cursor: pointer; }
   .cg-valid:hover { color: var(--text); text-decoration: underline; }

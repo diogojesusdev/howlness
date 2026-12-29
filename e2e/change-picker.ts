@@ -42,8 +42,15 @@ export async function showChangeGroups(page: Page): Promise<void> {
   await expect(changeGroups(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
+/** Brings the side panel's OpenSpec Overview tab forward: a workspace opens on All changes. */
+export async function showOverview(page: Page): Promise<void> {
+  const tab = page.getByRole('tab', { name: /^OpenSpec Overview/ });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+}
+
 /** Waits for the change graph, which is all OpenSpec Overview shows (ADR-0037). */
 export async function showGraph(page: Page): Promise<void> {
+  await showOverview(page);
   await expect(openspecPanel(page).getByRole('radio', { name: 'Summary' })).toHaveCount(0);
   await expect(openspecPanel(page).locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
 }
@@ -53,8 +60,8 @@ export async function showGraph(page: Page): Promise<void> {
  * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
 export async function pickChange(page: Page, name: string): Promise<void> {
-  // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on OpenSpec
-  // Overview, the side panel's one OpenSpec tab now that progress is hidden.
+  // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on All
+  // changes (ADR-0077); the picked change is drawn in the tab beside it.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
   await showChangeGroups(page);
   const group = changeGroup(page, name);
@@ -64,6 +71,7 @@ export async function pickChange(page: Page, name: string): Promise<void> {
   // The rail can still be moving (another card expanding) when the click lands, so it is clicked until the pick shows.
   await expect(async () => {
     await group.click();
+    await showOverview(page);
     await expect(openspecPanel(page).locator('.os-change-title'))
       .toHaveAttribute('data-tip', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 15_000 });
   }).toPass({ timeout: 45_000 });
