@@ -41,7 +41,9 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       + 'relative to the working folder or absolute). Publishing again with the same id updates it; passing id + open: true with no content/path '
       + 'opens that existing artifact in the right-side panel. If the user or another '
       + 'session changed it since you last wrote it, pass the etag you read with read_artifacts, after taking their change into '
-      + 'account. Link it in your reply as [title](howlness:artifact/<id>). Not for code changes, short answers or logs. '
+      + 'account. Link it in your reply as [title](howlness:artifact/<id>). Not for code changes, short answers or logs, and not for routine UI '
+      + 'before/after or verification screenshots: show those in the chat with ui_screenshot, and publish a screenshot only when the '
+      + 'user explicitly asks; artifacts are for standalone deliverables (HTML canvases, mockups, visual concepts, reports, plans, specs). '
       + 'It is the user\'s surface, not a mailbox: publish only what they will read, open or interact with — never a note to '
       + 'yourself or to another session (a handover goes in the prompt or message_session you send, and lasting knowledge in '
       + 'the repo). The list is finite and only the user can clear it.',

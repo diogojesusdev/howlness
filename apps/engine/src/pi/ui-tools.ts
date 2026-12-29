@@ -243,7 +243,9 @@ export function createUiTools(ctx: UiToolContext): ToolDefinition<any>[] {
       label: 'Screenshot the page',
       description:
         'Take a PNG of the page (or one element) and attach it to the conversation so the user sees what you see. '
-        + 'Use it to judge layout/visual changes, or when showing the result is the point. Prefer ui_snapshot for reading text.',
+        + 'Use it to judge layout/visual changes, or when showing the result is the point. Prefer ui_snapshot for reading text. '
+        + 'It already shows the screenshot directly in the chat output: do not also publish routine verification or before/after '
+        + 'screenshots with publish_artifact unless the user explicitly asks.',
       promptSnippet: 'ui_screenshot: attach a screenshot of the page or element to the conversation.',
       parameters: schema({
         ref: { type: 'string', description: 'Element ref to capture instead of the whole viewport.' },

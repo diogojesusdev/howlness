@@ -91,7 +91,9 @@ export const ARTIFACT_GUIDANCE = [
   + 'opens automatically in the right-side panel with window.howlness injected for two-way session & workspace communication), visual concepts and design '
   + 'options (images, SVG), mockups, reports, plans, specs, analyses and reviews. Always prefer it for those over writing a file into the repo or a scratch '
   + 'folder and linking to it: the user cannot open such links, and they must never land in the repo. Real source changes, '
-  + 'tests, docs and config the project keeps stay ordinary files in the repo.',
+  + 'tests, docs and config the project keeps stay ordinary files in the repo. Routine UI before/after and verification screenshots are not artifacts: '
+  + 'show them directly in the chat (ui_screenshot) and publish one only when the user explicitly asks; reserve artifacts for standalone deliverables '
+  + 'such as HTML canvases, mockups, visual concepts, reports, plans, specs and reviews.',
   'Live HTML canvases: any .html artifact has window.howlness pre-loaded to talk both ways with sessions and the workspace — send or queue prompts '
   + '(howlness.sendPrompt(text, { mode: "queue" | "now" | "steer", sessionId? }) or <button data-howl-prompt="...">), send structured UI state (howlness.sendState(data, prompt)), '
   + 'read session chat history & plans (await howlness.getSession(id?), await howlness.getHistory(id?)), inspect or drive workspace sessions '
@@ -123,7 +125,8 @@ export const NOTES_GUIDANCE = 'This repo/folder has "My Notes": the user\'s own 
 export const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
   + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
   + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
-  + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it (screenshots appear in the chat).';
+  + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it. A ui_screenshot already shows in the chat, '
+  + 'so do not also publish routine before/after or verification screenshots with publish_artifact unless the user explicitly asks.';
 
 
 /**

@@ -54,8 +54,10 @@ Do not skip to editing: most UI rework in this repo came from code written befor
 
 ## 4. Report
 
-Follow `AGENTS.md`'s report shape. Name the pattern you copied in the technical details. Attach or reference the final
-screenshots (default and narrow) so the user reviews a picture, not a guess. If the user corrects something that
+Follow `AGENTS.md`'s report shape. Name the pattern you copied in the technical details. Show the final screenshots (default and
+narrow) directly in the chat with `ui_screenshot`, so the user reviews a picture, not a guess. Do not publish routine
+before/after or verification screenshots as session or workspace artifacts unless the user asks; artifacts are for
+standalone deliverables such as mockups and reports. If the user corrects something that
 `docs/UX.md` does not cover, add the rule there in the same change.
 
 Run the guards before you commit: `npx vitest run --config vitest.config.ts src/lib/ui src/lib/theme src/lib/actions.test.ts` from
