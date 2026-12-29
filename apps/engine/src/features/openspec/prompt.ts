@@ -19,6 +19,25 @@ const commitRule = (info: ChangePlace, change: string): string => (info.shared
   : 'This folder is shared by every change of the workspace. ')
   + `When you commit specs, add openspec/changes/${change}/ (and the main specs you synced) by path, never \`git add -A\` or \`git add .\`: files of another change must not end up in your commit.`;
 
+/**
+ * The prepared-checks rule, one source for every OpenSpec session (ADR-0084): a workspace's checks are stages with their own
+ * prompts, gates and results, so a review, quality pass, E2E validation or SonarQube run is that stage, never an inline copy.
+ * `NEXT_CHECKS` is what every session may offer; `CHECK_DELEGATION` is what a lead does when the user asks for one.
+ */
+export const NEXT_CHECKS = 'PREPARED CHECKS: this workspace has prepared check stages (Code review, Code quality, E2E Validation, SonarQube, and any custom check). '
+  + 'Offer the one that fits through suggest_next_steps with its typed action (openspec_code_review, openspec_code_quality, openspec_sonarqube, or openspec_stage with stage "E2E Validation" or a custom check\'s name), '
+  + 'whenever one has not run or is stale once the change has code (the "Suggested next" list of openspec_status says which): above all after Apply, Update change or another check, so E2E Validation follows a Code review. '
+  + 'Put the scope in the action\'s `notes` when the user wants a narrow one ("only the uncommitted changes", "only repo X"). send_prompt and run_check are for work no stage covers.';
+
+export const CHECK_DELEGATION = (tools: boolean): string => 'PREPARED CHECKS: a check is a stage like any other, so a read-only check is delegated too. '
+  + (tools
+    ? 'When the user asks for a review, a quality, lint or test pass, an E2E or UI validation, a SonarQube run or any check an enabled stage covers, even a narrow one ("only the uncommitted changes", "only repo X"), start that stage with openspec_run_stage and put the scope in `notes`. '
+      + '"Code Review" in the status is the merged check (quality, then review): start its stages by their own names, "Code quality" and "Code review", one per turn. '
+    : 'When the user asks for a review, a quality, lint or test pass, an E2E or UI validation, a SonarQube run or any check an enabled stage covers, tell them which stage to start from the OpenSpec panel and with what scope. ')
+  + 'The prepared stage is the review: do not load the code-review or pr-review skill, read the diff to judge it or write a review yourself; reading a file to answer a factual question stays yours. '
+  + 'A suggested check is a typed step (suggest_next_steps with openspec_code_review, openspec_code_quality, openspec_sonarqube or openspec_stage, plus `notes` when scoped): a send_prompt step would land back in this session. '
+  + 'STOP BEFORE APPLY still decides when: never start a check on your own initiative; offer it, and run it when the user asks.';
+
 export function openspecGuidance(info: ChangePlace, tag: OpenSpecSessionTag): string {
   const folder = `openspec/changes/${tag.change}/`;
   return [
@@ -36,6 +55,7 @@ export function openspecGuidance(info: ChangePlace, tag: OpenSpecSessionTag): st
     'When the folder has the "Local env" stage (it is one of the stages the OpenSpec panel can start), offer it as a next step (suggest_next_steps) once Apply or Update change wrote code a person can run or see, '
       + 'and always before you suggest committing, pushing or opening a pull request, so the user can try the change locally first. Skip it for changes with nothing to run (docs, specs only).',
     NEXT_STEPS_PINNED,
+    NEXT_CHECKS,
     'The openspec CLI (`openspec status`, `openspec validate <change>`) and the store\'s openspec-* skills are the reference for the file formats.',
   ].filter(Boolean).join('\n');
 }
@@ -69,7 +89,8 @@ Use this when the user asks how to run, test or call something locally: a servic
 
 export function openspecStoreNote(info: OpenSpecInfo): string {
   return `This folder is an OpenSpec root${info.storeId ? ` (planning store "${info.storeId}")` : ''}: changes live in openspec/changes/<id>/ and specs in openspec/specs/. `
-    + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker.';
+    + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker. '
+    + 'For a review, a quality or test pass, an E2E validation or a SonarQube run of a change, prefer the workspace\'s prepared check stages (OpenSpec panel; Code review, Code quality, E2E Validation, SonarQube) to doing it by hand, and offer them through suggest_next_steps with their typed openspec_* actions rather than send_prompt.';
 }
 
 /** Told to a session a lead (Change Master, Workspace Master) started: it decides on its own and keeps the user's attention for what only they can settle. */
@@ -120,7 +141,7 @@ export function changeMasterInstruction(info: ChangePlace, change: string, optio
     archived
       ? `You are the Change Master of the archived OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about what this change delivered and what follow-ups remain. It is archived: its stages cannot run and its files are read-only.`
       : `You are the Change Master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
-        + 'Other sessions (Propose, Review, Apply, E2E Validation, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work: sessions do. Reading the change and answering the user is yours; anything that changes something goes to a session.',
+        + 'Other sessions (Propose, Review, Apply, E2E Validation, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work: sessions do. Reading the change and answering the user is yours; anything that changes something goes to a session, and so does every check (review, quality, E2E, SonarQube), read-only ones included.',
     `You own everything inside this change. Work outside it (another change, a new change, anything across the workspace) is not yours: ${options.tools ? 'hand it to the workspace\'s Workspace Master with message_workspace_master, say so to the user in one line, and carry on with your own change' : 'tell the user it belongs to the workspace\'s Workspace Master'}.`,
     options.tools
       ? `Call openspec_status when the turn needs the live state of the change (stage, sessions, pull requests, CI, worktree paths): a status update, choosing or starting the next stage, checking whether a session finished or needs the user. Then trust it over your memory of earlier turns. It reads git, pull requests and CI across the repos and can take many seconds, so skip it when the question is answered by the conversation, by the change's files in openspec/changes/${change}/ or the main specs in openspec/specs/, or by a quick read-only git command (counting changed files, reading a diff, a follow-up on something you already checked). If something may have changed, check it instead of guessing, and say what you could not check.`
@@ -145,6 +166,7 @@ export function changeMasterInstruction(info: ChangePlace, change: string, optio
         : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.'),
     archived ? '' : APPLY_NEEDS_THE_USER,
     archived ? '' : NEVER_RUN_CHECKS_HERE,
+    archived ? '' : CHECK_DELEGATION(options.tools),
     options.tools && !archived ? MASTER_STEP_RULE : '',
     archived
       ? 'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: this change is archived and its stages are closed.'
@@ -152,6 +174,7 @@ export function changeMasterInstruction(info: ChangePlace, change: string, optio
     archived ? '' : 'When the code a person can run or see is written, and before the user commits, pushes or opens a pull request, point out the "Local env" stage (when openspec_status lists it among the stages that can start) so they can try the change locally first. Skip it for changes with nothing to run.',
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
     options.tools ? NEXT_STEPS_PINNED : '',
+    archived ? '' : NEXT_CHECKS,
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     statusGuidance(change, options.tools),
     STOPPED_REPORT,
@@ -218,6 +241,9 @@ export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools:
     NEVER_RUN_CHECKS_HERE,
     options.tools ? MASTER_STEP_RULE : '',
     'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its Change Master, never ask it to implement or apply unless the user did, and when they did, quote their words so the Change Master knows Apply was asked for.',
+    options.tools
+      ? 'PREPARED CHECKS: a review, quality or test pass, E2E validation or SonarQube run of a change is a prepared stage of that change, so it goes to its Change Master with message_change_master (it runs the stage, scope included: "only the uncommitted changes"). Never load the code-review or pr-review skill, or read a diff to judge it, yourself.'
+      : 'PREPARED CHECKS: a review, quality or test pass, E2E validation or SonarQube run of a change is a prepared stage of that change: tell the user which Change Master runs it, rather than doing it by hand.',
     options.tools ? WORKSPACE_STATUS : '',
     options.tools ? WORKSPACE_MASTER_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',

@@ -46,7 +46,8 @@ export const LEAD_DELEGATION_GUIDANCE = 'Delegate early, so the user keeps talki
 /** Shared by every backend, like the other harness guidance: before non-trivial work, consult the patterns skill. */
 export const ORCHESTRATION_GUIDANCE = 'Before non-trivial design, delegation, verification or review work, consult the orchestration-patterns skill: '
   + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), when each fits and how to run it today (five have a native run_approach executor, verbatim-instructions is an instruction rule, and super-team-loop composes the native executors). '
-  + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Split independent parts across agents; keep sequential and small work in one thread.';
+  + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Split independent parts across agents; keep sequential and small work in one thread. '
+  + 'In an OpenSpec workspace, a review or check of a change (Code review, Code quality, E2E Validation, SonarQube) is that change\'s prepared stage; these patterns are for work no stage covers.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',

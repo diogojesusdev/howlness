@@ -60,7 +60,7 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       return;
     case 'stage':
       // A stage prompt is edited before it starts: the composer holds it, nothing is created yet.
-      await openStageDraft(store.scopeId ?? '', changeOf(effect), effect.stage);
+      await openStageDraft(store.scopeId ?? '', changeOf(effect), effect.stage, effect.notes);
       return;
     case 'stage_next': {
       const change = changeOf(effect);

@@ -60,8 +60,12 @@ export const OPENSPEC_STAGE_ACTIONS = {
 } as const;
 export type OpenSpecStageActionKind = keyof typeof OPENSPEC_STAGE_ACTIONS;
 
+const NOTES_PARAM = {
+  notes: { type: 'string', max: 2000, description: 'Scope or instructions for the stage, e.g. only the uncommitted changes, or one repo; shown prefilled in the stage composer.' },
+} as const;
+
 function stageSpec(label: string, icon: string, summary: string) {
-  return { label, icon, summary, params: CHANGE_PARAM };
+  return { label, icon, summary, params: { ...CHANGE_PARAM, ...NOTES_PARAM } };
 }
 
 export const NEXT_ACTION_SPECS = {
@@ -90,6 +94,7 @@ export const NEXT_ACTION_SPECS = {
     params: {
       stage: { type: 'string', required: true, max: 60, description: 'Stage name, e.g. apply.' },
       change: { type: 'string', max: 120, description: 'The change id; default: the change of this session.' },
+      ...NOTES_PARAM,
     },
   },
   run_check: {
@@ -135,7 +140,7 @@ export const NEXT_ACTION_SPECS = {
   openspec_review: stageSpec('Review', 'search', 'Start a review of the change\'s proposal (Propose step) in a fresh session.'),
   openspec_open_pr: stageSpec('Open PR', 'git-pull-request', 'Start the Open PR stage: write the PR description and open the pull request.'),
   openspec_sonarqube: stageSpec('SonarQube', 'shield-check', 'Start the SonarQube analysis of the change (only when the folder turned that check on).'),
-  openspec_next_stage: stageSpec('Next stage', 'arrow-right', 'Start whichever stage the change panel recommends next (use it when unsure which stage is next).'),
+  openspec_next_stage: { label: 'Next stage', icon: 'arrow-right', summary: 'Start whichever stage the change panel recommends next (use it when unsure which stage is next).', params: CHANGE_PARAM },
   openspec_relink_services: {
     label: 'Re-link k8s services',
     icon: 'link-2',
@@ -189,13 +194,14 @@ export const OFFERED_ACTION_KINDS = NEXT_ACTION_KINDS.filter((kind) => !(NEXT_AC
 export type NextAction =
   | { kind: 'send_prompt'; prompt: string }
   | { kind: 'start_session'; prompt: string; title?: string; model?: string; preset?: string; worktree?: boolean }
-  | { kind: 'openspec_stage'; stage: string; change?: string }
+  | { kind: 'openspec_stage'; stage: string; change?: string; notes?: string }
   | { kind: 'run_check'; check: NextActionCheck }
   | { kind: 'commit_and_push'; message?: string }
   | { kind: 'open_pr'; title?: string; draft?: boolean }
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
-  | { kind: OpenSpecStageActionKind | 'openspec_open_change' | 'openspec_relink_services'; change?: string }
+  | { kind: Exclude<OpenSpecStageActionKind, 'openspec_next_stage'>; change?: string; notes?: string }
+  | { kind: 'openspec_next_stage' | 'openspec_open_change' | 'openspec_relink_services'; change?: string }
   | { kind: 'openspec_mark_deployed'; repo: string; change?: string }
   | { kind: 'capability'; target: CapabilityTarget; name: string; state: string; scope_id?: string }
   | { kind: 'open_url'; url: string };
@@ -278,7 +284,7 @@ function actionFields(kind: string, spec: NextActionSpec, raw: Record<string, un
 export type NextEffect =
   | { type: 'message'; text: string }
   | { type: 'session'; prompt: string; title?: string; model?: string; preset?: string; worktree?: boolean }
-  | { type: 'stage'; stage: string; change?: string }
+  | { type: 'stage'; stage: string; change?: string; notes?: string }
   /** The stage the change panel recommends next. */
   | { type: 'stage_next'; change?: string }
   | { type: 'open_change'; change?: string }
@@ -314,7 +320,7 @@ export function resolveNextAction(action: NextAction): NextEffect {
         ...(action.worktree ? { worktree: true } : {}),
       };
     case 'openspec_stage':
-      return { type: 'stage', stage: action.stage, ...(action.change ? { change: action.change } : {}) };
+      return { type: 'stage', stage: action.stage, ...(action.change ? { change: action.change } : {}), ...(action.notes ? { notes: action.notes } : {}) };
     case 'run_check':
       return { type: 'message', text: `${CHECK_PROMPT[action.check]} and report the result. If something fails, show the failure and wait for me: do not change code unless I ask.` };
     case 'commit_and_push':
@@ -346,7 +352,7 @@ export function resolveNextAction(action: NextAction): NextEffect {
     case 'openspec_review':
     case 'openspec_open_pr':
     case 'openspec_sonarqube':
-      return { type: 'stage', stage: OPENSPEC_STAGE_ACTIONS[action.kind], ...(action.change ? { change: action.change } : {}) };
+      return { type: 'stage', stage: OPENSPEC_STAGE_ACTIONS[action.kind], ...(action.change ? { change: action.change } : {}), ...(action.notes ? { notes: action.notes } : {}) };
     case 'open_session':
       return { type: 'open_session', sessionId: action.session_id };
     case 'send_message':

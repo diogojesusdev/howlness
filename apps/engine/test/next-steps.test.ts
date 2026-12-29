@@ -175,6 +175,15 @@ describe('openspec actions', () => {
     expect(resolveNextAction({ kind: 'openspec_open_pr', change: 'c' })).toEqual({ type: 'stage', stage: 'Open PR', change: 'c' });
     expect(resolveNextAction({ kind: 'openspec_next_stage' })).toEqual({ type: 'stage_next' });
   });
+
+  it('carry a scope as notes: parsed, bounded and resolved into the stage effect, and part of the key', () => {
+    const parsed = parseNextAction({ kind: 'openspec_code_review', change: 'c', notes: '  Only the uncommitted changes.  ' });
+    expect(parsed).toEqual({ ok: true, action: { kind: 'openspec_code_review', change: 'c', notes: 'Only the uncommitted changes.' } });
+    expect(resolveNextAction(parsed.ok ? parsed.action : { kind: 'openspec_next_stage' })).toEqual({ type: 'stage', stage: 'Code review', change: 'c', notes: 'Only the uncommitted changes.' });
+    expect(resolveNextAction({ kind: 'openspec_stage', stage: 'E2E Validation', notes: 'repo api' })).toEqual({ type: 'stage', stage: 'E2E Validation', notes: 'repo api' });
+    expect(parseNextAction({ kind: 'openspec_stage', stage: 'E2E Validation', notes: 'x'.repeat(2001) })).toMatchObject({ ok: false });
+    expect(nextActionKey({ kind: 'openspec_code_review', notes: 'a' })).not.toBe(nextActionKey({ kind: 'openspec_code_review' }));
+  });
 });
 
 describe('pinNextSteps', () => {

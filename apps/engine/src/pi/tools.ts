@@ -691,7 +691,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'A `hint` says what the step will do and where it runs, in one sentence. '
         + 'Give steps that are options of the same decision the same `group`: selecting one clears its siblings, so the user picks exactly one of them. '
         + 'Offer a block only when the reply genuinely leaves a choice; 1 to 3 steps is usually enough, and alternative branches are separate steps the user picks one of, not things to pick together. '
-        + '\nThe openspec_* kinds only work in a folder that uses OpenSpec; offer the stage that fits where the change stands (e.g. code review and code quality after Apply, open PR once checks are green).',
+        + '\nThe openspec_* kinds only work in a folder that uses OpenSpec; offer the stage that fits where the change stands (e.g. code review and code quality after Apply, E2E Validation after a code review, open PR once checks are green). '
+        + 'In an OpenSpec workspace, a check (Code review, Code quality, E2E Validation, SonarQube, a custom check) is offered with its typed openspec_* kind, never with send_prompt or run_check, and `notes` carries a scope ("only the uncommitted changes").',
       promptSnippet: 'suggest_next_steps: call before finishing, with action buttons or an empty list.',
       parameters: schema({
         steps: {
@@ -1126,10 +1127,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + `Stages: ${openspec.stages.join(', ')}. The engine refuses a stage whose gate is closed (for example Apply before the `
           + 'review passes) or that is already running, and the result says why. One stage per turn: after a stage started, end your '
           + 'turn; the session\'s result arrives as the next message. The new session does not see this conversation, so put '
-          + `what it needs to know in \`notes\`.`,
-        promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn).',
+          + `what it needs to know in \`notes\`. The prepared check stages (Code review, Code quality, E2E Validation, SonarQube, custom checks) are how a check is done: run the stage, with any scope in \`notes\`, never a manual copy of it.`,
+        promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn); checks and reviews are stages too.',
         promptGuidelines: [
           'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
+          'A review, quality pass, E2E validation or SonarQube run the user asks for is the matching stage with the scope in `notes`, even a narrow one; do not perform it inline.',
         ],
         parameters: schema({
           stage: { type: 'string', enum: openspec.stages, description: 'The stage to start.' },

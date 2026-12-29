@@ -19,17 +19,17 @@ what an action can be: the registry in [`packages/protocol/src/next-actions.ts`]
 |---|---|---|
 | `send_prompt` | prompt | sends the prompt to this session (generic escape hatch) |
 | `start_session` | prompt, title?, model?, preset?, worktree? | new session in this workspace |
-| `openspec_stage` | stage, change? | starts that OpenSpec stage (`startStage`); change defaults to the session's |
+| `openspec_stage` | stage, change?, notes? | starts that OpenSpec stage (`startStage`); change defaults to the session's; `notes` scopes the run |
 | `run_check` | check: verify, test, typecheck, build, lint | asks this session to run the check and report |
 | `commit_and_push` | message? | asks this session to commit and push (never the default branch, never forced) |
 | `open_pr` | title?, draft? | asks this session to open a PR |
 | `open_session` | session_id | opens another session of the workspace |
 | `send_message` | session_id, text | messages another session of the workspace |
-| `openspec_apply`, `_update_change`, `_code_review`, `_code_quality`, `_review`, `_open_pr`, `_sonarqube` | change? | starts that OpenSpec stage in a new session (`startStage`; gates and clashes still apply) |
+| `openspec_apply`, `_update_change`, `_code_review`, `_code_quality`, `_review`, `_open_pr`, `_sonarqube` | change?, notes? | starts that OpenSpec stage in a new session (`startStage`; gates and clashes still apply); `notes` (max 2000) scopes the run, e.g. "only the uncommitted changes", and is prefilled in the stage draft (ADR-0086) |
 | `openspec_next_stage` | change? | starts the stage the change panel recommends next |
 | `openspec_open_change` | change? | opens the change in the OpenSpec panel |
 | `openspec_relink_services` | change? | re-links the change's approved K8s env cluster settings (the same call the K8s env row's Link button makes); made by the deploy rule, not offered to the model |
-| `openspec_stage` | stage, change? | any stage by name (sync, archive, custom stages) |
+| `openspec_stage` | stage, change?, notes? | any stage by name (sync, archive, E2E Validation, custom checks); `notes` as above |
 | `open_url` | url (http/https) | opens the link |
 
 How it stays safe:

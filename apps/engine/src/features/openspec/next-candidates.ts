@@ -182,7 +182,10 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
 
   // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change (returned
   // above): the Checks strip still shows their state, but Archive is what is left to do.
-  const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' ? S.boost : 0;
+  // A check that just finished (or code that just changed) makes the checks still to run the natural next step.
+  const checkNamesDone = new Set(checks.flatMap((check) => [check.name, ...(check.stages ?? [])]));
+  const checkFinished = !!finished && (checkNamesDone.has(finished) || finished === MERGED_CHECK);
+  const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' || checkFinished ? S.boost : 0;
   // With no task done there is no code of this change to check yet: a check that never ran is not due.
   const codeStarted = !tasks || tasks.total === 0 || tasks.done > 0;
   for (const check of checks) {

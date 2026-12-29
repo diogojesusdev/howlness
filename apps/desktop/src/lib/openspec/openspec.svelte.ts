@@ -404,11 +404,11 @@ async function landOn(scopeId: string, session: SessionSummary, since: number): 
  * A stage button: compose the prompt now (the engine's `preview`), put it in the draft composer to be edited, and start
  * nothing. The session, its stage tag and the engine's gates all happen when the user sends it.
  */
-export async function openStageDraft(scopeId: string, change: string, stage: string): Promise<void> {
+export async function openStageDraft(scopeId: string, change: string, stage: string, notes?: string): Promise<void> {
   // The click claims the place: a Change Master still opening from an earlier click must not land over it and, by
   // moving the epoch, drop this prompt without a word.
   const since = ++store.navEpoch;
-  const preview = await previewStage(scopeId, change, stage);
+  const preview = await previewStage(scopeId, change, stage, notes ? { notes } : {});
   if (since !== store.navEpoch) return;
   store.openStageDraft({
     scopeId,

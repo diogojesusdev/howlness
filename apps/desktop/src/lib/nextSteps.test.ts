@@ -138,6 +138,7 @@ describe('openspec actions', () => {
   it('resolve to the stage names startStage takes', () => {
     expect(planStep({ label: '', prompt: '', action: { kind: 'openspec_code_review', change: 'c' } }).effect).toEqual({ type: 'stage', stage: 'Code review', change: 'c' });
     expect(planStep({ label: '', prompt: '', action: { kind: 'openspec_open_pr' } }).effect).toEqual({ type: 'stage', stage: 'Open PR' });
+    expect(planStep({ label: '', prompt: '', action: { kind: 'openspec_code_review', notes: 'Only the uncommitted changes.' } }).effect).toEqual({ type: 'stage', stage: 'Code review', notes: 'Only the uncommitted changes.' });
     expect(planStep({ label: '', prompt: '', action: { kind: 'openspec_next_stage' } }).effect).toEqual({ type: 'stage_next' });
     expect(planStep({ label: '', prompt: '', action: { kind: 'openspec_open_change' } }).effect).toEqual({ type: 'open_change' });
   });

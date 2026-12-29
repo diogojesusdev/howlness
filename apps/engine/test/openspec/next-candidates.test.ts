@@ -40,6 +40,20 @@ describe('next-step rule table', () => {
     expect(list[0]!.reason).toMatch(/may need Update change/);
   });
 
+  it('puts the checks still to run first once a check finished, and leaves a fresh one out', () => {
+    const checks = [check('Code review', 'fresh'), check('E2E Validation', 'never'), check('SonarQube', 'stale')];
+    const after = (stage: string) => nextStepCandidates(input({ checks, lastEvent: { kind: 'stage_finished', stage } }));
+    const quiet = nextStepCandidates(input({ checks }));
+    const score = (list: ReturnType<typeof nextStepCandidates>, label: string) => list.find((item) => item.label === label)!.score;
+    expect(after('Code review').map((item) => item.label)).toEqual(['Run SonarQube', 'Run E2E Validation']);
+    expect(score(after('Code review'), 'Run E2E Validation')).toBeGreaterThan(score(quiet, 'Run E2E Validation'));
+    expect(score(after('Propose'), 'Run E2E Validation')).toBe(score(quiet, 'Run E2E Validation'));
+    expect(checkAction('E2E Validation')).toEqual({ kind: 'openspec_stage', stage: 'E2E Validation' });
+    // The merged check names the stages it runs: either finishing counts.
+    const merged = nextStepCandidates(input({ checks: [check('Code Review', 'fresh', { stages: ['Code quality', 'Code review'] }), check('E2E Validation', 'never')], lastEvent: { kind: 'stage_finished', stage: 'Code review' } }));
+    expect(score(merged, 'Run E2E Validation')).toBeGreaterThan(score(quiet, 'Run E2E Validation'));
+  });
+
   it('offers a check that never ran only once a task is done', () => {
     const checks = [check('Code Review', 'never'), check('SonarQube', 'never')];
     expect(nextStepCandidates(input({ done: 0, checks })).map((item) => item.label)).toEqual(['Start Apply']);

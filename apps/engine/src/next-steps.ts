@@ -173,7 +173,7 @@ function describe(action: NextAction): string {
   switch (effect.type) {
     case 'message': return effect.text;
     case 'session': return `New session: ${effect.prompt}`;
-    case 'stage': return `Start the ${effect.stage} stage${effect.change ? ` of ${effect.change}` : ''} in a new session`;
+    case 'stage': return `Start the ${effect.stage} stage${effect.change ? ` of ${effect.change}` : ''} in a new session${effect.notes ? `, scoped: ${effect.notes}` : ''}`;
     case 'open_session': return 'Open the session';
     case 'message_session': return `Message the session: ${effect.text}`;
     case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;

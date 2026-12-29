@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src/pi/tools.js';
 import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
-import { APP_MESSAGE_PREFIX, changeMasterInstruction, workspaceMasterInstruction } from '../../src/features/openspec/prompt.js';
+import { APP_MESSAGE_PREFIX, changeMasterInstruction, openspecGuidance, openspecStoreNote, workspaceMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { StageRunner, type CodeReading, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import type { SkillLike } from '../../src/features/openspec/stages.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
@@ -472,6 +472,22 @@ describe('the Change Master', () => {
     }
     expect(text).toContain('openspec_code_quality');
     expect(archivedText).not.toContain('is not "read-only" work');
+    for (const text of [archivedText, archivedCopilot]) expect(text).not.toContain('PREPARED CHECKS');
+  });
+
+  it('sends every check to its prepared stage, scoped ones included, and offers them as typed steps', () => {
+    const info = scope.openspec!;
+    const master = changeMasterInstruction(info, 'harden-auth');
+    expect(master).toContain('so does every check (review, quality, E2E, SonarQube), read-only ones included');
+    expect(master).toMatch(/even a narrow one[^.]*start that stage with openspec_run_stage and put the scope in `notes`/);
+    expect(master).toContain('do not load the code-review or pr-review skill');
+    expect(master).toContain('a send_prompt step would land back in this session');
+    expect(master).toContain('so E2E Validation follows a Code review');
+    expect(master).toContain('never start a check on your own initiative');
+    expect(changeMasterInstruction(info, 'harden-auth', { tools: false })).toContain('tell them which stage to start from the OpenSpec panel and with what scope');
+    expect(workspaceMasterInstruction(info)).toContain('goes to its Change Master with message_change_master');
+    expect(openspecGuidance(info, { change: 'harden-auth', stage: 'Apply' })).toContain('PREPARED CHECKS');
+    expect(openspecStoreNote(info)).toContain('prepared check stages');
   });
 
   it('hears what a child said when it finished, with the change state', () => {

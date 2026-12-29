@@ -227,6 +227,9 @@ describe('StageRunner.preview and detail', () => {
     const blocked = await runner.preview(scope, root, schema(), 'add-dark-mode', 'Apply');
     expect(blocked.enabled).toBe(false);
     expect(blocked.waitText).toMatch(/needs tasks\.md/);
+    const scoped = await runner.preview(scope, root, schema(), 'add-dark-mode', 'Review', { notes: ' Only the uncommitted changes. ' });
+    expect(scoped.prompt).toBe(`${preview.prompt}\n\nOnly the uncommitted changes.`);
+    expect(scoped.fullPrompt).toBe(`${preview.fullPrompt}\n\nOnly the uncommitted changes.`);
   });
 
   it('lists the change\'s tagged sessions in the detail, with the Next action', async () => {

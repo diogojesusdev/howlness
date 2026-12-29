@@ -394,7 +394,10 @@ export class StageRunner {
     root = this.rootOf(scope, root, id);
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
-    return this.#compose(scope, stage, change, sessions, input, files, stage.branch ? await this.#repos(scope, root, files) : null, root);
+    const plan = await this.#compose(scope, stage, change, sessions, input, files, stage.branch ? await this.#repos(scope, root, files) : null, root);
+    // The start appends the notes to the prompt; the draft shows them there already, so what is sent is what was read.
+    const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
+    return notes ? { ...plan, prompt: `${plan.prompt}\n\n${notes}`, fullPrompt: `${plan.fullPrompt}\n\n${notes}` } : plan;
   }
 
   /** Starts a stage session, or throws 409 with the reason it cannot start. */
