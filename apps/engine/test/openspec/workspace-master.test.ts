@@ -442,6 +442,11 @@ describe.concurrent('the Change Master', () => {
     const { scope, archived } = setup();
     const info = scope.openspec!;
     const text = changeMasterInstruction(info, 'harden-auth');
+    for (const archived of [false, true]) {
+      const written = changeMasterInstruction(info, 'harden-auth', { tools: true, archived });
+      expect(written).not.toContain('${');
+      expect(written).toContain('When you need a decision from the user yourself, use ask_user.');
+    }
     expect(text).toMatch(/^You are the Change Master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
     for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_workspace_master', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
