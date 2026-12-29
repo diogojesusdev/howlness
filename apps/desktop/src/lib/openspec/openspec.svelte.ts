@@ -49,8 +49,9 @@ const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/op
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** One change's detail (files, stage actions, sessions), for any scope. */
-export async function fetchChange(scopeId: string, change: string): Promise<ChangeDetail> {
-  return api.cachedGet<ChangeDetail>(`${base(scopeId)}/changes/${encodeURIComponent(change)}`);
+export async function fetchChange(scopeId: string, change: string, { fresh = false } = {}): Promise<ChangeDetail> {
+  const path = `${base(scopeId)}/changes/${encodeURIComponent(change)}`;
+  return fresh ? api.request<ChangeDetail>('GET', path) : api.cachedGet<ChangeDetail>(path);
 }
 
 /** What starting a stage would send (prompt, skill, preset, model), for the start dialog. */
@@ -136,8 +137,9 @@ export async function saveArtifact(scopeId: string, path: string, text: string, 
 }
 
 /** The scope's change list (and specs), for pickers outside the OpenSpec tab. */
-export async function fetchOverview(scopeId: string): Promise<OpenSpecOverview> {
-  return api.cachedGet<OpenSpecOverview>(base(scopeId));
+export async function fetchOverview(scopeId: string, { fresh = false } = {}): Promise<OpenSpecOverview> {
+  const path = base(scopeId);
+  return fresh ? api.request<OpenSpecOverview>('GET', path) : api.cachedGet<OpenSpecOverview>(path);
 }
 
 /**

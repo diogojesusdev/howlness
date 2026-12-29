@@ -237,7 +237,8 @@ the thing being read get emphasis.
   change once, grouped by who moves it next: Needs you (a question, a tool to allow, a failure), Working, Ready for the
   next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
   the change in OpenSpec Overview. The count of sessions waiting for the user is on this tab, since it is about all changes.
-  A question that arrives while the user reads this tab never switches the panel to another tab.
+  A question that arrives while the user reads this tab never switches the panel to another tab. Opening it reads fresh
+  progress without waiting for the OpenSpec CLI check. A live refresh keeps the rows visible with an “Updating…” label.
 - **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
   prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
   header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).

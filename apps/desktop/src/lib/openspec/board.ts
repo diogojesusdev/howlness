@@ -71,7 +71,7 @@ function askLine(session: SessionSummary, others: number): string {
 }
 
 /** One change's row. `sessions` are the change's own (sub-agents of its sessions included). */
-export function boardRow(summary: ChangeSummary, detail: ChangeDetail | null, sessions: SessionSummary[]): BoardRow {
+export function boardRow(summary: ChangeSummary, detail: ChangeDetail | null, sessions: SessionSummary[], detailError?: string): BoardRow {
   const live = sessions.filter(isLive);
   // A question for another session is that session's to answer.
   const asking = live.filter((session) => needsYou(session) && !session.questionFor);
@@ -88,7 +88,9 @@ export function boardRow(summary: ChangeSummary, detail: ChangeDetail | null, se
     return { ...base, group: 'working', session: live[0], line: `${(names.length ? names : [sessionLabel(live[0])]).join(', ')} working`, tone: 'running' };
   }
   if (failed) return { ...base, group: 'needs', session: failed, line: `${sessionLabel(failed)} ${lost(failed) ? 'was cut off: resume it' : 'failed'}`, tone: 'error' };
-  if (!detail) return { ...base, group: 'reading', session: null, line: summary.label, tone: '' };
+  if (!detail) return detailError !== undefined
+    ? { ...base, group: 'waiting', session: null, line: `Could not read progress: ${detailError}`, tone: 'error' }
+    : { ...base, group: 'reading', session: null, line: summary.label, tone: '' };
   const next = detail.next;
   if (!next) return { ...base, group: 'waiting', session: null, line: 'Nothing left to start', tone: '' };
   if (!next.enabled) return { ...base, group: 'waiting', session: null, line: `${next.text}: ${next.waitText ?? 'not available yet'}`, tone: '' };

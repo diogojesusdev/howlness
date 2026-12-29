@@ -1,4 +1,4 @@
-import { isBackendId, scopeStageSettingsFor, setGlobalStageSettings, stageSettingsFor, type BackendId, type ChangeLog, type ChangeSummary, type ChecksReport, type ChecksRunResult, type OpenSpecCliInfo, type OpenSpecConfigPayload, type OpenSpecGlobalStageSettings, type OpenSpecOverview, type OpenSpecSettingsPayload, type OpenSpecUpdateCheck, type OpenSpecUpdateResult, type OpenSpecVersions, type QuickArchiveResult, type Scope, type StageStartInput, type TaskRefInfo } from '@howlness/protocol';
+import { isBackendId, scopeStageSettingsFor, setGlobalStageSettings, stageSettingsFor, type BackendId, type ChangeLog, type ChangeSummary, type ChecksReport, type ChecksRunResult, type OpenSpecConfigPayload, type OpenSpecGlobalStageSettings, type OpenSpecOverview, type OpenSpecSettingsPayload, type OpenSpecUpdateCheck, type OpenSpecUpdateResult, type OpenSpecVersions, type QuickArchiveResult, type Scope, type StageStartInput, type TaskRefInfo } from '@howlness/protocol';
 import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import { headBranchSync } from '../../git.js';
@@ -37,20 +37,6 @@ export interface RouteDeps {
 }
 
 const BASE = '/api/scopes/:id/openspec';
-const CLI_WAIT_MS = 4000;
-
-/** The CLI probe result, waiting a little for the first probe but never blocking a page on a hung binary. */
-async function cliInfo(cli: OpenSpecCli): Promise<OpenSpecCliInfo | null> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), CLI_WAIT_MS);
-  });
-  try {
-    return (await Promise.race([cli.info(), timeout])) ?? cli.cached;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 const objectBody = (body: unknown): Record<string, unknown> => (body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {});
 
@@ -135,7 +121,8 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .get(BASE, async ({ params }): Promise<OpenSpecOverview> => {
       const { scope, root } = rootOf(params.id!);
       const schema = readSchema(root);
-      const [lists, specs, cli] = await Promise.all([deps.detector.listChanges(scope, root, schema), listSpecs(root), cliInfo(deps.cli)]);
+      const [lists, specs] = await Promise.all([deps.detector.listChanges(scope, root, schema), listSpecs(root)]);
+      // Detection probes the CLI in the background; listing changes needs only its last known status, if any.
       const info = deps.detector.info(scope)!;
       await deps.runner.reconcileChangeMasters(scope, root, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
       deps.repos.prune(scope, new Set([...lists.changes.map((change) => change.name), ...lists.archived.map((change) => change.name)]));
@@ -145,7 +132,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
         if (!(cost.total > 0) && !((cost.credits ?? 0) > 0)) return change;
         return { ...change, spent: { usd: cost.total, ...(cost.credits ? { credits: cost.credits } : {}) } };
       };
-      return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs, branch: headBranchSync(root, { fresh: true }) ?? null };
+      return { info: { ...info, activeChanges: lists.changes.length }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs, branch: headBranchSync(root, { fresh: true }) ?? null };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
       const { scope, root } = rootOf(params.id!, params.change);

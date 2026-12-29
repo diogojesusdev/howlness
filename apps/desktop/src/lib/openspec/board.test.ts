@@ -69,6 +69,12 @@ describe('a row of All changes', () => {
     expect(boardRow(summary('a'), back, [])).toMatchObject({ group: 'ready', tone: 'needs', line: 'Fix the review findings' });
   });
 
+  it('reports a failed progress read without offering a stale next step', () => {
+    expect(boardRow(summary('a'), null, [], 'Connection failed')).toMatchObject({
+      group: 'waiting', line: 'Could not read progress: Connection failed', tone: 'error', next: null,
+    });
+  });
+
   it('shows a task count only while tasks are open', () => {
     expect(boardRow(summary('a', { tasks: { done: 9, total: 9 } }), null, []).tasks).toBe('');
     expect(boardRow(summary('a', { tasks: null }), null, []).tasks).toBe('');

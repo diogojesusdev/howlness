@@ -6,9 +6,11 @@
  * place for everything about one change.
  *
  * Sessions come from the live list, so a question shows at once. What comes next is each change's own detail, read a few
- * at a time while the tab is on screen and again when that change moves; the last read stays drawn meanwhile.
+ * at a time while the tab is on screen and again when that change moves. Opening the tab starts fresh; a live
+ * refresh marks the rows that are still on screen as updating.
  */
 import type { ChangeDetail, OpenSpecOverview, SessionSummary } from '@howlness/protocol';
+import { untrack } from 'svelte';
 import { store } from '../store.svelte';
 import StateMark from '../components/StateMark.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -19,7 +21,6 @@ import BoardStart from './BoardStart.svelte';
 import { canStart, sharedCheckoutNote } from './boardStart';
 import { boardGroups, boardRow, eachLimited, sessionLabel, type BoardRow } from './board';
 import BoardStop from './BoardStop.svelte';
-import { lastSeen, remember } from './lastSeen';
 import BoardAnswer from './BoardAnswer.svelte';
 import { canAnswerHere } from './boardAnswer';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
@@ -39,51 +40,64 @@ const READS = 3;
 
 let overview = $state<OpenSpecOverview | null>(null);
 let error = $state<string | null>(null);
-let details = $state<Record<string, ChangeDetail>>({});
-
-const detailKey = (id: string, change: string) => `board-detail\n${id}\n${change}`;
-
-async function readDetails(id: string, changes: string[]): Promise<void> {
-  await eachLimited(changes, READS, async (change) => {
-    try {
-      const detail = await fetchChange(id, change);
-      if (id === scopeId) details[change] = remember(detailKey(id, change), detail);
-    } catch {
-      // The change moved away meanwhile, or could not be read: the next event reads the list again.
-    }
-  });
-}
-
-async function load(id: string, only: string | null): Promise<void> {
-  try {
-    const next = await fetchOverview(id);
-    if (id !== scopeId) return;
-    overview = remember(`overview\n${id}`, next);
-    error = null;
-    await readDetails(id, next.changes.map((change) => change.id).filter((change) => !only || change === only));
-  } catch (cause) {
-    if (id === scopeId) error = cause instanceof Error ? cause.message : String(cause);
-  }
-}
+let details = $state<Record<string, ChangeDetail | string>>({});
+let updating = $state(false);
+const errorText = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
+const fresh = { fresh: true };
 
 $effect(() => {
   const id = scopeId;
-  // Through a local: reading `overview` here would run this again, and drop the details, on every refresh.
-  const known = lastSeen<OpenSpecOverview>(`overview\n${id}`);
-  overview = known;
-  const seen: Record<string, ChangeDetail> = {};
-  for (const change of known?.changes ?? []) {
-    const detail = lastSeen<ChangeDetail>(detailKey(id, change.id));
-    if (detail) seen[change.id] = detail;
-  }
-  details = seen;
-});
-
-$effect(() => {
-  const id = scopeId;
+  overview = null;
+  details = {};
+  error = null;
+  updating = false;
   if (!visible) return;
-  void load(id, null);
-  return onOpenSpecChanged(id, (change) => void load(id, change), 400);
+  let live = true;
+  let revision = 0;
+  let pending = false;
+  const load = async (only: string | null) => {
+    const request = ++revision;
+    const current = () => live && request === revision;
+    // An event arriving during a read can supersede other unfinished changes as well as its own.
+    if (pending) only = null;
+    pending = true;
+    if (progressView.switching[id]) {
+      overview = null;
+      details = {};
+    }
+    updating = overview !== null;
+    error = null;
+    try {
+      const next = await fetchOverview(id, fresh);
+      if (!current()) return;
+      const active = new Set(next.changes.map((change) => change.id));
+      details = Object.fromEntries(Object.entries(details).filter(([change]) => active.has(change)));
+      overview = next;
+      const changes = [...active].filter((change) => !only || change === only || !details[change] || typeof details[change] === 'string');
+      await eachLimited(changes, READS, async (change) => {
+        if (!current()) return;
+        try {
+          const detail = await fetchChange(id, change, fresh);
+          if (current()) details[change] = detail;
+        } catch (cause) {
+          if (current()) details[change] = errorText(cause);
+        }
+      });
+    } catch (cause) {
+      if (!current()) return;
+      overview = null;
+      details = {};
+      error = errorText(cause);
+    } finally {
+      if (current()) {
+        pending = false;
+        updating = false;
+      }
+    }
+  };
+  untrack(() => void load(null));
+  const stop = onOpenSpecChanged(id, (change) => void load(change), 400);
+  return () => { live = false; stop(); };
 });
 
 const sessionsByChange = $derived.by(() => {
@@ -95,7 +109,10 @@ const sessionsByChange = $derived.by(() => {
   }
   return out;
 });
-const rows = $derived((progressView.switching[scopeId] ? [] : overview?.changes ?? []).map((change) => boardRow(change, details[change.id] ?? null, sessionsByChange.get(change.name) ?? [])));
+const rows = $derived((progressView.switching[scopeId] ? [] : overview?.changes ?? []).map((change) => {
+  const fact = details[change.id];
+  return boardRow(change, typeof fact === 'string' ? null : fact ?? null, sessionsByChange.get(change.name) ?? [], typeof fact === 'string' ? fact : undefined);
+}));
 const groups = $derived(boardGroups(rows));
 const shown = $derived(progressView.current?.scopeId === scopeId ? progressView.current.change.id : null);
 
@@ -126,6 +143,8 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
     <div class="os-banner err" role="alert">{error}</div>
   {:else if !overview || progressView.switching[scopeId]}
     <Loading what="the changes" />
+  {:else if updating}
+    <span class="cb-updating" role="status">Updating…</span>
   {:else if rows.length === 0}
     <EmptyState line>
       {overview.branch ? `No open change on ${overview.branch}.` : 'No open change yet.'}
@@ -184,6 +203,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
 
 <style>
   .cb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 6px 10px 12px; font-size: var(--type-control); }
+  .cb-updating { font-size: var(--type-hint); color: var(--muted); }
   .cb-group { display: grid; gap: 2px; min-width: 0; }
   .cb-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--ctl-sm); }
   .cb-group-title { margin: 0; font-size: var(--type-hint); font-weight: 600; color: var(--muted); }
