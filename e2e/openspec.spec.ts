@@ -547,8 +547,7 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   const pickRepoChange = async () => {
     await openScope(page, 'openspec-repos-store');
-    const scope = page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
-    await scope.getByRole('button', { name: /^Open the Change Master of harden-auth\b/ }).click();
+    await pickChange(page, 'harden-auth');
   };
   await pickRepoChange();
 
@@ -556,7 +555,8 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await showGraph(page);
   // A picked folder is named by its folder: in the Overview its Code row heads the repo's lane.
   const row = panel.locator('.os-repo', { hasText: 'openspec-repos-app' });
-  await expect(row).toBeVisible();
+  // The graph can appear while the engine is still reading the repo and its worktrees.
+  await expect(row).toBeVisible({ timeout: 60_000 });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(panel.locator('.os-repos-branch')).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Pull request #5, open' })).toHaveCount(0);
