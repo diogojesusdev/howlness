@@ -489,6 +489,88 @@ export function presetToolDenial(preset: { name: string; tools?: string[]; exclu
   return null;
 }
 
+/**
+ * What a Workspace Master or Change Master never calls (ADR-0084): it coordinates, so it changes no file, starts no
+ * background command and drives no browser. Its shell stays, for fast reads (`masterShellDenial` refuses the runs).
+ */
+export const MASTER_EXCLUDED_TOOLS: string[] = [
+  'edit', 'write', 'apply_patch', 'multiedit', 'patch', 'delete', 'move',
+  'start_command', 'read_command', 'stop_command',
+  ...UI_TOOLS,
+];
+
+const MASTER_SHELL_DENIAL = 'A Workspace Master or Change Master does not run tests, E2E or browser checks, linters, type checks, builds, installs or dev servers, '
+  + 'even when the run is read-only and whatever the user or a next-step button asked: that work belongs to a stage or worker session. '
+  + 'Hand it over with openspec_run_stage, message_session or start_session, write the whole request in its brief, end your turn and read what comes back.';
+
+/** Programs that only run tests, checks, builds or browsers. */
+const RUNNER_PROGRAMS = new Set([
+  'playwright', 'vitest', 'jest', 'mocha', 'cypress', 'pytest', 'py.test', 'tox', 'nox', 'mvn', 'mvnw', 'gradle', 'gradlew',
+  'tsc', 'svelte-check', 'eslint', 'mypy', 'ruff', 'sonar-scanner', 'make', 'just',
+]);
+const RUNNER_SCRIPT = /(?:^|[:._-])(?:test|tests|verify|check|checks|e2e|lint|build|dev|typecheck|start|serve|watch|preview|app|ci|vitest|playwright|jest|cypress)(?:$|[:._-])/i;
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const PACKAGE_RUN_COMMANDS = new Set(['test', 't', 'tst', 'ci', 'install', 'i', 'add', 'start']);
+const RUN_WRAPPERS = new Set(['rtk', 'proxy', 'time', 'sudo', 'env', 'call', 'nohup', 'command', 'exec']);
+const SHELL_PROGRAMS = new Set(['bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd']);
+const TOOL_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
+  cargo: new Set(['test', 'build', 'check', 'clippy', 'run', 'bench', 'nextest']),
+  go: new Set(['test', 'build', 'vet', 'run', 'install']),
+  dotnet: new Set(['test', 'build', 'run', 'publish', 'restore', 'watch']),
+};
+const NODE_MODULES_RUNNER = /node_modules[\\/](?:\.bin[\\/])?(?:@playwright[\\/]test|playwright|vitest|jest|mocha|cypress|typescript|tsc|eslint|svelte-check)(?:[\\/]|$)/i;
+
+const programName = (token: string): string => token.replace(/^[\\/]+/, '').split(/[\\/]/).pop()!.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1|sh)$/, '');
+const isFlag = (token: string): boolean => token.startsWith('-') || (token.startsWith('/') && token.length <= 3);
+
+function runnerIn(tokens: string[]): boolean {
+  let at = 0;
+  while (at < tokens.length) {
+    const token = tokens[at]!;
+    const name = programName(token);
+    if (/^[\w.]+=/.test(token) || /^\$env:/i.test(token) || RUN_WRAPPERS.has(name)) at += 1;
+    else if (SHELL_PROGRAMS.has(name)) {
+      at += 1;
+      while (at < tokens.length && isFlag(tokens[at]!)) at += 1;
+    } else break;
+  }
+  const [first, ...rest] = tokens.slice(at);
+  if (!first) return false;
+  const program = programName(first);
+  if (RUNNER_PROGRAMS.has(program)) return true;
+  const args = rest.filter((arg) => !isFlag(arg));
+  if (program === 'npx' || program === 'bunx' || program === 'pnpx') return RUNNER_PROGRAMS.has(programName(args[0] ?? ''));
+  if (PACKAGE_MANAGERS.has(program)) {
+    const [sub = '', script = ''] = args;
+    if (sub === 'dlx' || sub === 'exec' || sub === 'x') return RUNNER_PROGRAMS.has(programName(script));
+    if (PACKAGE_RUN_COMMANDS.has(sub) || (program === 'yarn' && !sub)) return true;
+    if (sub === 'run' || sub === 'run-script') return RUNNER_SCRIPT.test(script);
+    return program !== 'npm' && RUNNER_SCRIPT.test(sub);
+  }
+  if (program === 'node' || program === 'nodejs') return NODE_MODULES_RUNNER.test(args[0] ?? '');
+  if (/^(?:python|python3|py)$/.test(program)) {
+    const at = rest.indexOf('-m');
+    return at >= 0 && /^(?:pytest|unittest|playwright|mypy|ruff|tox)$/.test(rest[at + 1] ?? '');
+  }
+  if (program === 'uv' || program === 'poetry' || program === 'pipx') return RUNNER_PROGRAMS.has(programName(args[1] ?? '')) || RUNNER_PROGRAMS.has(programName(args[0] ?? ''));
+  return TOOL_SUBCOMMANDS[program]?.has(args[0] ?? '') ?? false;
+}
+
+/**
+ * Why a Workspace Master or Change Master may not run a shell command: it starts a test, check, build, install or dev-server
+ * run, which a session does for it (ADR-0084). Checked before `classify`, so even `Allow all` respects it. Only the program
+ * a command starts with is judged, on its code (`shellCode`): `rg playwright`, `git log --grep vitest` and `cat vitest.config.ts` are reads.
+ */
+export function masterShellDenial(toolName: string, input: Record<string, unknown>): string | null {
+  if (!SHELL.has(toolName) || typeof input.command !== 'string') return null;
+  const code = shellCode(input.command).replace(/['"]/g, ' ');
+  for (const part of code.split(/[;&|()\n`{}]/)) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length && runnerIn(tokens)) return MASTER_SHELL_DENIAL;
+  }
+  return null;
+}
+
 /** What an agent cannot do, from its tool list: what a lead must know before it hands the agent work. */
 export function presetLimits(preset: { name: string; tools?: string[]; excludeTools?: string[] }): string[] {
   const out: string[] = [];

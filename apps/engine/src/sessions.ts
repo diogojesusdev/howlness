@@ -167,7 +167,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial, denialForUser } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, masterShellDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -3031,9 +3031,9 @@ export class SessionHost {
           shellTimeout: (toolName, input) => shellTimeout(toolName, input, this.#resilience()),
           // The CLI tool settings are read at every call, so a change in Customize binds the running session too.
           deny: (toolName, input) => {
-            const denial = toolName.startsWith('mcp__')
+            const denial = (leadRole(record) ? masterShellDenial(toolName, input) : null) ?? (toolName.startsWith('mcp__')
               ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? [], record.scopeId))
-              : cliToolDenial(toolName, input, this.#settings.get().cliTools, record.scopeId);
+              : cliToolDenial(toolName, input, this.#settings.get().cliTools, record.scopeId));
             this.#logUsage(record, toolName, input, !!denial);
             return denial;
           },
@@ -4421,7 +4421,9 @@ export class SessionHost {
     if (!record) throw fail('there is no session with this id', 404);
     const cards = askCardsAllowed(record.mode);
     const shell = !presetToolDenial(this.#presetFor(record), 'bash');
+    const excluded = new Set(this.#presetFor(record).excludeTools ?? []);
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
+      && !excluded.has(tool.name)
       && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name))
       && !(record.sideOf && SIDE_CHAT_BLOCKED.has(tool.name)));
     const ui = this.#copilotUiTools(record);
@@ -6897,6 +6899,8 @@ export class SessionHost {
     const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
+      // A lead coordinates: it never runs a test, check, build or dev server itself, in any approval mode (ADR-0084).
+      ?? (leadRole(live.record) ? masterShellDenial(toolName, args) : null)
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       // The persona in force: one picked while this turn runs binds the next one.
@@ -9010,7 +9014,7 @@ export class SessionHost {
 
   /** Read-only presets list their tools explicitly; those sessions get no browser. */
   #uiAllowed(preset: Preset): boolean {
-    return !preset.tools?.length || preset.tools.includes('ui_open');
+    return (!preset.tools?.length || preset.tools.includes('ui_open')) && !preset.excludeTools?.includes('ui_open');
   }
 
   /**

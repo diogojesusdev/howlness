@@ -62,6 +62,8 @@ export function normalizeNextSteps(
     refuseNewSession?: boolean;
     /** False when the session has no request_capability tool (headless): it asks in its reply instead. */
     canRequest?: boolean;
+    /** The session is the Workspace Master or a Change Master: a step that makes it run checks itself is dropped (ADR-0084). */
+    lead?: boolean;
   } = {},
 ): { steps: NextStepItem[]; errors: string[] } {
   const steps: NextStepItem[] = [];
@@ -99,6 +101,11 @@ export function normalizeNextSteps(
       errors.push(`${at}: starting a new session is for Workspace Masters; do the work in this session and offer a step that runs here (send_prompt, run_check, …)`);
       return;
     }
+    const selfRun = options.lead ? leadSelfRunRefusal(parsed.action) : null;
+    if (selfRun) {
+      errors.push(`${at}: ${selfRun}`);
+      return;
+    }
     const refused = openSpecRefusal(parsed.action, options.openspec);
     if (refused) {
       errors.push(`${at}: ${refused}`);
@@ -115,6 +122,25 @@ export function normalizeNextSteps(
     steps.push({ label, ...(hint ? { hint } : {}), ...(group ? { group } : {}), prompt: describe(parsed.action), action: parsed.action });
   });
   return { steps, errors };
+}
+
+/**
+ * A Master's own next-step button sends its text back to the Master as the user's next message, so a button worded
+ * "run the checks" makes the Master run them (ADR-0084). Such a button is refused: the work goes to a session.
+ */
+const SELF_RUN_VERB = /\b(run|rerun|re-run|execute|launch|investigate|verify|verification|mark\b[^.]{0,40}\bcomplete|tick)\b/i;
+const SELF_RUN_WORK = /\b(tests?|test suites?|e2e|end-to-end|playwright|vitest|jest|lint(?:er|ing)?|type-?checks?|builds?|checks?|verif(?:y|ication)|browser|ui checks?|tasks?)\b/i;
+const DELEGATES = /\b(delegate|hand (?:it|this|that) (?:off )?to|message the|send it to|ask the [\w\s-]{0,30}session|(?:apply|propose|review|code review|code quality|e2e validation|update change) session)\b/i;
+const LEAD_STEP_REMEDY = 'use a delegating action instead (openspec_apply, openspec_stage, openspec_code_review, openspec_code_quality, send_message to the worker session, or start_session)';
+
+function leadSelfRunRefusal(action: NextAction): string | null {
+  if (action.kind === 'run_check') return `a Master does not run checks itself: ${LEAD_STEP_REMEDY}`;
+  if (action.kind !== 'send_prompt') return null;
+  if (DELEGATES.test(action.prompt)) return null;
+  if (SELF_RUN_VERB.test(action.prompt) && SELF_RUN_WORK.test(action.prompt)) {
+    return `a send_prompt step runs in this session, and a Master never runs tests, checks or verification itself: ${LEAD_STEP_REMEDY}, or word the prompt as a request to delegate to the matching session`;
+  }
+  return null;
 }
 
 /** The older untyped shape as an action: `here` sends the prompt, `session` starts one, `open` opens the target. */

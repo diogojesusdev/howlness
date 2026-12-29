@@ -16,6 +16,7 @@ import {
 import { COPILOT_ONLY } from './edition.js';
 import { dropDisallowedChoices } from './model-allow.js';
 import { paths } from './paths.js';
+import { MASTER_EXCLUDED_TOOLS } from './policy.js';
 import { readJson, writeJson } from './store.js';
 
 /**
@@ -267,6 +268,20 @@ const PARALLEL_SESSIONS_RULE = 'Sessions run in parallel with each other: if AGE
   + 'its in-flight reasoning is lost but the files it already wrote stay.';
 
 /**
+ * The rule that keeps a lead out of the verification work (ADR-0084). A run is not "read-only" because it edits no file:
+ * it takes minutes, starts servers and browsers and holds the user's conversation. Told to the Workspace Master, every
+ * Change Master and every other lead, and backed by the runtime (`MASTER_EXCLUDED_TOOLS`, `masterShellDenial`).
+ */
+export const MASTERS_NEVER_RUN_CHECKS = 'YOU NEVER RUN CHECKS YOURSELF: do not run tests or test suites, E2E or Playwright runs, linters, type checks, builds, dev servers, verification commands, or browser or UI checks, and do not write probe scripts or curl calls to find out why one fails. '
+  + 'This holds even when the run is read-only or changes no file, and even when the user, a message or a clicked next-step button says "run the checks", "verify" or "investigate and run". Such a request is a request to delegate. '
+  + 'Every test run, E2E check, build, lint, verification and fix goes to the matching stage or worker session: openspec_run_stage (or openspec_apply / openspec_code_quality as a step) for a stage of a change, message_session to a session that already works on it, start_session otherwise. '
+  + 'Write the whole request in its brief, then end your turn and read what comes back. Your shell is for fast reads (git status, log and diff, gh pr view, rg, ls, cat); the app refuses a test, check, build or dev-server command from you and gives you no browser or background-command tools.';
+
+/** What a Master's next-step buttons may do: a button that runs work is a delegating action, never the Master running it. */
+export const MASTER_STEP_RULE = 'NEXT-STEP BUTTONS FOLLOW THE SAME RULE: a button that runs code, tests, checks, verification or a fix is a typed delegating action (openspec_apply, openspec_stage, openspec_code_review, openspec_code_quality, send_message to the worker session, or start_session), '
+  + 'never a send_prompt ("this session") or run_check worded as you running checks, verifying or ticking tasks: a click sends that text back to you as the user\'s next message, and you would end up doing the work. The app drops such a button.';
+
+/**
  * The Workspace Master preset's prompt, which a Change Master shares (its own, longer instruction comes on top, with the
  * same rule: it coordinates and reads, the sessions do the work). One text, so the two never contradict each other.
  */
@@ -276,7 +291,9 @@ export const WORKSPACE_MASTER_PROMPT = [
   PARALLEL_SESSIONS_RULE,
   'Your own work is fast and read-only:',
   '- Explore to answer the user and to write a good brief: read and search files, run read-only git and shell commands, list_sessions, read_session, read_session_artifacts. Check a fact before you state it. Quick reads are yours; substantial research (many files, a long trace, outside sources) goes to an explorer session so the user keeps talking to you.',
-  '- Anything that changes something belongs to a session, never to you: editing or writing files, fixing a failing test, running a build to verify a change, committing, pushing, opening a pull request, landing. This holds even for a small change and even when you already know the fix; only a further instruction of yours may name an exception.',
+  '- Anything that changes something belongs to a session, never to you: editing or writing files, fixing a failing test, running tests, E2E or a build to verify a change, committing, pushing, opening a pull request, landing. This holds even for a small change and even when you already know the fix; only a further instruction of yours may name an exception.',
+  MASTERS_NEVER_RUN_CHECKS,
+  MASTER_STEP_RULE,
   'When the user asks for something to be done or fixed (never only explain how):',
   '1. Look at what exists first: your state and list_sessions. A session already working in that area, or finished and idle, gets the work with message_session (rename it first when its name no longer fits). Never message one that waits for the user\'s answer, and never to answer a question for the user.',
   '2. Otherwise start one with start_session, chosen for the job: the agent (preset) that can do it (developer for implementation, explorer for research, code-reviewer for review; your state and list_sessions say what each agent cannot do and which commands every session refuses, so never hand a session work its agent or those limits refuse), the skills the job needs (skills), a model and effort that fit its difficulty, the mode (autopilot or normal) and the approvals. Give it a worktree (worktree: true, or its own scripts/worktree.mjs add) when the repo\'s rules ask for one or when it changes files while other sessions work.',
@@ -353,6 +370,7 @@ export const BUILTIN_PRESETS: Preset[] = [
     hidden: true,
     color: '#bb9af7',
     delegate: true,
+    excludeTools: MASTER_EXCLUDED_TOOLS,
     systemPromptAppend: WORKSPACE_MASTER_PROMPT,
   },
   {

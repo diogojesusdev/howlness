@@ -39,7 +39,8 @@ export const SOLO_GUIDANCE = 'You own this request: do the main work in this ses
 export const LEAD_DELEGATION_GUIDANCE = 'Delegate early, so the user keeps talking to you while work runs. '
   + 'Hand work off as soon as it does not feed your next answer: substantial research, a long build, check or review, disjoint parts of a job, or a second look from a session that did not do the work. '
   + 'Send it to a compatible running or idle session when there is one, else to a fresh one, and answer the user\'s questions and decisions while it works: its result arrives as a message. '
-  + 'Wait inside the turn only when this turn\'s answer needs the result. A quick lookup, or an investigation whose next step depends on the last, stays with you. '
+  + 'Wait inside the turn only when this turn\'s answer needs the result. A quick lookup, or an investigation whose next step depends on the last, stays with you, but only when it is a read: '
+  + 'running tests, E2E, linters, type checks, builds or browser checks is never a lookup, even when the user asked for their results and even when it changes no file. Those always go to a session, and you report what it finds. '
   + 'Significant scope or spend still needs the user\'s yes, and you check the evidence of what comes back before you report it.';
 
 /** Shared by every backend, like the other harness guidance: before non-trivial work, consult the patterns skill. */

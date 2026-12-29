@@ -294,7 +294,7 @@ describe('session tools', () => {
       for (const [bridge, labels] of [
         [undefined, ['Run the tests']],
         [makeBridge(), ['Run the tests']],
-        [makeBridge({ coordinator: true }), ['Fix it in a new session', 'Legacy new session', 'Run the tests']],
+        [makeBridge({ coordinator: true }), ['Fix it in a new session', 'Legacy new session']],
       ] as const) {
         const shown: Array<Array<{ label: string }>> = [];
         const host = { ...makeHost(bridge), suggestNextSteps: (items: unknown[]) => void shown.push(items as Array<{ label: string }>) };

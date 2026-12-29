@@ -1,4 +1,5 @@
 import type { OpenSpecInfo, OpenSpecSessionTag } from '@howlness/protocol';
+import { MASTER_STEP_RULE } from '../../config.js';
 
 /**
  * What a session in an OpenSpec root is told in its system prompt. A session
@@ -41,6 +42,9 @@ export function openspecGuidance(info: ChangePlace, tag: OpenSpecSessionTag): st
 
 /** Told to every session of a change: the app puts the steps the change's state calls for in front of the model's own. */
 export const NEXT_STEPS_PINNED = 'When you call suggest_next_steps with steps, the app puts up to 2 steps that this change\'s state calls for (the "Suggested next" list of openspec_status) in front of yours. Do not repeat them; offer your own for what the conversation needs (answers to your question, a follow-up).';
+
+/** Said in both Master instructions, beside the preset's full rule (`MASTERS_NEVER_RUN_CHECKS`), so no later line reads as an exception. */
+const NEVER_RUN_CHECKS_HERE = 'Running tests, E2E or Playwright, linters, type checks, builds, dev servers or browser checks is not "read-only" work and is never yours, even when no file changes and even when the user or a button asks you to run or verify: delegate it with openspec_run_stage, message_session or start_session, then report what comes back.';
 
 /** The stages of the Propose step and the Change Master: they plan the change, and never begin to build it on their own. */
 const STOPS_BEFORE_APPLY = new Set(['Propose', 'Review', 'Open PR']);
@@ -140,6 +144,8 @@ export function changeMasterInstruction(info: ChangePlace, change: string, optio
         ? 'When the user asks for something to be done or fixed (for example "address N4", "update the tasks", "rerun the code review"), delegate it and never only explain how. (1) Pick the existing session whose stage fits (a code fix goes to the Apply session, a spec change to Propose or Update change) and send it the whole request with message_session, unless it waits for the user\'s answer. (2) If none fits, start the fitting stage with openspec_run_stage and put the full request in notes. (3) Ask the user only when it is unclear what they mean or which fits. (4) If no session can take it (the fitting stage is off, refused, or its gate is closed), say so and tell the user which stage to start from the OpenSpec panel of the Sessions tab; that work is not yours. Say in one line which session you delegated to and why, or why it was not delegated and which stage the user should start.'
         : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.'),
     archived ? '' : APPLY_NEEDS_THE_USER,
+    archived ? '' : NEVER_RUN_CHECKS_HERE,
+    options.tools && !archived ? MASTER_STEP_RULE : '',
     archived
       ? 'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: this change is archived and its stages are closed.'
       : 'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
@@ -209,6 +215,8 @@ export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools:
       ? 'Start a turn that is about the state of the work by calling openspec_status with change "*": it is the state right now, so trust it over your memory of earlier turns. If something may have changed, check it instead of guessing, and say what you could not check.'
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
     `Never edit files, commit, push, open pull requests or answer a session's question for the user. When you need a decision from the user yourself, ${askLine}.`,
+    NEVER_RUN_CHECKS_HERE,
+    options.tools ? MASTER_STEP_RULE : '',
     'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its Change Master, never ask it to implement or apply unless the user did, and when they did, quote their words so the Change Master knows Apply was asked for.',
     options.tools ? WORKSPACE_STATUS : '',
     options.tools ? WORKSPACE_MASTER_TOOLS : '',

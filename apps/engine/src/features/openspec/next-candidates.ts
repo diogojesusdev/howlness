@@ -132,7 +132,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     const pr = repo.pr?.state === 'OPEN' ? repo.pr : null;
     if (!pr) continue;
     const base = pr.base ?? 'its base branch';
-    const delegate = role === 'change master' ? ' Delegate it to the session that wrote the code (the Apply session).' : '';
+    const delegate = role === 'change master' ? ' Delegate it to the session that wrote the code (the Apply session) with message_session; do not run tests, builds or checks yourself.' : '';
     if (pr.conflict) {
       add({ kind: 'send_prompt', prompt: `Pull request #${pr.number} in ${repo.name} conflicts with ${base}. Resolve it: merge ${base} into the change's branch, keep what both sides meant, run the tests that cover the files in conflict, then commit and push the merge. Never force-push.${delegate} Tell me what was in conflict and how it was resolved.` },
         'Let the agent resolve it', `#${pr.number} in ${repo.name} conflicts with ${base}`, S.conflict);
@@ -160,7 +160,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     if (role === 'stage' && CODE_WRITERS.has(stage ?? '')) {
       add({ kind: 'send_prompt', prompt: `${fact.cause} Read the failing checks, fix what this change broke, and report what you changed. Do not push before I confirm.` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
     } else if (role === 'change master') {
-      add({ kind: 'send_prompt', prompt: `${fact.cause} Find out why, and delegate the fix to the session that fits (the Apply session for a code failure).` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Find out why from the failing checks (read them; do not re-run anything yourself), and delegate the fix to the session that fits (the Apply session for a code failure).` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
     }
   }
 
@@ -176,7 +176,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
       if (fact.manual) add({ kind: 'openspec_mark_deployed', repo, change }, `Mark ${repo} as deployed`, fact.cause, S.relink + boost);
       else add({ kind: 'openspec_relink_services' }, 'Re-link k8s services', fact.cause, S.relink + boost);
     } else if (fact.state === 'unknown' && ciPending.has(repo) && !ciStale.has(repo)) {
-      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, ${fact.manual ? `I will mark ${repo} as deployed.` : 'I will re-link the K8s env services.'}` }, fact.manual ? `Wait for CI, then mark ${repo} as deployed` : 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish (read them with gh pr checks; run nothing yourself), then tell me the result: if they pass, ${fact.manual ? `I will mark ${repo} as deployed.` : 'I will re-link the K8s env services.'}` }, fact.manual ? `Wait for CI, then mark ${repo} as deployed` : 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
     }
   }
 

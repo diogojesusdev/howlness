@@ -1,5 +1,6 @@
 import { APPROACH_PATTERN_IDS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus, type BackgroundCommand } from '@howlness/protocol';
 import { normalizeNextSteps, pinNextSteps } from '../next-steps.js';
+import { MASTER_STEP_RULE } from '../config.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
 import { commandState, outputTail } from '../background.js';
@@ -520,7 +521,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   const agentChoices = host.sessions?.sessionCatalog().presets ?? [];
   const agentList = agentChoices.map((agent) => `${agent.id} (${agent.name})`).join(', ');
   // Only a Workspace Master or Change Master hands work to new sessions; a regular session does it itself (see SOLO_GUIDANCE).
-  const soloNote = host.sessions?.coordinator === true ? ''
+  const soloNote = host.sessions?.coordinator === true ? `\n${MASTER_STEP_RULE}`
     : '\nstart_session (and a step that starts a new session) is for Workspace Masters only: in this session you do the work yourself, so offer steps that run here (send_prompt, run_check, commit_and_push, …) and never "start a new/developer/worktree session".';
   const tools: ToolDefinition<any>[] = [
     {
@@ -713,7 +714,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           host.suggestNextSteps([]);
           return text('Next-step check complete. No buttons were shown.');
         }
-        const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true, canRequest: host.capabilities?.canRequest !== false });
+        const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true, lead: host.sessions?.coordinator === true, canRequest: host.capabilities?.canRequest !== false });
         const { errors } = normalized;
         if (!normalized.steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'pass a steps array (it can be empty)'}.`);
         // A session of an OpenSpec change gets the steps its state calls for in front of its own (never instead of them).

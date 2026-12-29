@@ -462,6 +462,16 @@ describe('the Change Master', () => {
     const archivedCopilot = changeMasterInstruction(info, 'harden-auth', { tools: false, archived: true });
     expect(archivedCopilot).toContain('archived OpenSpec change "harden-auth"');
     expect(archivedCopilot).not.toContain('tell the user which stage to start');
+
+    // Neither Master runs tests, E2E or checks, whatever the request or a clicked button says: it delegates (ADR-0084).
+    for (const instruction of [text, lead, viaMcp]) {
+      expect(instruction).toContain('is not "read-only" work and is never yours');
+      expect(instruction).toContain('even when the user or a button asks you to run or verify');
+      expect(instruction).toContain('delegate it with openspec_run_stage, message_session or start_session');
+      expect(instruction).toContain('a send_prompt ("this session") or run_check worded as you running checks');
+    }
+    expect(text).toContain('openspec_code_quality');
+    expect(archivedText).not.toContain('is not "read-only" work');
   });
 
   it('hears what a child said when it finished, with the change state', () => {
