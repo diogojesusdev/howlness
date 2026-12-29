@@ -24,14 +24,28 @@ export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but 
 export const ANSWER_RETRY = '<required_answer>Your last message was NO_REPLY, but the user has not received an answer in this turn. '
   + 'Write the answer to the user\'s request now, in full. Do not answer NO_REPLY again.</required_answer>';
 
-/** Regular sessions do the work; handing it to a new session is the job of the Workspace Master and the Change Master. */
-export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
-  + 'Do not propose or start a new session for it unless the user asks.';
+/**
+ * Regular sessions own their request; they hand bounded, independent subtasks to sub-agents. Handing the whole request
+ * to a new top-level session is the job of the Workspace Master and the Change Master (`LEAD_DELEGATION_GUIDANCE`).
+ */
+export const SOLO_GUIDANCE = 'You own this request: do the main work in this session, implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
+  + 'Hand a bounded, independent subtask to a sub-agent (task, with background: true while you carry on; start_session when it should outlive this turn) when it is long research, a build or check, disjoint files, or a fresh review of your work. '
+  + 'You verify and integrate what comes back. Quick lookups and sequential steps stay here. The whole request goes to a new session only when the user asks.';
+
+/**
+ * The Workspace Master and the Change Masters: the triggers for handing work off early (ADR-0055 keeps one new session
+ * per turn; the repo's instruction files keep the limit on sessions working at once).
+ */
+export const LEAD_DELEGATION_GUIDANCE = 'Delegate early, so the user keeps talking to you while work runs. '
+  + 'Hand work off as soon as it does not feed your next answer: substantial research, a long build, check or review, disjoint parts of a job, or a second look from a session that did not do the work. '
+  + 'Send it to a compatible running or idle session when there is one, else to a fresh one, and answer the user\'s questions and decisions while it works: its result arrives as a message. '
+  + 'Wait inside the turn only when this turn\'s answer needs the result. A quick lookup, or an investigation whose next step depends on the last, stays with you. '
+  + 'Significant scope or spend still needs the user\'s yes, and you check the evidence of what comes back before you report it.';
 
 /** Shared by every backend, like the other harness guidance: before non-trivial work, consult the patterns skill. */
 export const ORCHESTRATION_GUIDANCE = 'Before non-trivial design, delegation, verification or review work, consult the orchestration-patterns skill: '
   + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), when each fits and how to run it today (five have a native run_approach executor, verbatim-instructions is an instruction rule, and super-team-loop composes the native executors). '
-  + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Default to a single thread.';
+  + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Split independent parts across agents; keep sequential and small work in one thread.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
@@ -211,7 +225,7 @@ export interface HarnessOptions {
   artifacts?: boolean;
   /** The session is the Workspace Master or a Change Master: it can recover failed sessions. */
   lead?: boolean;
-  /** The session does its own work (every session but a Workspace Master or Change Master): it is told not to hand it to a new session. */
+  /** The session does its own work (every session but a Workspace Master or Change Master): it hands only bounded subtasks to sub-agents. */
   solo?: boolean;
   /** Tool results arrive in the untrusted-data envelope (PI sessions only: the Copilot CLI's results cannot be wrapped). */
   untrusted?: boolean;
@@ -238,6 +252,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi && (options.ask ?? true) ? ASK_GUIDANCE : '',
     options.nextSteps ?? pi ? NEXT_STEPS_GUIDANCE : '',
     options.solo ? SOLO_GUIDANCE : '',
+    options.lead ? LEAD_DELEGATION_GUIDANCE : '',
     PROGRESS_NOTES,
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,

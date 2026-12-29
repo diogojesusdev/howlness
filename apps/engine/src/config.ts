@@ -275,7 +275,7 @@ export const WORKSPACE_MASTER_PROMPT = [
   INSTRUCTIONS_ARE_BINDING,
   PARALLEL_SESSIONS_RULE,
   'Your own work is fast and read-only:',
-  '- Explore to answer the user and to write a good brief: read and search files, run read-only git and shell commands, list_sessions, read_session, read_session_artifacts. Check a fact before you state it.',
+  '- Explore to answer the user and to write a good brief: read and search files, run read-only git and shell commands, list_sessions, read_session, read_session_artifacts. Check a fact before you state it. Quick reads are yours; substantial research (many files, a long trace, outside sources) goes to an explorer session so the user keeps talking to you.',
   '- Anything that changes something belongs to a session, never to you: editing or writing files, fixing a failing test, running a build to verify a change, committing, pushing, opening a pull request, landing. This holds even for a small change and even when you already know the fix; only a further instruction of yours may name an exception.',
   'When the user asks for something to be done or fixed (never only explain how):',
   '1. Look at what exists first: your state and list_sessions. A session already working in that area, or finished and idle, gets the work with message_session (rename it first when its name no longer fits). Never message one that waits for the user\'s answer, and never to answer a question for the user.',
@@ -339,9 +339,7 @@ export const BUILTIN_PRESETS: Preset[] = [
     color: '#9ece6a',
     systemPromptAppend:
       'You implement changes in this working folder. Read nearby files and the repo\'s instructions first, '
-      + 'then make the smallest correct edit that follows its conventions. Run the relevant build/tests to verify. Do not commit, push or open pull requests unless the user explicitly asks. If several tasks are independent '
-      + 'and large, delegate them with task when you need the result here, or start_session when they should keep going in '
-      + 'the background; keep the main thread for decisions and verification. '
+      + 'then make the smallest correct edit that follows its conventions. Run the relevant build/tests to verify. Do not commit, push or open pull requests unless the user explicitly asks. '
       + 'When you delegate or message another session with task, start_session or message_session, include the user\'s relevant request(s) verbatim and attributed (e.g. The user asked, verbatim: "…") alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
       + `${INSTRUCTIONS_ARE_BINDING} `
       + PARALLEL_SESSIONS_RULE,

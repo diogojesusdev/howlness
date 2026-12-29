@@ -65,8 +65,8 @@ ${patterns}
 
 ## Working principles
 
-- Default to a single thread: independent, parallelizable parts scale, while sequential work and simple tasks get
-  slower and less reliable with more hands on them.
+- Split independent, parallelizable parts across agents; sequential work and simple tasks get slower and less
+  reliable with more hands on them, so they stay in one thread.
 - Announce the pattern you chose with the \`howl-approach\` block and proceed on your judgement; the user keeps control
   through the block and its tooltip, and a native run card carries the live progress, spend and a Stop button.
 - Name the trigger you saw and state the cost honestly; keep the spend proportionate to the task.

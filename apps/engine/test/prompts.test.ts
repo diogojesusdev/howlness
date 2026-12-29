@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_DELEGATION_GUIDANCE, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -47,14 +47,27 @@ describe('harnessSections', () => {
     }
   });
 
-  it('tells a regular session on either backend to do the work itself, and leaves the lead sessions out', () => {
+  it('tells a regular session on either backend to own the request and hand off bounded subtasks, and leaves the lead sessions out', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const regular = harnessSections({ backend, solo: true }).join('\n');
       expect(regular).toContain(SOLO_GUIDANCE);
-      expect(regular).toContain('Do the work in this session');
-      expect(regular).toContain('Do not propose or start a new session');
+      expect(regular).toContain('do the main work in this session');
+      expect(regular).toContain('bounded, independent subtask');
+      expect(regular).toContain('The whole request goes to a new session only when the user asks');
+      expect(regular).not.toContain('Default to a single thread');
+      expect(regular).not.toContain(LEAD_DELEGATION_GUIDANCE);
       expect(harnessSections({ backend, lead: true }).join('\n')).not.toContain(SOLO_GUIDANCE);
       expect(harnessSections({ backend }).join('\n')).not.toContain(SOLO_GUIDANCE);
+    }
+  });
+
+  it('gives a lead session on either backend the delegate-early rule, with triggers, and no solo rule', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const lead = harnessSections({ backend, lead: true }).join('\n');
+      expect(lead).toContain(LEAD_DELEGATION_GUIDANCE);
+      for (const phrase of ['Delegate early', 'long build, check or review', 'compatible running or idle session', 'Wait inside the turn only when', 'quick lookup', 'user\'s yes']) expect(lead, phrase).toContain(phrase);
+      expect(lead).not.toContain(SOLO_GUIDANCE);
+      expect(lead).not.toContain('Default to a single thread');
     }
   });
 
