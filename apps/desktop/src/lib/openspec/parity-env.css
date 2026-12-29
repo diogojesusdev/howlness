@@ -46,9 +46,10 @@
 .os-env-kind.feature { color: var(--info); }
 .os-env-hint { margin: 0; }
 .os-pr-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 20px; font-size: var(--type-hint); color: var(--muted); min-width: 0; }
-/* The comment warnings carry their own weight (colour, icon, count): no box on chrome, and the hover brightens the
-   words instead of an outline. Padding and the mono size stay, so the "Triage" button beside it never shifts. */
-.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: var(--type-code) var(--mono); padding: 0 5px; background: transparent; color: var(--warn); cursor: pointer; }
+/* The comment warnings carry their own weight (colour, icon, count): no box on chrome (a native button has a border of
+   its own, so it is set to none), and the hover brightens the words. Keyboard focus keeps the global focus ring from
+   base.css. Padding and the mono size stay, so the "Triage" button beside it never shifts. */
+.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: var(--type-code) var(--mono); padding: 0 5px; background: transparent; border: 0; color: var(--warn); cursor: pointer; }
 .os-pr-count:hover { color: var(--accent); }
 /* A service that no longer runs what it started from: a word, not a chip — it marks drift, not a state. */
 .os-env-stale { color: var(--warn); }

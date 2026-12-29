@@ -48,10 +48,19 @@ describe('change report', () => {
   it('counts open comments of other people by author, and the ones newer than the last commit', () => {
     const data = comments([
       comment('alice'), comment('alice'), comment('bob', { messages: [{ createdAt: '2025-12-01T00:00:00Z' }] }),
-      comment('me'), comment('ci', { bot: true }), comment('carol', { handledBy: 'x' }),
+      comment('me'), comment('carol', { handledBy: 'x' }),
     ]);
     expect(openComments(data)).toHaveLength(3);
     expect(commentSummary(data, '2026-01-01T00:00:00Z')).toEqual({ open: 3, byAuthor: [{ author: 'alice', count: 2 }, { author: 'bob', count: 1 }], sinceLastCommit: 2 });
+  });
+
+  it('counts a bot comment like any other open comment, so the report agrees with the comments panel', () => {
+    const data = comments([comment('ci-bot', { bot: true }), comment('alice'), comment('me'), comment('bot-done', { bot: true, handledBy: 'resolved' })]);
+    expect(openComments(data).map((item) => item.author)).toEqual(['ci-bot', 'alice']);
+    expect(commentSummary(data, null)).toMatchObject({ open: 2, byAuthor: [{ author: 'alice', count: 1 }, { author: 'ci-bot', count: 1 }] });
+    const report = build([repo({ facts: facts({ comments: data }) })]);
+    expect(report.repos[0]!.comments?.open).toBe(2);
+    expect(report.repos[0]!.flags.map((flag) => flag.text)).toEqual(['2 open comments: 1 from alice, 1 from ci-bot']);
   });
 
   it('flags only what needs attention and leaves a healthy repo empty', () => {
