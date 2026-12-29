@@ -29,7 +29,7 @@ export interface RepoFacts {
   comments: PrComments | null;
   /** Why the comments or checks could not be read (GitHub unreachable, no checkout). */
   error: string | null;
-  checks: Array<{ name: string; state: string }> | null;
+  checks: Array<{ name: string; state: string; notStarted?: string }> | null;
   local: { changed: number; unpushed: number | null; behind: number; lastCommitAt: string | null } | null;
   /** Files under the change's own folder that are not committed (only the repo that holds openspec/). */
   specChanged: number;
@@ -73,7 +73,8 @@ export function commentSummary(comments: PrComments, lastCommitAt: string | null
   };
 }
 
-const failingNames = (checks: RepoFacts['checks']): string[] => (checks ?? []).filter((check) => FAILED.includes(check.state.toLowerCase())).map((check) => check.name);
+const failingNames = (checks: RepoFacts['checks']): string[] => (checks ?? [])
+  .filter((check) => !check.notStarted && FAILED.includes(check.state.toLowerCase())).map((check) => check.name);
 
 /** "Approved 1/2", "Approvals 0/2", or "1 approval" when the required number is unknown; nothing when no one approved and none is required. */
 export function approvalFlag(pr: NonNullable<ReportRepo['pr']>): ReportFlag | null {
@@ -97,6 +98,8 @@ function repoFlags(target: TargetRepo | null, branch: string, facts: RepoFacts, 
     else if (pr.state === 'CLOSED') flags.push({ tone: 'warn', text: 'Closed without merging' });
     else {
       if (pr.draft) flags.push({ tone: 'info', text: 'Draft' });
+      if (pr.conflict) flags.push({ tone: 'bad', text: `Conflicts with ${pr.base ?? 'its base branch'}` });
+      if (report.notStarted) flags.push({ tone: 'warn', text: `Checks did not start: ${report.notStarted}` });
       if (report.failingChecks.length) flags.push({ tone: 'bad', text: `CI failing: ${list(report.failingChecks)}` });
       else if (report.pendingChecks) flags.push({ tone: 'info', text: `CI running (${report.pendingChecks} pending)` });
       if (pr.review === 'changes_requested') flags.push({ tone: 'bad', text: 'Changes requested' });
@@ -161,6 +164,7 @@ export function specsInput(repos: ChangeRepos, storeName: string, facts: (name: 
 /** One repo's facts as the report holds them, flags left out. */
 function repoBase(item: RepoInput, branch: string): Omit<ReportRepo, 'flags'> {
   const pr = item.pr;
+  const notStarted = item.facts.checks?.find((check) => check.notStarted)?.notStarted;
   const base: Omit<ReportRepo, 'flags'> = {
     name: item.name,
     self: item.self,
@@ -174,8 +178,11 @@ function repoBase(item: RepoInput, branch: string): Omit<ReportRepo, 'flags'> {
       requiredApprovals: item.facts.requiredApprovals ?? null,
       requiredApprovalsKnown: item.facts.requiredApprovalsKnown === true,
       behindBy: item.facts.behindBy ?? null,
+      ...(pr.baseRef ? { base: pr.baseRef } : {}),
+      ...(pr.conflict ? { conflict: true } : {}),
     } : null,
     failingChecks: failingNames(item.facts.checks),
+    ...(notStarted ? { notStarted } : {}),
     pendingChecks: item.facts.checks
       ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length
       : pr?.checks?.pending ?? 0,

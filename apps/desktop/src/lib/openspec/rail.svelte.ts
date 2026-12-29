@@ -6,10 +6,10 @@ import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
 import { changeView } from './changePick';
-import { needsByChange } from './needs';
+import { needsByChange, needsYou } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
-import { byAttention } from './sessionList';
+import { byStart } from './sessionList';
 import { changeMasterChanges, changeShowsLead, sessionsByChange } from './sessionsByChange';
 import { ribbonSegments } from './stageRibbon';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
@@ -73,8 +73,9 @@ class RailChanges {
 
 export const railChanges = new RailChanges();
 
-/** The group head's one summary mark: the most urgent state of its sessions (needs, then failed, then running). */
-const groupState = (sessions: SessionSummary[]) => railSummaryState(sessions);
+/** The group head's one summary mark: the most urgent state of its sessions (needs, then failed, then running). The question of
+ * the session on screen is not repeated on it. */
+const groupState = (sessions: SessionSummary[]) => railSummaryState(sessions.filter((session) => session.id !== store.sessionId || !needsYou(session)));
 
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
@@ -94,7 +95,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const { byChange, other } = sessionsByChange(sessions, everySession, ofScope, index);
   const groups: RailGroup[] = [];
   const make = (name: string, summary: ChangeSummary | null): RailGroup => {
-    const list = byAttention(byChange.get(name) ?? []);
+    const list = byStart(byChange.get(name) ?? []);
     const archived = archivedByChange.get(name) ?? [];
     const master = index.changeMaster(scope.id, name);
     const archivedChange = summary ? null : archivedByName.get(name) ?? null;
@@ -129,7 +130,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const plainDraft = !!store.draft && store.draft.scopeId === scope.id && !store.draftChange
     && !(store.stageDraft && store.stageDraft.scopeId === scope.id);
   if (other.length || plainDraft) {
-    const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
+    const ordered = [...byStart(other.filter((session) => session.kind !== 'temporary')), ...byStart(other.filter((session) => session.kind === 'temporary'))];
     groups.push({ key: OTHER_GROUP, label: 'Other', title: 'Other: sessions not tagged with a change', sessions: ordered, state: groupState(other) });
   }
   // Every change keeps its own collapsible group: the rail lists them all, and the panel follows the group clicked.

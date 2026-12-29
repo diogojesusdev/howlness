@@ -173,7 +173,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
           </li>
         {/each}
       </ul>
-      {#if group.id === 'ready' && sharedCheckoutNote(tickedRows.length)}<p class="cb-note" role="note">{sharedCheckoutNote(tickedRows.length)}</p>{/if}
+      {#if group.id === 'ready' && sharedCheckoutNote(tickedRows)}<p class="cb-note" role="note">{sharedCheckoutNote(tickedRows)}</p>{/if}
     </section>
   {/each}
 </div>

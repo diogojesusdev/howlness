@@ -22,7 +22,7 @@ export interface ReportSources {
   runner: Pick<StageRunner, 'detail' | 'checks'>;
   repos: Pick<TargetRepos, 'resolve'>;
   prComments?: PrCommentsService;
-  prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
+  prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string; notStarted?: string }>>;
   requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
   /** How far an open pull request is behind its base (`GitHubHosts.prStanding`). */
   prStanding?: (host: string, repo: string, number: number) => Promise<PrStanding>;

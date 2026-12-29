@@ -55,7 +55,7 @@ const EDIT_TOOLS = new Set([...WRITE_PATH_TOOLS, 'create', 'str_replace', 'str_r
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addWritableDirs' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
+  'create' | 'summaries' | 'summary' | 'record' | 'openAsks' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addWritableDirs' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
 >;
 
 /**
@@ -77,7 +77,7 @@ export function registerOpenSpec(
     /** The Source control tab's PR-comment reading and triage, for the change's pull requests (Phase 5.5). */
     prComments?: PrCommentsService;
     /** The checks of a pull request by name (`GitHubHosts.prChecks`): which CI check fails, for the change report. */
-    prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
+    prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string; notStarted?: string }>>;
     /** The approving reviews a base branch requires (`GitHubHosts.requiredApprovals`), for the change report. */
     requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
     /** The dispatches of a repo on a branch (workflows with `workflow_dispatch`), and one manual deploy run's start and status. */
@@ -257,6 +257,7 @@ export function registerOpenSpec(
         lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
         changes: (scope, root) => detector.listChanges(scope, root, readSchema(root)),
+        asks: changeAsks,
         changeLog,
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
@@ -311,6 +312,18 @@ export function registerOpenSpec(
   // activity and buttons: tell the tab, once per burst.
   /** A code stage edited a repo the change does not list yet: it becomes one of the change's repos (auto-link.ts). */
   const editing = new Map<string, string[]>();
+  /** What waits for the user anywhere in a change: its sessions and the sub-agents they started. */
+  const changeAsks = (scopeId: string, change: string): string[] => {
+    const all = deps.sessions.summaries(scopeId).filter((session) => !session.archivedAt);
+    const byId = new Map(all.map((session) => [session.id, session]));
+    return all.flatMap((session) => {
+      let owner: typeof session | undefined = session;
+      for (let depth = 0; owner && !owner.openspec && owner.parentId && depth < 4; depth += 1) owner = byId.get(owner.parentId);
+      if (owner?.openspec?.change !== change) return [];
+      const who = `${owner.openspec.stage ?? 'the Change Master'}${owner === session ? '' : `'s sub-agent "${session.title}"`}`;
+      return deps.sessions.openAsks(session.id).map((ask) => `${who} needs ${ask}`);
+    });
+  };
   const linkEdited = async (sessionId: string, files: string[]): Promise<void> => {
     let session = deps.sessions.record(sessionId);
     // A sub-agent edits for the stage session that started it.

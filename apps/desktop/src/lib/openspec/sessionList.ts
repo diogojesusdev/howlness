@@ -6,18 +6,16 @@ import { isJobStage, stageChipClass, stageIconName } from './stageStyle';
 
 /**
  * How the sessions of an OpenSpec change are listed, after the legacy tool's
- * Sessions tab (`SessionsTab.js`, `pbiBoard.js`): needs-you first, then
- * running, failed and idle, newest first inside each. A stage tag identifies
+ * Sessions tab (`SessionsTab.js`, `pbiBoard.js`), in the order they were
+ * started. A stage tag identifies
  * the stage session; the status line says what the session does now.
  */
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-const time = (session: SessionSummary) => Date.parse(session.lastTurnEndedAt ?? session.updatedAt) || 0;
-const RANK = { needs: 0, running: 1, error: 2, idle: 3 } as const;
 
-/** Needs-you, running, failed, then the rest; newest first inside each. */
-export function byAttention(sessions: SessionSummary[]): SessionSummary[] {
-  return [...sessions].sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)] || time(b) - time(a));
+/** Newest first, by when each was started: a row never moves under the pointer, its mark says what it does. */
+export function byStart(sessions: SessionSummary[]): SessionSummary[] {
+  return [...sessions].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 }
 
 /** The line under a card's name: what the session does now, or how it ended (the legacy tool's `subtitleOf`). */

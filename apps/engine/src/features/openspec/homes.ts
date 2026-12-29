@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeSummary, OpenSpecSchemaInfo } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { changeNames, findChange, listChanges } from './changes.js';
+import { changeNames, findChange, listChanges, newestFirst } from './changes.js';
 import { defaultBranchOf, ensureBranchWorktree, worktreeSlug } from './repos.js';
 
 /**
@@ -124,7 +124,7 @@ export class ChangeHomes {
       }),
     ]);
     return {
-      changes: [...shared!.changes, ...rest.flatMap((item) => item.changes)].sort((a, b) => (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? '') || a.id.localeCompare(b.id)),
+      changes: [...shared!.changes, ...rest.flatMap((item) => item.changes)].sort(newestFirst),
       archived: [...shared!.archived, ...rest.flatMap((item) => item.archived)].sort((a, b) => b.id.localeCompare(a.id)),
     };
   }

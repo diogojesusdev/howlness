@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { showsResume } from './interruptedTurn';
+import { showsContinue, showsResume } from './interruptedTurn';
 
 const message = { kind: 'user' } as const;
+
+describe('showsContinue', () => {
+  it('is offered on the stop itself, and is gone once the user writes something else or it runs again', () => {
+    expect(showsContinue({ state: 'interrupted', stoppedBy: 'user' }, { kind: 'cancelled' })).toBe(true);
+    expect(showsContinue({ state: 'interrupted', stoppedBy: 'user' }, message)).toBe(false);
+    expect(showsContinue({ state: 'running', stoppedBy: 'user' }, { kind: 'cancelled' })).toBe(false);
+    expect(showsContinue({ state: 'interrupted', stoppedBy: 'apply-now' }, { kind: 'cancelled' })).toBe(false);
+  });
+});
 
 describe('showsResume', () => {
   it('offers Resume for a turn the engine lost: interrupted with no stoppedBy and a prompt left to continue', () => {

@@ -234,6 +234,8 @@ export interface ChangeSummary {
   /** Only when the schema has a review artifact and review.md exists. */
   review: ReviewVerdict | null;
   modifiedAt: string | null;
+  /** When the change was made. The lists are in this order, newest first, so a row stays where it is while agents work. */
+  createdAt?: string;
   /** The OpenSpec root of the change's own checkout (ADR-0074); absent when it lives in the workspace's own folder. */
   folder?: string;
   /**
@@ -845,8 +847,13 @@ export interface ReportRepo {
     requiredApprovalsKnown?: boolean;
     /** Commits the base branch has that the pull request branch lacks; null when not open or when it could not be counted. */
     behindBy?: number | null;
+    /** The branch it merges into, and whether merging it would conflict (absent when it does not, or GitHub has not worked it out). */
+    base?: string;
+    conflict?: boolean;
   } | null;
   failingChecks: string[];
+  /** Why GitHub never started the checks (a billing problem, say), in its own words: they count as neither failing nor passing. */
+  notStarted?: string;
   pendingChecks: number;
   /** Open comments of other people (bots and the viewer's own left out), by author. */
   comments: { open: number; byAuthor: Array<{ author: string; count: number }>; sinceLastCommit: number } | null;

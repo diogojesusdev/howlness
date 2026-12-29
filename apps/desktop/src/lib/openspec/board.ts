@@ -40,6 +40,8 @@ export interface BoardRow {
   /** Every running session of the change, the ones waiting for the user included. */
   live: SessionSummary[];
   next: StageNext | null;
+  /** The change has its own checkout of the specs repo (ADR-0074). */
+  ownFolder?: boolean;
 }
 
 /** What a session is called in a row: its stage, else the lead's role, else its title. */
@@ -78,6 +80,7 @@ export function boardRow(summary: ChangeSummary, detail: ChangeDetail | null, se
   const base = {
     id: summary.id, name: summary.name, title: summary.title,
     tasks: open ? `${summary.tasks!.done}/${summary.tasks!.total}` : '', live, next: detail?.next ?? null,
+    ...(summary.folder ? { ownFolder: true } : {}),
   };
   if (asking[0]) return { ...base, group: 'needs', session: asking[0], line: askLine(asking[0], asking.length - 1), tone: 'needs' };
   if (live[0]) {

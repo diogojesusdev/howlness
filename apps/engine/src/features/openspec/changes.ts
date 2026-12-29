@@ -287,16 +287,32 @@ async function inspectChange(root: string, schema: OpenSpecSchemaInfo, entry: Ch
       tasks,
       review: stage.review ?? (entry.archived && review ? review : null),
       modifiedAt: modifiedAt ? new Date(modifiedAt).toISOString() : null,
+      createdAt: await createdAt(root, entry.rel),
     },
   };
 }
 
-/** Active changes (newest edit first) and archived ones (newest archive first). */
+/**
+ * When a change was made: the day its `.openspec.yaml` says, with the folder's own time when that is the same day (a clone or
+ * a branch switch writes the folder anew, so its time alone is not enough).
+ */
+async function createdAt(root: string, rel: string): Promise<string | undefined> {
+  const dir = path.join(root, ...rel.split('/'));
+  const stat = await fs.promises.stat(dir).catch(() => null);
+  const made = stat ? new Date(stat.birthtimeMs || stat.mtimeMs).toISOString() : undefined;
+  const day = /^created:\s*['"]?(\d{4}-\d{2}-\d{2})/m.exec(await fs.promises.readFile(path.join(dir, '.openspec.yaml'), 'utf8').catch(() => ''))?.[1];
+  return !day || made?.startsWith(day) ? made : `${day}T00:00:00.000Z`;
+}
+
+/** Newest change first, by when it was made: an order that work on a change never moves. */
+export const newestFirst = (a: ChangeSummary, b: ChangeSummary): number => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id);
+
+/** Active changes (newest first) and archived ones (newest archive first). */
 export async function listChanges(root: string, schema: OpenSpecSchemaInfo, keep: (name: string) => boolean = () => true): Promise<{ changes: ChangeSummary[]; archived: ChangeSummary[] }> {
   const active = await Promise.all(changeEntries(root, false).filter((entry) => keep(entry.name)).map((entry) => inspectChange(root, schema, entry)));
   const archived = await Promise.all(changeEntries(root, true).filter((entry) => keep(entry.name)).map((entry) => inspectChange(root, schema, entry)));
   return {
-    changes: active.map((item) => item.summary).sort((a, b) => (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? '') || a.id.localeCompare(b.id)),
+    changes: active.map((item) => item.summary).sort(newestFirst),
     archived: archived.map((item) => item.summary).sort((a, b) => b.id.localeCompare(a.id)),
   };
 }

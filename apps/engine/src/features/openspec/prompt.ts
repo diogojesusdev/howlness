@@ -93,7 +93,7 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
 const MCP_TOOL_NOTE = 'The tools above are howlness\'s own and come to you from the MCP server "howlness"; the CLI may show them with a prefix (for example howlness-openspec_status). They are always available: call them, and never tell the user you cannot start or message sessions. If one is truly missing from your tool list, say so in one line and tell the user which stage to start from the OpenSpec panel.';
 
 const WORKSPACE_MASTER_TOOLS = `Everything that changes something happens in other sessions, through these tools:
-- openspec_status: the state of the workspace right now. Pass change "*" for every change (step, tasks, sessions), or a change name for one.
+- openspec_status: the state of the workspace right now. Pass change "*" for every change (step, tasks, what waits for the user, the next step, what its Change Master said last), or a change name for one.
 - message_change_master: hand work on one change to that change's Change Master (it is created on the first need). Name the change and write the whole request: it does not see this conversation. Then end your turn: its reply arrives as the next message. A working Change Master receives it at the next safe opportunity; one waiting for the user's answer refuses it.
 - openspec_new_change: create a new change when the user asks for one (pass a Jira key as jiraKey when they gave one). It does not start any stage: follow it with message_change_master.
 - start_session and message_session: only for work that belongs to no change (a one-off investigation, a workspace-wide chore). Stages of a change always belong to its Change Master.
@@ -154,6 +154,24 @@ export function changeMasterInstruction(info: ChangePlace, change: string, optio
   return lines.filter(Boolean).join('\n\n');
 }
 
+/** The part of a status answer that never changes its shape, for one change. */
+const STATUS_BULLETS = [
+  '- **Done:** what is finished and works, in one sentence.',
+  '- **Waiting for you:** what only the user can do (an open approval, a question, a review, a merge), each with where to do it; "Nothing" when there is nothing.',
+  '- **Next:** the one next step, and who takes it.',
+].join('\n');
+
+/** How the Workspace Master answers "where do things stand?": the same shape every time, from one read. */
+export const WORKSPACE_STATUS = [
+  'STATUS QUESTIONS ("where do things stand?", "what is left?", "what do you need from me?"): one openspec_status call with change "*" holds everything the answer needs: what waits for the user in every session (open approvals included) and what each Change Master said last. Answer from it at once. Read a single change only when the user asks about that one, and do not open files or start a plan for a status answer.',
+  'Always answer in this shape, so the user finds the same thing in the same place every time:',
+  '1. One line in bold: what needs the user right now, or "Nothing needs you right now."',
+  '2. Then one section per open change, the ones that wait for the user first, each with its plain title as a "###" heading and exactly these three bullets:',
+  STATUS_BULLETS,
+  '3. At most one last line for what could not be read.',
+  'Plain sentences for a person: no session ids, no step names of the engine, no tables. What "Waiting for the user" lists is never left out, and a Change Master\'s own words win over ticked tasks, which are often ticked late.',
+].join('\n');
+
 /**
  * How the Change Master answers "where does this stand?": read the specs, not only the status, and answer with the
  * `howl-status` block (the screen draws it from live data) plus the few things only reading can tell.
@@ -164,7 +182,7 @@ export function statusGuidance(change: string, tools = true): string {
     `1. ${tools ? 'Call openspec_status (it includes where every code repo stands: pull request, failing CI checks, open review comments by author, uncommitted and unpushed work). ' : ''}Then read what the answer depends on: proposal.md, design.md, the delta specs under specs/, tasks.md, and clarify.md, review.md and verify.md when they exist, all in openspec/changes/${change}/.`,
     `2. Cross-check before you say "done". ${tools ? 'The "What may be out of date" section of openspec_status already compares review.md with the specs it reviewed, the specs and tasks.md with the code, verify.md and the code checks with the code, and per repo unpushed work and CI: trust it, and read files only to confirm a "may". ' : 'Compare the times of review.md and the specs it reviewed, and of the specs and the code. '}Also check ticked tasks against what verify.md says, whether a requirement in the delta specs has no task, and whether spec or task files have uncommitted edits.`,
     '3. Start the reply with a ```howl-status block (a line `change: ' + change + '` and nothing else is needed): the app draws the live per-repo status from it, with only the things that need attention. Do not repeat what it shows.',
-    '4. After the block write a short verdict (one line), then only what the user should act on, most important first. Refer to pull requests as chips ([#21](url "title")), to tasks as [10.3](howlness:task/10.3), and to people by name. Say which repo and which PR each point is about.',
+    `4. After the block write one line with the verdict, then always these three bullets, in this order and with these names, so the user finds the same thing in the same place every time:\n${STATUS_BULLETS}\nRefer to pull requests as chips ([#21](url "title")), to tasks as [10.3](howlness:task/10.3), and to people by name. Say which repo and which PR each point is about.`,
     '5. Close with what you could not verify (a repo with no checkout, GitHub unreachable, no verify.md yet), in one line. Never fill a gap with a guess.',
     'If the user asks about something narrow (one PR, one task), answer just that and skip the block.',
   ].join('\n');
@@ -192,6 +210,7 @@ export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools:
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
     `Never edit files, commit, push, open pull requests or answer a session's question for the user. When you need a decision from the user yourself, ${askLine}.`,
     'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its Change Master, never ask it to implement or apply unless the user did, and when they did, quote their words so the Change Master knows Apply was asked for.',
+    options.tools ? WORKSPACE_STATUS : '',
     options.tools ? WORKSPACE_MASTER_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Refer to stage sessions by stage and change, not by id.',

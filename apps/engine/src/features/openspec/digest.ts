@@ -122,6 +122,8 @@ export function changeDigest(input: {
   reposRead?: boolean;
   /** The ranked next steps (next-candidates.ts). */
   candidates?: NextStepCandidate[] | null;
+  /** What waits for the user in any session of the change, its sub-agents included. */
+  asks?: string[];
   /** The session asking (marked "this is you" / "started by you"). */
   self?: string | null;
   now?: Date;
@@ -158,6 +160,7 @@ export function changeDigest(input: {
   const open = detail.taskList?.items.filter((item) => !item.done) ?? [];
   if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
   facts.push(...invalidationLines(input.invalidations, input.reposRead ?? true));
+  if (input.asks) facts.push(`Waiting for the user: ${input.asks.length ? input.asks.slice(0, 6).map((ask) => oneLine(ask, 220)).join('; ') : 'nothing'}`);
   facts.push(...candidateLines(input.candidates));
   facts.push(...logLines(input.log));
   if (input.report) facts.push(input.report.length > REPORT_MAX ? `${input.report.slice(0, REPORT_MAX - 1)}…` : input.report);
@@ -173,12 +176,23 @@ export function changeDigest(input: {
   return SESSIONS_SHOWN.map(build).find((text) => text.length <= DIGEST_MAX) ?? build(SESSIONS_SHOWN.at(-1)!).slice(0, DIGEST_MAX);
 }
 
-/** One line per active change, for an overview of the whole store. */
+/** What only the overview of the whole store adds to a change's line, already read by the caller. */
+export interface StoreChangeFacts {
+  /** The change's next step in words, when it could be read in time. */
+  next?: string | null;
+  /** What waits for the user in any session of the change, its sub-agents included. */
+  asks?: string[];
+  /** The Change Master's last words about the change, and when. */
+  master?: { text: string; at: string | null } | null;
+}
+
+/** A few lines per active change, for an overview of the whole store: what the fixed status answer needs. */
 export function storeDigest(input: {
   label: string;
   schema: string | null;
   changes: ChangeSummary[];
   sessionsOf: (change: string) => SessionSummary[];
+  factsOf?: (change: string) => StoreChangeFacts | null;
 }): string {
   const lines = [`OpenSpec ${input.label} (schema ${input.schema ?? 'spec-driven'}): ${input.changes.length} active change${input.changes.length === 1 ? '' : 's'}.`];
   for (const change of input.changes) {
@@ -195,6 +209,12 @@ export function storeDigest(input: {
       `${sessions.length} session${sessions.length === 1 ? '' : 's'}`,
     ].filter(Boolean);
     lines.push(`- ${bits.join(' · ')}`);
+    const facts = input.factsOf?.(change.name);
+    if (!facts) continue;
+    lines.push(`  Title: ${oneLine(change.title, 100)}`);
+    lines.push(`  Waiting for the user: ${facts.asks?.length ? facts.asks.slice(0, 4).map((ask) => oneLine(ask, 220)).join('; ') : 'nothing'}`);
+    if (facts.next) lines.push(`  Next: ${oneLine(facts.next, 160)}`);
+    if (facts.master?.text) lines.push(`  Its Change Master said${facts.master.at ? ` (${clock(facts.master.at)})` : ''}: "${oneLine(facts.master.text, 240)}"`);
   }
   if (!input.changes.length) lines.push('- none');
   lines.push('Call openspec_status with a change id for its sessions, checks and next action.');

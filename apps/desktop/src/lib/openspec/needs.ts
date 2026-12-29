@@ -13,11 +13,15 @@ export function needsYou(session: SessionSummary): boolean {
   return session.state === 'needs' || (!!session.hasQuestions && session.state === 'running');
 }
 
-export function needsByChange(sessions: SessionSummary[], scopeId: string, index?: SessionIndex): Map<string, number> {
+/** The question is on screen already: its session, or the session whose chat shows a sub-agent's question, is the open one. */
+export const askedHere = (session: SessionSummary, openId: string | null): boolean => !!openId && (session.id === openId || session.parentId === openId);
+
+/** `openId`: the session on screen, whose own question is not counted again. */
+export function needsByChange(sessions: SessionSummary[], scopeId: string, index?: SessionIndex, openId: string | null = null): Map<string, number> {
   const out = new Map<string, number>();
   const byId = index?.byId ?? new Map(sessions.map((session) => [session.id, session]));
   for (const session of sessions) {
-    if (session.scopeId !== scopeId || !needsYou(session)) continue;
+    if (session.scopeId !== scopeId || !needsYou(session) || askedHere(session, openId)) continue;
     // A sub-agent waiting for the user is its change's question too.
     const change = index ? index.change(session) : changeOfIn(session, byId);
     if (!change) continue;

@@ -43,7 +43,8 @@ describe('starting next steps from All changes', () => {
     expect(canStart(row('a'))).toBe(true);
     expect(canStart(row('a', { enabled: false }))).toBe(false);
     expect(canStart(row('a', {}, { group: 'needs' }))).toBe(false);
-    expect(sharedCheckoutNote(1)).toBeNull();
-    expect(sharedCheckoutNote(2)).toMatch(/one specs folder/);
+    expect(sharedCheckoutNote([row('a')])).toBeNull();
+    expect(sharedCheckoutNote([row('a'), row('b')])).toMatch(/one specs folder/);
+    expect(sharedCheckoutNote([row('a'), row('b', {}, { ownFolder: true })])).toBeNull();
   });
 });

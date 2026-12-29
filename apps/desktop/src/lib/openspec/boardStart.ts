@@ -12,8 +12,8 @@ export interface BoardStartApi {
   checks(change: string, names: string[]): Promise<{ started: SessionSummary[]; refused: Array<{ name: string; reason: string }> }>;
 }
 
-/** Why several changes started together need care, or null for one. */
-export const sharedCheckoutNote = (count: number): string | null => (count > 1
+/** Why several changes started together need care: only those without a checkout of their own share the folder. Null for one. */
+export const sharedCheckoutNote = (rows: ReadonlyArray<Pick<BoardRow, 'ownFolder'>>): string | null => (rows.filter((row) => !row.ownFolder).length > 1
   ? 'These changes share one specs folder and each has its own branch: a session that switches the branch switches it for the others too.'
   : null);
 

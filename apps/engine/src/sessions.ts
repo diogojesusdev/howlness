@@ -166,7 +166,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial, denialForUser } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -2044,6 +2044,23 @@ export class SessionHost {
   #requestSnapshot(live: LiveSession, record: SessionRecord): RequestSettings {
     const settings = live.settings ?? this.#requestSettings(record);
     return { ...settings, skills: [...(settings.skills ?? [])] };
+  }
+
+  /** What a session waits for from the user, in words an agent can pass on: open approvals first, then open questions. */
+  openAsks(sessionId: string): string[] {
+    const record = this.#records.get(sessionId);
+    if (!record) return [];
+    const meta = this.#live.get(sessionId)?.meta ?? this.#meta(record);
+    return [
+      ...meta.approvals.filter((approval) => !approval.decision).map((approval) => {
+        const args = (approval.args ?? {}) as Record<string, unknown>;
+        const about = typeof args.command === 'string' ? args.command : callPaths(args)[0] ?? approval.title;
+        return `approval to use ${approval.toolName}: ${oneLine(about, 160)}`;
+      }),
+      ...meta.questions.filter((question) => !question.answeredAt && !question.dismissedAt && !question.askedOf)
+        .map((question) => `an answer: ${oneLine(question.question, 200)}`),
+      ...meta.secrets.filter((request) => !request.answeredAt && !request.dismissedAt).map(() => 'a secret typed into its card'),
+    ];
   }
 
   /** `subagentsRunning` is passed in when a whole list is built (see `summaries`); one summary counts it itself. */

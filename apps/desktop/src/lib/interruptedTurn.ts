@@ -10,3 +10,8 @@ export function showsResume(session: Pick<SessionSummary, 'state' | 'stoppedBy'>
   if (session?.state !== 'interrupted' || session.stoppedBy) return false;
   return !!last && last.kind !== 'cancelled' && last.kind !== 'error';
 }
+
+/** Whether the user's own Stop is the last thing in the thread: its row then offers to go on with the same task. */
+export function showsContinue(session: Pick<SessionSummary, 'state' | 'stoppedBy'> | null | undefined, last: Pick<TimelineItem, 'kind'> | null | undefined): boolean {
+  return session?.state !== 'running' && session?.stoppedBy === 'user' && last?.kind === 'cancelled';
+}

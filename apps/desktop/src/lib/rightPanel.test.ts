@@ -21,12 +21,12 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec Overview first, All changes beside it and the session artifacts last, the artifacts only when this session has something for them; the progress tab is hidden', () => {
-    expect(panelTabs({ openspec: true, artifacts: true, running: false })).toEqual(['graph', 'changes', 'artifacts']);
-    expect(panelTabs({ openspec: true, artifacts: false, running: false })).toEqual(['graph', 'changes']);
+  it('are All changes first, OpenSpec Overview beside it and the session artifacts last, the artifacts only when this session has something for them; the progress tab is hidden', () => {
+    expect(panelTabs({ openspec: true, artifacts: true, running: false })).toEqual(['changes', 'graph', 'artifacts']);
+    expect(panelTabs({ openspec: true, artifacts: false, running: false })).toEqual(['changes', 'graph']);
     expect(panelTabs({ openspec: false, artifacts: true, running: false })).toEqual(['artifacts']);
-    expect(panelTabs({ openspec: true, artifacts: true, running: true })).toEqual(['graph', 'changes', 'artifacts', 'running']);
-    expect(panelTabs({ openspec: true, artifacts: true, side: true, running: true })).toEqual(['graph', 'changes', 'artifacts', 'side', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, running: true })).toEqual(['changes', 'graph', 'artifacts', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, side: true, running: true })).toEqual(['changes', 'graph', 'artifacts', 'side', 'running']);
     expect(panelTabs({ openspec: false, artifacts: false, side: true, running: false })).toEqual(['side']);
     expect(panelTabs({ openspec: false, artifacts: false, running: true })).toEqual(['running']);
     expect(panelTabs({ openspec: false, artifacts: false, running: false })).toEqual([]);
@@ -53,8 +53,8 @@ describe('the tabs of the side panel', () => {
     expect(resolveTab(['graph', 'openspec', 'artifacts'], 'missing' as never)).toBe('graph');
   });
 
-  it('show OpenSpec Overview for a workspace whose saved tab was the hidden progress column', () => {
-    expect(resolveTab(panelTabs({ openspec: true, artifacts: false, running: false }), 'openspec')).toBe('graph');
+  it('show All changes for a workspace whose saved tab was the hidden progress column', () => {
+    expect(resolveTab(panelTabs({ openspec: true, artifacts: false, running: false }), 'openspec')).toBe('changes');
     expect(resolveTab(['graph', 'artifacts'], 'openspec')).toBe('graph');
   });
 

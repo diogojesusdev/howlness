@@ -1,4 +1,4 @@
-import { nextActionKey, type ChangeDetail, type CheckState, type Invalidation, type NextAction, type NextStepCandidate, type NextStepEvent } from '@howlness/protocol';
+import { nextActionKey, type ChangeDetail, type CheckState, type Invalidation, type NextAction, type NextStepCandidate, type NextStepEvent, type ReportRepo } from '@howlness/protocol';
 import { MERGED_CHECK, reviewFixText } from './stages.js';
 
 /**
@@ -25,6 +25,8 @@ export interface CandidateInput {
     & Partial<Pick<ChangeDetail, 'next'>>;
   checks: CheckState[];
   invalidations: Invalidation[];
+  /** The change's repos as last read from GitHub: what a pull request waits for (a conflict, comments). */
+  repos?: ReportRepo[] | null;
   /** A Sync session has finished: every step before Sync is behind the change, so Archive is the only step left. */
   synced?: boolean;
   lastEvent?: NextStepEvent | null;
@@ -35,9 +37,12 @@ const CODE_WRITERS = new Set(['Apply', 'Update change', 'Code quality']);
 /** Stages whose code edits are the plan being carried out, not a departure from it. */
 const PLANNED_EDITORS = new Set(['Apply', 'Update change', 'Code quality']);
 
+/** One order everywhere: a pull request that cannot merge, what reviewers wrote, failing checks, then the change's own steps. */
 const S = {
+  conflict: 160,
+  comments: 140,
+  ciFailing: 120,
   updateChange: 100,
-  ciFailing: 90,
   editedOutsidePlan: 88,
   relink: 84,
   staleCheck: 80,
@@ -120,6 +125,23 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
       add({ kind: 'openspec_next_stage' }, 'Archive change', `${next.text}: it is the change's next step.`, S.next + (event?.kind === 'pr_changed' ? S.boost : 0));
     }
     return rank(out);
+  }
+
+  // 0. What holds an open pull request before anything else: it cannot merge, or a reviewer waits for an answer.
+  for (const repo of role === 'change master' || CODE_WRITERS.has(stage ?? '') ? input.repos ?? [] : []) {
+    const pr = repo.pr?.state === 'OPEN' ? repo.pr : null;
+    if (!pr) continue;
+    const base = pr.base ?? 'its base branch';
+    const delegate = role === 'change master' ? ' Delegate it to the session that wrote the code (the Apply session).' : '';
+    if (pr.conflict) {
+      add({ kind: 'send_prompt', prompt: `Pull request #${pr.number} in ${repo.name} conflicts with ${base}. Resolve it: merge ${base} into the change's branch, keep what both sides meant, run the tests that cover the files in conflict, then commit and push the merge. Never force-push.${delegate} Tell me what was in conflict and how it was resolved.` },
+        'Let the agent resolve it', `#${pr.number} in ${repo.name} conflicts with ${base}`, S.conflict);
+    }
+    if (repo.comments?.open) {
+      const count = `${repo.comments.open} review comment${repo.comments.open === 1 ? '' : 's'}`;
+      add({ kind: 'send_prompt', prompt: `Pull request #${pr.number} in ${repo.name} has ${count} waiting. Read them, make the changes they ask for and push them.${delegate} Tell me first about any comment you disagree with or that changes what this change does.` },
+        repo.comments.open === 1 ? 'Handle the comment' : 'Handle the comments', `${count} on #${pr.number} in ${repo.name}`, S.comments);
+    }
   }
 
   // 1. The code moved on from the plan: the specs may need to follow.

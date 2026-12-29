@@ -1,7 +1,7 @@
 import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestion, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
 import { PR_IN_FLUX_TTL_MS, prTtl, shared } from './pr-freshness.js';
-import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, RateLimited, repoResource, requiredApprovals, reviewPrDetails, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
+import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, notStartedReasons, prForBranch, prStanding, prSummary, prView, RateLimited, repoResource, requiredApprovals, reviewPrDetails, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
 
 /** "40 s" under a minute and a half, whole minutes after: a wait is only ever shown as a rough guide. */
 const waitText = (ms: number): string => {
@@ -214,12 +214,14 @@ export class GitHubHosts {
    * The checks of one pull request by name, for a change report; failures are thrown, never cached. The report asks
    * only while something fails, so the answer is kept as briefly as any in-flux CI: the names clear soon after a re-run passes.
    */
-  async prChecks(host: string, repo: string, number: number): Promise<{ name: string; state: string; url?: string }[]> {
+  async prChecks(host: string, repo: string, number: number): Promise<{ name: string; state: string; url?: string; notStarted?: string }[]> {
     const key = `${host}/${repo}#${number}`;
     const cached = this.#checksCache.get(key);
     if (cached && Date.now() - cached.at < PR_IN_FLUX_TTL_MS) return cached.value;
     return shared(this.#checksFlights, key, async () => {
-      const value = reviewPrDetails(await prView({ host, repo, number })).checks;
+      const checks = reviewPrDetails(await prView({ host, repo, number })).checks;
+      const reasons = await notStartedReasons({ host, repo, checks });
+      const value = checks.map((check) => ({ ...check, ...(reasons.has(check.name) ? { notStarted: reasons.get(check.name)! } : {}) }));
       this.#checksCache.set(key, { at: Date.now(), value });
       return value;
     });

@@ -79,7 +79,7 @@ let revealWork = $state<{ key: string } | null>(null);
 const sideChat = $derived(sessionId ? store.sideSessions[sessionId] ?? null : null);
 const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
-const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
+const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex, store.sessionId));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
 const unseen = $derived(unseenCount(list, seen));
 
@@ -176,7 +176,7 @@ $effect(() => {
   show('artifacts');
 });
 
-// A change that just started waiting for the user is what this workspace is about: bring its Overview forward. What
+// A change that just started waiting for the user is what this workspace is about: bring All changes forward. What
 // already waited when the workspace opened is not an event — it is on the tab's badge, and the panel keeps the open
 // state the user left it in. So the first look at a workspace (and a load before the session list has arrived) only
 // sets the baseline.
@@ -192,9 +192,9 @@ $effect(() => {
   needing = new Set(changes);
   if (first || !openspec) return;
   if (!changes.some((change) => !before.has(change))) return;
-  // All changes already shows it, with the way to answer: leave the reader there.
-  if (open && active === 'changes') return;
-  show('graph');
+  // All changes shows it with the way to answer, and the Overview may be about another change: leave the reader there.
+  if (open && (active === 'changes' || active === 'graph')) return;
+  show('changes');
 });
 
 function seenNow(artifact: RepoArtifact): void {
@@ -235,8 +235,8 @@ function seenNow(artifact: RepoArtifact): void {
   <SideDock>
     <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
       tabs={[
-        ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
+        ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
         ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),
         ...(tabs.includes('running') ? [{ id: 'running', title: 'Running', icon: 'terminal' as const, badge: workLive > 0 ? { text: String(workLive), title: `${workLive} running now` } : undefined }] : []),

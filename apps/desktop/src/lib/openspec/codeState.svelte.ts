@@ -1,4 +1,5 @@
 import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
+import { keepFresh } from './refresh.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -149,11 +150,11 @@ export class ChangeEnv {
     this.error = null;
     this.clusterResults = {};
     void this.load();
-    const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, ENV_POLL_MS);
+    const rest = keepFresh(ENV_POLL_MS, () => this.load());
     const stop = onOpenSpecChanged(scopeId, (changed) => { if (!changed || changed === change) void this.load(); }, 400);
     return () => {
       if (this.#change === change) this.#change = null;
-      clearInterval(timer);
+      rest();
       stop();
     };
   }
@@ -435,10 +436,10 @@ export class ChangePrs {
     this.prs = lastSeen<ChangePrComments>(`prs\n${scopeId}\n${change}`);
     this.error = null;
     void this.load();
-    const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, PR_POLL_MS);
+    const rest = keepFresh(PR_POLL_MS, () => this.load());
     return () => {
       if (this.#change === change) this.#change = null;
-      clearInterval(timer);
+      rest();
     };
   }
 

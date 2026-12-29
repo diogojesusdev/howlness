@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keepFresh } from './refresh.svelte';
 import Icon from '../components/Icon.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
@@ -10,6 +11,8 @@ import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -27,6 +30,8 @@ import {
 import { changeCiInFlux, CI_FAST_POLL_MS, CI_SETTLED_POLL_MS, shouldRefreshOnReturn } from './ciPoll';
 import { changeLinks } from './changeLinks';
 import { changeView } from './changePick';
+import { boardRow } from './board';
+import { canStart, changeNow } from './changeNow';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
@@ -35,7 +40,7 @@ import { linkDotId, linkDotOf, linkMissingAction, linkMissingOf, linkMissingText
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
-  ChangeWatch, checkNames, fetchChecks, fetchOverview, fetchRelatedPrs, fetchRepos, onOpenSpecChanged, openStageDraft, setReviewOverride, startChecks, startNext,
+  ChangeWatch, checkNames, fetchChecks, fetchOverview, fetchRelatedPrs, fetchRepos, onOpenSpecChanged, openChangeMaster, openStageDraft, setReviewOverride, startChecks, startNext,
 } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { codeRepoName, groupEnv, repoBaseName, shortEnvName, shortRepoNames } from './repoGroups';
@@ -123,7 +128,7 @@ let codeMode = $state<'local' | 'feature'>('local');
 
 
 /** Sessions per change that wait for the user (a question or an approval). */
-const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
+const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex, store.sessionId));
 const othersNeeding = $derived([...needs.keys()].filter((item) => item !== change && overview?.changes.some((summary) => summary.id === item)));
 
 // Clarify's questions and answers: picking Propose offers them; the scope draws them beside the chat.
@@ -157,6 +162,10 @@ let next = $state<ChangeNextSteps | null>(null);
 let env = $state<LocalEnvStatus | null>(null);
 let checks = $state<ChecksReport | null>(null);
 let related = $state<RelatedPrsData | null>(null);
+/** GitHub and the checks answered once for this change (or could not): only then is the next step the right one. */
+let factsRead = $state(false);
+/** What is drawn is the last read of this change and the new one is still out. */
+let updating = $state(false);
 
 const cacheKey = (kind: string, id: string, name: string) => `graph-${kind}\n${id}\n${name}`;
 
@@ -171,6 +180,7 @@ $effect(() => {
   env = lastSeen<LocalEnvStatus>(cacheKey('env', id, name));
   checks = lastSeen<ChecksReport>(cacheKey('checks', id, name));
   related = lastSeen<RelatedPrsData>(cacheKey('related', id, name));
+  factsRead = !!next && !!report;
 });
 
 // The panel's own facts (repos, next steps, env, checks, report, related PRs) load once the change's detail is in.
@@ -219,7 +229,8 @@ $effect(() => {
     ]);
   };
   reload = load;
-  void load('full');
+  updating = true;
+  void load('full').then(() => { if (alive) { factsRead = true; updating = false; } });
   // A file or a session of this change moved: the local facts are cheap, GitHub waits for its own tick.
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load('local'); }, 500);
   return () => {
@@ -237,18 +248,23 @@ const ciInFlux = $derived(changeCiInFlux(repos));
 $effect(() => {
   if (!detail?.id || !visible) return;
   const fast = ciInFlux;
-  const timer = setInterval(() => { if (!document.hidden) void reload?.(fast ? 'ci' : 'full'); }, fast ? CI_FAST_POLL_MS : CI_SETTLED_POLL_MS);
+  const rest = keepFresh(fast ? CI_FAST_POLL_MS : CI_SETTLED_POLL_MS, async () => { await reload?.(fast ? 'ci' : 'full'); });
   const back = () => { if (!document.hidden && shouldRefreshOnReturn(lastGitHubAt, Date.now())) void reload?.('full'); };
   document.addEventListener('visibilitychange', back);
   window.addEventListener('focus', back);
   return () => {
-    clearInterval(timer);
+    rest();
     document.removeEventListener('visibilitychange', back);
     window.removeEventListener('focus', back);
   };
 });
 
-const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
+/** The question of the session on screen is not repeated on its step: there the step just runs. */
+function quietHere(of: ChangeDetail, openId: string | null): ChangeDetail {
+  if (!openId || !of.actions.some((action) => action.running?.sessionId === openId && action.running.state === 'needs')) return of;
+  return { ...of, actions: of.actions.map((action) => (action.running?.sessionId === openId ? { ...action, running: { ...action.running, state: 'running' as const } } : action)) };
+}
+const graph = $derived(detail ? changeGraph({ detail: quietHere(detail, store.sessionId), repos, report, next, env, checks, related }) : null);
 /** The header's icon link: the change's Jira issue, when it has one. The specs pull request is the graph's specs lane. */
 const headerLinks = $derived(changeLinks({ change: detail?.name ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null }));
 const nextChoices = $derived.by(() => {
@@ -259,6 +275,12 @@ const nextChoices = $derived.by(() => {
   return fallback ? [fallback] : [];
 });
 const nextStep = $derived(nextChoices[0] ?? null);
+/** The one line under the title and the one button, in the order `changeNow` keeps. */
+const now = $derived.by(() => {
+  const summary = overview?.changes.find((item) => item.id === change) ?? null;
+  const row = summary ? boardRow(summary, detail, store.sessionIndex.all.filter((session) => session.scopeId === scopeId && store.sessionIndex.change(session) === summary.id)) : null;
+  return changeNow({ row, steps: nextChoices, settled: factsRead, report, archived: !!detail?.archived, openId: store.sessionId });
+});
 const nextHasWarning = $derived(!!next?.invalidations.some((item) => item.state !== 'fresh'));
 let nextWhyOpen = $state(false);
 $effect(() => {
@@ -623,6 +645,14 @@ async function run(action: GraphAction): Promise<void> {
   }
 }
 
+/** The one button: opens the session that waits or works, or starts the next step. */
+async function pressNow(): Promise<void> {
+  const button = now.button;
+  if (!button) return;
+  if (button.kind === 'step') await runNext(button.step);
+  else await store.openSession(scopeId, button.sessionId);
+}
+
 let startingNext = $state<string | null>(null);
 async function runNext(option: GraphNext): Promise<void> {
   if (!detail || startingNext) return;
@@ -633,6 +663,10 @@ async function runNext(option: GraphNext): Promise<void> {
       if (!(await openRunning(option.running.sessionId))) await openStageDraft(scopeId, detail.id, option.running.stage);
     } else if (option.runsChecks) await startNext(scopeId, detail);
     else if (option.stage) await openStageDraft(scopeId, detail.id, option.stage);
+    else if (option.prompt) {
+      const master = await openChangeMaster(scopeId, detail.id);
+      if (store.sessionId === master.id) await store.sendMessage(option.prompt);
+    }
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -752,7 +786,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#each headerLinks as link (link.icon)}
             <IconButton immediate quiet size="sm" class="cg-title-link" icon={link.icon} label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
-          <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer"><Icon name="message-circle-question" size={11} />needs you</span>{/if}</div>
+          <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}</div>
           {#if questions.length > 0}
             <!-- Clarify's questions and answers, at rest as OpenSpec progress had them on its Propose row: the chat gives
                  way to them (ScopePage's QuestionLog). The Propose step panel carries the same toggle. -->
@@ -771,6 +805,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {/each}
           </div>
         {/if}
+        {#if now.line}<p class="cg-now {now.tone}" role="status" data-tip={now.line}>{now.line}{#if updating && factsRead}<span class="cg-updating">Updating…</span>{/if}</p>{/if}
         {#if detail.archived}<p class="ws-faint small os-archived-note"><Icon name="check" size={12} /> This change is archived</p>{/if}
       </div>
 
@@ -780,40 +815,29 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
       {/if}
 
-      {#if nextChoices.length && !detail.archived}
-        <div class="cg-next" role="group" aria-label="Suggested next steps">
-          {#each nextChoices as option, index (index)}
-            {@const starting = startingNext === option.label}
-            {#if index === 0}
-              <!-- A stage already running keeps its button here, sheened like the Checks strip: pressing it opens that session.
-                   The lead stays a raw button because it carries the primary Next look and running sheen (.ws-next-btn) the kit has
-                   no variant for; it uses the kit's own stack/note classes, so every button in the row shares one height. -->
-              {#if option.stage || option.runsChecks || option.running}
-                <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting || option.running ? 'is-running' : ''}`} disabled={!!startingNext}
-                  data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
-                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<Icon name="play" size={12} />{/if}
-                  {#if option.scope === 'change'}<span class="ws-btn-stack"><span class="ws-btn-label">Next: {option.label}</span><span class="ws-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else}<span class="ws-btn-label">Next: {option.label}</span>{/if}
-                </button>
-              {:else}
-                <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
-              {/if}
-            {:else if option.stage || option.runsChecks || option.running}
-              <Button immediate size="sm" class={`cg-next-alt${option.running ? ' is-running' : ''}`} busy={starting} disabled={!!startingNext}
-                title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined}
-                note={option.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP} onclick={() => void runNext(option)}>{option.label}</Button>
-            {:else}
-              <span class="cg-next-alt cg-next-text" data-tip-immediate data-tip={option.reason || undefined}>{option.label}</span>
-            {/if}
-          {/each}
-          {#if nextChoices.some((entry) => entry.reason)}
-            <span class="cg-next-why" class:warn={nextHasWarning}>
-              <Button immediate size="sm" quiet class="cg-next-help" icon={nextHasWarning ? 'triangle-alert' : 'circle-help'}
-                aria-expanded={nextWhyOpen} title="Why these next steps" onclick={() => (nextWhyOpen = !nextWhyOpen)}>Why?</Button>
-            </span>
+      {#if !detail.archived && (now.button || now.others.length)}
+        <div class="cg-next" role="group" aria-label="Next step">
+          {#if now.button}
+            <!-- The one thing to do now. Raw because it carries the primary Next look and running sheen (.ws-next-btn) the kit has no variant for. -->
+            <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${startingNext ? 'is-running' : ''}`} disabled={!!startingNext}
+              data-tip-immediate data-tip={now.button.kind === 'step' && now.button.step.scope === 'change' ? WIDE_TIP : undefined} onclick={() => void pressNow()}>
+              {#if startingNext}<span class="ws-spinner" aria-hidden="true"></span>{/if}<span class="ws-btn-label">{now.button.label}</span>
+            </button>
+          {/if}
+          {#if now.others.length}
+            <MenuButton label="Other steps" text="Other steps" size="md" disabled={!!startingNext}>
+              {#snippet children()}
+                {#each now.others as option, index (index)}
+                  <MenuItem immediate disabled={!canStart(option)} title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined}
+                    onclick={() => void runNext(option)}>{option.label}{#if option.scope === 'change'}<span class="cg-next-wide">all repos</span>{/if}</MenuItem>
+                {/each}
+                <MenuItem onclick={() => (nextWhyOpen = !nextWhyOpen)}>Why these steps?</MenuItem>
+              {/snippet}
+            </MenuButton>
           {/if}
           {#if nextWhyOpen}
             <div class="cg-next-reasons" class:warn={nextHasWarning}>
-              <span class="cg-next-reasons-title">Why these next steps</span>
+              <div class="cg-next-reasons-head"><span class="cg-next-reasons-title">Why these steps</span><IconButton quiet size="sm" action="close" label="Close" onclick={() => (nextWhyOpen = false)} /></div>
               <ul class="cg-next-reason-list">
                 {#each nextChoices as reasonFor, order (order)}
                   <li>
@@ -994,25 +1018,18 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-specs-pick:focus-visible { outline: 1px solid var(--primary); }
   .cg-specs-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
   .cg-archived-checks { padding: 0 10px; }
-  .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
-  .cg-next-lead, .cg-next :global(.cg-next-alt), .cg-next-why { flex: none; }
-  /* One control height for every button of the row (the kit's md token): the two-line "all repos" note, a single line,
-     the Why? helper and a running one-line lead all line up, and a wrapped row keeps the same rhythm. */
-  .cg-next .cg-next-lead.ws-next-btn,
-  .cg-next :global(.cg-next-alt.ws-btn-tiny),
-  .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) {
-    box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
-    font-size: var(--type-hint); line-height: 1.15; align-items: center;
-  }
-  .cg-next .cg-next-lead.ws-next-btn { padding: 0 8px; }
-  .cg-next :global(.cg-next-alt.ws-btn-tiny) { padding: 0 6px; }
-  .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) { gap: 4px; padding: 0 5px; }
-  .cg-next-text { flex: none; font-weight: 600; color: var(--text); }
-  /* The reasons unfold in place from one labelled trigger instead of floating over the drawing. */
-  .cg-next-why { display: inline-flex; align-items: center; }
-  .cg-next :global(.cg-next-why.warn .cg-next-help) { color: var(--warn); }
+  /* What the change is doing, in one line under its name; the colour says whether it waits for the user. */
+  .cg-now { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-control); color: var(--muted); }
+  .cg-updating { margin-left: 8px; font-size: var(--type-hint); color: var(--faint); }
+  .cg-now.needs { color: var(--primary); }
+  .cg-now.error { color: var(--error); white-space: normal; overflow-wrap: anywhere; }
+  .cg-now.running { color: var(--text); }
+  .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .cg-next .cg-next-lead.ws-next-btn { flex: none; box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding: 0 12px; font-size: var(--type-hint); line-height: 1.15; align-items: center; }
+  .cg-next-wide { margin-left: auto; padding-left: 16px; color: var(--faint); }
   .cg-next-reasons { flex-basis: 100%; display: grid; gap: 6px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-left: 2px solid var(--border-strong); background: var(--surface-panel); }
   .cg-next-reasons.warn { border-left-color: var(--warn); }
+  .cg-next-reasons-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .cg-next-reasons-title { font-size: var(--type-hint); font-weight: 600; color: var(--muted); }
   .cg-next-reason-list { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
   .cg-next-reason-list li { min-width: 0; font-size: var(--type-hint); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }

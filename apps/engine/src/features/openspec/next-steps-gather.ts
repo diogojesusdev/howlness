@@ -149,6 +149,7 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
     detail,
     checks: checks.checks,
     invalidations,
+    repos: report?.repos ?? null,
     synced: hasSynced(detail.sessions),
     lastEvent: options.event ?? (report ? recentReportEvents(scope.id, detail.name)[0] ?? null : null),
   });

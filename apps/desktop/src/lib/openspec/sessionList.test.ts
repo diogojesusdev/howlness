@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { byAttention, cardLine, rowInfo } from './sessionList';
+import { byStart, cardLine, rowInfo } from './sessionList';
 import { isJobStage, ordinal, stageClass, stageIconName } from './stageStyle';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -27,15 +27,13 @@ describe('stage tags', () => {
 });
 
 describe('ordering and the line under the name', () => {
-  it('lists what needs you first, then running, failed and idle, newest first inside each', () => {
+  it('lists sessions in the order they were started, whatever they are doing now', () => {
     const list = [
-      session('idle-old', { lastTurnEndedAt: at(5) }),
-      session('idle-new', { lastTurnEndedAt: at(9) }),
-      session('failed', { state: 'error', lastTurnEndedAt: at(7) }),
-      session('running', { state: 'running', updatedAt: at(8), lastTurnEndedAt: null }),
-      session('asks', { state: 'running', hasQuestions: true, updatedAt: at(3), lastTurnEndedAt: null }),
+      session('first', { createdAt: at(1), state: 'running', updatedAt: at(9) }),
+      session('third', { createdAt: at(3), lastTurnEndedAt: at(4) }),
+      session('second', { createdAt: at(2), hasQuestions: true, state: 'running' }),
     ];
-    expect(byAttention(list).map((item) => item.id)).toEqual(['asks', 'running', 'failed', 'idle-new', 'idle-old']);
+    expect(byStart(list).map((item) => item.id)).toEqual(['third', 'second', 'first']);
   });
 
   it('says what a session does now, how it ended, or that it is idle on a branch', () => {

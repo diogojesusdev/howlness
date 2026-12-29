@@ -74,7 +74,7 @@ function scenario() {
 }
 
 describe('openspec_status with what may be out of date and the suggested next steps', () => {
-  it('reads a realistic change into a digest that leads with Update change', () => {
+  it('reads a realistic change into a digest that leads with the failing CI, then Update change', () => {
     const { detail, fileTimes, code, checks, repos } = scenario();
     const invalidations = changeInvalidations({ detail, fileTimes, code, checks, repos });
     const candidates = nextStepCandidates({ stage: null, role: 'change master', detail, checks, invalidations, lastEvent: { kind: 'code_edited', stage: 'Apply', repos: ['acme/desk-web'] } });
@@ -88,10 +88,10 @@ describe('openspec_status with what may be out of date and the suggested next st
     expect(digest).not.toContain('(acme/desk-api): The code');
     const suggested = digest.slice(digest.indexOf('Suggested next'));
     expect(suggested.split('\n').slice(1, 4)).toEqual([
-      expect.stringMatching(/^- Update change \(`openspec_update_change`\): The code in acme\/desk-web changed/),
-      // The turn just changed the code, so its check comes before the other repo's CI.
-      expect.stringMatching(/^- Run Code Review \(`openspec_stage` Code Review\): /),
+      // Failing checks hold a pull request, so they come before the change's own steps.
       expect.stringMatching(/^- Fix CI in acme\/desk-api \(`send_prompt`\): CI fails on #41/),
+      expect.stringMatching(/^- Update change \(`openspec_update_change`\): The code in acme\/desk-web changed/),
+      expect.stringMatching(/^- Run Code Review \(`openspec_stage` Code Review\): /),
     ]);
   });
 

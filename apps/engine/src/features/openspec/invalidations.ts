@@ -169,6 +169,9 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
       if (!pr || pr.state !== 'OPEN') continue;
       if (repo.failingChecks.length) {
         facts.push({ artifact: 'ci', state: 'stale', cause: `CI fails on #${pr.number} in ${place}: ${repo.failingChecks.slice(0, 3).join(', ')}${repo.failingChecks.length > 3 ? ` +${repo.failingChecks.length - 3}` : ''}.`, since: null, repo: place });
+      } else if (repo.notStarted) {
+        // Neither passing nor failing: nothing was tested, and nothing in the code can fix it.
+        continue;
       } else if (repo.pendingChecks) {
         facts.push({ artifact: 'ci', state: 'unknown', cause: `CI is still running on #${pr.number} in ${place} (${repo.pendingChecks} pending).`, since: null, repo: place });
       } else {

@@ -147,6 +147,20 @@ describe('the openspec_status digest', () => {
     expect(text).toMatch(/- `add-dark-mode` · Propose .* · 0 sessions/);
   });
 
+  it('says what waits for the user, a sub-agent\'s approval included, and what the Change Master said last', async () => {
+    sessions.push(summary({ id: 'cm', kind: 'workspace-master', state: 'idle', lastResult: 'Written and tested; two pull requests are open.', openspec: { change: 'harden-auth', stage: null } }));
+    const master = openspecBridge({
+      runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'wm', change: null, lead: 'workspace-master',
+      asks: (_scope, change) => (change === 'harden-auth' ? ['Apply\'s sub-agent "Developer" needs approval to use bash: npm test'] : []),
+    });
+    const text = await master.status({ change: '*' });
+    expect(text).toContain('Waiting for the user: Apply\'s sub-agent "Developer" needs approval to use bash: npm test');
+    expect(text).toContain('Waiting for the user: nothing');
+    expect(text).toMatch(/Its Change Master said.*"Written and tested; two pull requests are open\."/);
+    expect(text).toMatch(/ {2}Next: /);
+    expect(await master.status({ change: 'harden-auth' })).toContain('Waiting for the user: Apply\'s sub-agent');
+  });
+
   it('answers through the bridge for the tagged change, "*" and an unknown change', async () => {
     const { bridge: tools } = bridge();
     expect(await tools.status({})).toContain('## OpenSpec change `harden-auth`');

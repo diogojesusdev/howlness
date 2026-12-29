@@ -73,7 +73,7 @@ import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
 import EngineLoading from './EngineLoading.svelte';
 import UsageChip from './UsageChip.svelte';
-import { showsResume } from '../interruptedTurn';
+import { showsContinue, showsResume } from '../interruptedTurn';
 import ApproachRunCard from './ApproachRunCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
@@ -159,6 +159,8 @@ const running = $derived(session?.state === 'running');
 const recovery = $derived(session ? recoveryLabel(session, store.app?.sessions ?? []) : null);
 /** A turn the engine lost (a restart or crash mid-turn) offers Resume; a stop the user or the app asked for never does (`showsResume`). */
 const resumable = $derived(showsResume(session, store.timeline.at(-1)));
+/** The user pressed Stop and wrote nothing since: Continue goes on with the same task, as typing "continue" does. */
+const continuable = $derived(showsContinue(session, store.timeline.at(-1)));
 const streaming = $derived(store.streaming);
 
 // "Clear visually" (the legacy tool's Clear): the chat hides everything up to the moment of the click and the session's history
@@ -2091,12 +2093,19 @@ const kindLabel = $derived(session && !lead && !stage
             </Button>
           </div>
         {/if}
+        {#if continuable && !live}
+          <div class="hl-stopped">
+            <span>You stopped this task.</span>
+            <Button size="sm" icon="play" busy={retrying} disabled={retrying} title="Go on from where it stopped" onclick={retry}>Continue</Button>
+          </div>
+        {/if}
       </div>
     {/if}
     </div>
     {#if !draft && visibleTimeline.length === 0 && !liveText && store.chatLoad === 'loading'}
       <div class="hl-chat-loading"><EngineLoading pane status="Loading the session…" /></div>
     {/if}
+    {#if !draft && store.chatUpdating}<div class="hl-chat-updating" role="status">Updating…</div>{/if}
     {#if findOpen}
       <FindBar bind:query={findQuery} bind:el={findInput} index={findIndex} total={findHits.length} onstep={stepFind} onclose={closeFind} />
     {/if}
@@ -2558,6 +2567,8 @@ const kindLabel = $derived(session && !lead && !stage
   /* An open panel keeps the row it hangs off visible, however the pointer wanders. */
   .hl-msg-actions.panel-open { opacity: 1; }
   .hl-struck { text-decoration: line-through; }
+  .hl-stopped { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: var(--type-control); color: var(--muted); }
+  .hl-chat-updating { position: absolute; z-index: var(--layer-raised); top: 8px; left: 50%; transform: translateX(-50%);  padding: 2px 10px; border: 1px solid var(--border); background: var(--surface-panel); font-size: var(--type-hint); color: var(--muted); pointer-events: none; }
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
   .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ws-bubble-cancelled { opacity: .72; border-style: dashed; }

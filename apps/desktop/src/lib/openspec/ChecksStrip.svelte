@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keepFresh } from './refresh.svelte';
 import type { IconName } from '../icons';
 import { confirmAction } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
@@ -28,7 +29,7 @@ import { lastSeen, remember } from './lastSeen';
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
 
 /** The code can change without anything under openspec/ moving: look again now and then. */
-const POLL_MS = 8000;
+const POLL_MS = 15_000;
 
 let report = $state<ChecksReport | null>(null);
 let error = $state<string | null>(null);
@@ -65,11 +66,11 @@ $effect(() => {
   shown = change;
   report = lastSeen<ChecksReport>(`checks\n${id}\n${change}`);
   void load(change);
-  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(change); }, POLL_MS);
+  const rest = keepFresh(POLL_MS, () => load(change));
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === change) void load(change); }, 300);
   return () => {
     if (shown === change) shown = null;
-    clearInterval(timer);
+    rest();
     stop();
   };
 });

@@ -130,6 +130,15 @@ describe('next-step rule table', () => {
     expect(review).toEqual([]);
   });
 
+  it('keeps one order: a conflict, review comments, failing checks, then the change itself', () => {
+    const repo = (over: object) => ({ name: 'api', pr: { number: 21, state: 'OPEN', base: 'main', ...over }, comments: { open: 2, byAuthor: [], sinceLastCommit: 0 } }) as unknown as NonNullable<CandidateInput['repos']>[number];
+    const invalidations = [fact('specs', 'stale', { repo: 'api' }), fact('ci', 'stale', { repo: 'api', cause: 'CI fails on #21 in api: unit.' })];
+    const list = nextStepCandidates(input({ invalidations, repos: [repo({ conflict: true })], lastEvent: { kind: 'ci_changed', repo: 'api' } }));
+    expect(list.map((item) => item.label)).toEqual(['Let the agent resolve it', 'Handle the comments', 'Fix CI in api', 'Update change']);
+    expect(list[0]!.reason).toBe('#21 in api conflicts with main');
+    expect(nextStepCandidates(input({ repos: [repo({ conflict: true, state: 'MERGED' })] })).map((item) => item.label)).not.toContain('Let the agent resolve it');
+  });
+
   it('puts Archive first with no check or Review step once Sync has finished, and keeps the checks before Sync', () => {
     const detail = { next: { name: 'Archive', text: 'Archive the change', enabled: true, waitText: null } } as CandidateInput['detail'];
     const synced = nextStepCandidates(input({

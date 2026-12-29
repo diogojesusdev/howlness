@@ -439,6 +439,38 @@ export function reviewPrDetails(pr: GhPr): ReviewPrDetails {
   };
 }
 
+/** GitHub's own words when it never started a job: a billing problem, a spending limit, a runner nobody provides. */
+const NOT_STARTED = /was not started|not started because|could not be started|billing|spending limit|payments? (?:have|has) failed/i;
+const MAX_ANNOTATED = 5;
+
+/**
+ * Why GitHub never started some of the failed checks, by check name. A check that never ran is reported as failed, and only
+ * its annotation says that nothing was tested. An answer that cannot be read leaves the check as failed.
+ */
+export async function notStartedReasons({ host, repo, checks }: { host: string; repo: string; checks: Array<{ name: string; state: string; url?: string }> }): Promise<Map<string, string>> {
+  const reasons = new Map<string, string>();
+  const jobs = checks.flatMap((check) => {
+    const job = /\/job\/(\d+)/.exec(check.url ?? '')?.[1];
+    return job && ['failure', 'cancelled', 'startup_failure'].includes(check.state.toLowerCase()) ? [{ name: check.name, job }] : [];
+  });
+  await Promise.all(jobs.slice(0, MAX_ANNOTATED).map(async ({ name, job }) => {
+    const result = await gh(['api', `repos/${repo}/check-runs/${job}/annotations`, ...hostnameArgs(host)], { host, timeoutMs: 15_000 }).catch(() => null);
+    const message = result?.code === 0 ? notStartedMessage(result.stdout) : null;
+    if (message) reasons.set(name, message);
+  }));
+  return reasons;
+}
+
+/** The annotation that says a job never started, or null when the job ran and failed. */
+export function notStartedMessage(json: string): string | null {
+  try {
+    const found = (JSON.parse(json) as Array<{ message?: string }>).find((item) => NOT_STARTED.test(item.message ?? ''));
+    return found?.message?.replace(/\s+/g, ' ').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function prDiff({ host, repo, number }: { host: string; repo: string; number: number }): Promise<DiffFile[]> {
   const result = await gh(['pr', 'diff', String(number), '--repo', `${host}/${repo}`], { host, timeoutMs: 90_000 });
   if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not read the pull request diff');

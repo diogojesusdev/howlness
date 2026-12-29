@@ -1,3 +1,4 @@
+import { isSlowRead, SlowReads } from './slowReads';
 import type { AttachmentRef } from '@howlness/protocol';
 import { engineInfo } from './boot';
 
@@ -14,6 +15,7 @@ export class ApiClient {
   token = '';
   ready = false;
   #reads = new Map<string, { promise: Promise<unknown>; expires: number }>();
+  #slow = new SlowReads();
 
   async init(): Promise<void> {
     if (this.ready) this.invalidateReads();
@@ -29,7 +31,11 @@ export class ApiClient {
     return `${url.toString().replace(/\/$/, '')}/events`;
   }
 
-  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return method === 'GET' && isSlowRead(path) ? this.#slow.read(path, () => this.#send<T>(method, path)) : this.#send<T>(method, path, body);
+  }
+
+  async #send<T>(method: string, path: string, body?: unknown): Promise<T> {
     if (!this.ready) await this.init();
     const response = await fetch(`${this.base}${path}`, {
       method,

@@ -23,8 +23,8 @@ export interface PanelLayout {
 }
 
 /**
- * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
- * code repo), then All changes (every open change and what it waits for), then the session artifacts when this session
+ * The tabs to show, in order: All changes first (an OpenSpec workspace: every open change and what it waits for), then
+ * OpenSpec Overview (one change drawn as a branch per code repo), then the session artifacts when this session
  * has something for that tab, then Running when it has background commands or sub-agents. A plain folder with none of it has no tabs, so the panel (and its column) is
  * not there at all and the chat takes the width (ADR-0049).
  *
@@ -32,16 +32,16 @@ export interface PanelLayout {
  * state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  const tabs: PanelTab[] = layout.openspec ? ['graph', 'changes'] : [];
+  const tabs: PanelTab[] = layout.openspec ? ['changes', 'graph'] : [];
   if (layout.artifacts) tabs.push('artifacts');
   if (layout.side) tabs.push('side');
   if (layout.running) tabs.push('running');
   return tabs;
 }
 
-/** The tab shown when this workspace has none picked: OpenSpec Overview, else the first one there is. */
+/** The tab shown when this workspace has none picked: the first one there is, All changes in an OpenSpec workspace (ADR-0077). */
 export function defaultTab(tabs: PanelTab[]): PanelTab | null {
-  return tabs.includes('graph') ? 'graph' : tabs[0] ?? null;
+  return tabs[0] ?? null;
 }
 
 /**
@@ -61,7 +61,9 @@ export interface PanelState {
   tab: PanelTab | null;
 }
 
-const PREFIX = 'howlness.rightPanel.v3.';
+const PREFIX = 'howlness.rightPanel.v4.';
+/** Before All changes became the landing view: only whether the panel was open is taken over, the tab was the old default. */
+const V3_PREFIX = 'howlness.rightPanel.v3.';
 /** What the OpenSpec progress column alone used to keep: '1' collapsed, '0' open. */
 const LEGACY_PREFIX = 'howlness.openspec.panel.collapsed.v2.';
 
@@ -98,6 +100,15 @@ function readLegacyCollapsed(scopeId: string): boolean | null {
   }
 }
 
+function readV3(scopeId: string): PanelState | null {
+  try {
+    const known = parse(localStorage.getItem(`${V3_PREFIX}${scopeId}`));
+    return known && { open: known.open, tab: known.tab === 'graph' || known.tab === 'openspec' ? null : known.tab };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What this workspace's panel is: open on anything this machine has never remembered, and the open state the OpenSpec
  * progress column remembered under its own key — migrated here once, so that a collapse is not silently forgotten.
@@ -111,6 +122,11 @@ export function readPanelState(scopeId: string): PanelState {
   }
   const remembered = parse(raw);
   if (remembered) return remembered;
+  const before = readV3(scopeId);
+  if (before) {
+    writePanelState(scopeId, before);
+    return before;
+  }
   const collapsed = readLegacyCollapsed(scopeId);
   if (collapsed === null) return OPEN;
   const state: PanelState = { open: !collapsed, tab: null };

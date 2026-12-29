@@ -3,6 +3,7 @@ import type { ChangeLog, ChangeRepos, ChangeReport, Question, RepoTarget, Scope,
 import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
+import { recentReport } from './report-gather.js';
 import { reportText } from './report.js';
 import { parseRelatedPr, relatedPrKey, relatedPrsText, type RelatedPrTracker } from './related-prs.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
@@ -72,6 +73,20 @@ export class TurnTracker {
   }
 }
 
+/** How long one source of a status answer may take before the answer goes on without it. */
+const STATUS_WAIT_MS = 12_000;
+const OVERVIEW_WAIT_MS = 6_000;
+/** Changes whose next step the overview reads. */
+const NEXT_READ_MAX = 12;
+const REPORT_FRESH_MS = 60_000;
+
+/** The value, or null when it failed or did not come in time. */
+const inTime = <T>(promise: Promise<T>, ms: number): Promise<T | null> => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(null), ms);
+  timer.unref?.();
+  promise.then(resolve, () => resolve(null)).finally(() => clearTimeout(timer));
+});
+
 export const SECOND_STAGE = 'A stage was already started in this turn, so this one was not. Start one stage per turn: end your turn now, '
   + 'and start the next one when the result of the first arrives.';
 
@@ -94,6 +109,8 @@ export function openspecBridge(deps: {
   changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
+  /** What waits for the user in any session of the change, its sub-agents included. */
+  asks?: (scopeId: string, change: string) => string[];
   /** Every change of the scope, the ones in their own checkout included (default: the scope's folder only). */
   changes?: (scope: Scope, root: string) => ReturnType<typeof listChanges>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
@@ -158,11 +175,26 @@ export function openspecBridge(deps: {
         const wanted = change ?? deps.change;
         const { scope, root, schema } = where(wanted === '*' ? null : wanted);
         if (!wanted || wanted === '*') {
+          const changes = await active(root);
+          const next = new Map<string, string>();
+          // The next step reads git: a slow repo leaves its line out instead of holding the whole answer.
+          await Promise.all(changes.slice(0, NEXT_READ_MAX).map(async (item) => {
+            const found = await inTime(deps.runner.detail(scope, root, schema, item.id), OVERVIEW_WAIT_MS);
+            if (found?.next) next.set(item.name, `${found.next.text}${found.next.enabled ? '' : ` (waits: ${found.next.waitText ?? 'not available yet'})`}`);
+          }));
           return storeDigest({
             label: scope.openspec?.storeId ? `store "${scope.openspec.storeId}"` : `folder ${scope.label}`,
             schema: scope.openspec?.schema ?? null,
-            changes: await active(root),
+            changes,
             sessionsOf: (name) => deps.runner.changeSessions(scope.id, name),
+            factsOf: (name) => {
+              const master = deps.runner.changeSessions(scope.id, name).find((session) => session.kind === 'workspace-master' && !session.openspec?.stage && !session.archivedAt);
+              return {
+                next: next.get(name) ?? null,
+                asks: deps.asks?.(scope.id, name) ?? [],
+                master: master?.lastResult ? { text: master.lastResult, at: master.lastTurnEndedAt ?? null } : null,
+              };
+            },
           });
         }
         let detail;
@@ -172,19 +204,25 @@ export function openspecBridge(deps: {
           if ((error as { status?: number }).status === 404) return unknownChange(root, wanted);
           throw error;
         }
-        const checks = await deps.runner.checks(scope, root, schema, wanted);
-        const log = deps.changeLog ? await deps.changeLog(scope, root, detail.name).catch(() => null) : null;
-        const env = deps.env ? await deps.env(scope.id, detail.name).catch(() => '') : '';
-        const report = deps.report ? await deps.report(scope, root, detail.name).then(reportText, (error: unknown) => `Status of the code repos could not be read: ${oneLine(error instanceof Error ? error.message : error, 160)}`) : '';
-        const related = deps.related
-          ? await deps.related.tracker.read(scope.id, detail.name).then((value) => relatedPrsText(value.prs), () => '')
-          : '';
+        const name = detail.name;
+        // All at once, each with its own limit: git, GitHub and the cluster are slow for reasons of their own, and the user
+        // waits for the answer. A report read a moment ago is still true.
+        const fresh = recentReport(scope.id, name, REPORT_FRESH_MS);
+        const [checks, log, env, report, related] = await Promise.all([
+          deps.runner.checks(scope, root, schema, wanted),
+          deps.changeLog?.(scope, root, name).catch(() => null) ?? null,
+          inTime(deps.env?.(scope.id, name) ?? Promise.resolve(''), STATUS_WAIT_MS),
+          fresh ? reportText(fresh) : deps.report ? inTime(deps.report(scope, root, name).then(reportText, (error: unknown) => `Status of the code repos could not be read: ${oneLine(error instanceof Error ? error.message : error, 160)}`), STATUS_WAIT_MS)
+            .then((text) => text ?? 'Status of the code repos could not be read in time: GitHub or git is slow. Say so instead of guessing.') : '',
+          inTime(deps.related?.tracker.read(scope.id, name).then((value) => relatedPrsText(value.prs)) ?? Promise.resolve(''), STATUS_WAIT_MS),
+        ]);
+        const asks = deps.asks?.(scope.id, name) ?? [];
         // Ranked for the asking session's stage when it asks about its own change, else as the Change Master sees it.
         const stage = detail.name === deps.change ? deps.stage ?? null : null;
         const steps = await changeNextSteps(stepSources(), scope, root, detail.name, { stage, detail, checks }).catch(() => null);
         return changeDigest({
           detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report, related,
-          invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null,
+          invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null, asks,
         });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;

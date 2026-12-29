@@ -15,7 +15,6 @@ import type { EnvGroup } from './repoGroups';
 let { env, other, showOther = false, featureEnv = null, mode = null, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; shortNames?: ReadonlyMap<string, string> } = $props();
 
 const status = $derived(env.env);
-const remote = $derived(status?.services.filter((service) => service.remote) ?? []);
 /** What "Other services" lists in the environment on show (the same split as EnvLines). */
 const remoteNames = $derived(new Set(other.services.filter((service) => service.remote).map((service) => service.name)));
 const otherCount = $derived(!mode ? other.services.length + other.links.length
@@ -31,9 +30,6 @@ const otherCount = $derived(!mode ? other.services.length + other.links.length
     {#if showOther && otherCount > 0}
       <div class="os-env-sub">Other services</div>
       <EnvLines {env} group={other} {featureEnv} named {mode} {shortNames} />
-    {/if}
-    {#if featureEnv && !remote.length && mode !== 'local'}
-      <p class="ws-faint small os-env-hint">No feature deployment recorded yet: drag one repo's K8s link onto another's to draft its K8s runbook, or start the K8s env stage from the Apply menu.</p>
     {/if}
     {#if status.manifest && !status.services.length && mode !== 'feature'}
       <p class="ws-faint small os-env-hint">env.json lists no services.</p>

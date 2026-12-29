@@ -151,6 +151,7 @@ interface ChatSnapshot {
 }
 
 /** How many conversations stay cached: enough to go back and forth without a reload, small enough to forget. */
+const CHAT_UPDATING_AFTER_MS = 600;
 const CHAT_CACHE_LIMIT = 8;
 type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
@@ -330,6 +331,8 @@ export class Store {
   chat = $state<ChatPayload | null>(null);
   /** The session whose conversation could not be read, so the chat offers to try again instead of waiting for ever. */
   chatFailed = $state<string | null>(null);
+  /** The conversation on screen is the last copy and the engine has not answered with the current one for a moment. */
+  chatUpdating = $state(false);
   /** Whether the open session's conversation is here yet: an empty thread only means "empty" once it is `ready`. */
   get chatLoad(): ChatLoad {
     return chatLoadState(this.sessionId, this.chat !== null, this.chatFailed);
@@ -1789,6 +1792,9 @@ export class Store {
     const secretsBefore = this.secrets;
     const approvalsBefore = this.approvals;
     if (this.chatFailed === id) this.chatFailed = null;
+    this.chatUpdating = false;
+    // Said only when it takes a moment: most answers are here before the words could be read.
+    const slow = setTimeout(() => { if (this.sessionId === id && this.chat !== null) this.chatUpdating = true; }, CHAT_UPDATING_AFTER_MS);
     try {
       let data: ChatPayload;
       let revision: number;
@@ -1840,6 +1846,9 @@ export class Store {
     } catch (error) {
       if (this.sessionId === id) this.chatFailed = id;
       this.toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(slow);
+      if (this.sessionId === id) this.chatUpdating = false;
     }
   }
 

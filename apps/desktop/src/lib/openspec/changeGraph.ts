@@ -480,6 +480,7 @@ function ciNode(lane: string, repo: ReportRepo | null): GraphNode {
   const url = pr ? [{ kind: 'url' as const, url: `${pr.url}/checks`, label: 'Open the checks on GitHub' }] : [];
   if (!pr) return node(id, 'CI', 'todo', 'Read from the pull request once there is one.');
   if (pr.state === 'MERGED') return node(id, 'CI', 'done', 'The pull request is merged.', url);
+  if (repo!.notStarted) return node(id, 'CI', 'failed', `Checks did not start: ${repo!.notStarted}`, [{ ...url[0]!, primary: true }]);
   if (repo!.failingChecks.length) {
     const failing = repo!.failingChecks;
     return node(id, 'CI', 'failed', `Failing: ${failing.slice(0, 4).join(', ')}${failing.length > 4 ? ` and ${failing.length - 4} more` : ''}.`,
@@ -1073,6 +1074,8 @@ export interface GraphNext {
   running?: { sessionId: string; stage: string } | null;
   /** `change`: the option runs a stage (or the code checks) that acts on every code repo of the change. */
   scope?: 'change';
+  /** What the change's Change Master is asked to do, for a step no stage stands for. */
+  prompt?: string;
 }
 
 function stageOfAction(action: NextAction, detail: ChangeDetail): string | null {
@@ -1093,6 +1096,8 @@ export function graphNextChoices(next: ChangeNextSteps | null | undefined, detai
       // The due code checks are change-wide: one run for the whole change.
       return { label: candidate.label, reason: candidate.reason, stage: null, runsChecks: true, scope: 'change' };
     }
+    // A request for the Change Master (resolve a conflict, fix failing checks): one press sends it.
+    if (candidate.action.kind === 'send_prompt') return { label: candidate.label, reason: candidate.reason, stage: null, runsChecks: false, prompt: candidate.action.prompt };
     const stage = stageOfAction(candidate.action, detail);
     const action = stage ? actionOf(detail, stage) : null;
     // A stage that cannot start now is shown, not offered — unless it is already running: then the button opens that run.

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keepFresh } from './refresh.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
@@ -115,7 +116,7 @@ $effect(() => {
   shown = name;
   repos = lastSeen<ChangeRepos>(`change-repos\n${id}\n${name}`);
   void load(name);
-  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(name); }, POLL_MS);
+  const rest = keepFresh(POLL_MS, () => load(name));
   // A pull request or a CI result that changed while the window was away is read when it comes back.
   const back = () => { if (!document.hidden && store.tab === 'workspace') void load(name); };
   document.addEventListener('visibilitychange', back);
@@ -123,7 +124,7 @@ $effect(() => {
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) { void load(name); suggestTick += 1; } }, 300);
   return () => {
     if (shown === name) shown = null;
-    clearInterval(timer);
+    rest();
     document.removeEventListener('visibilitychange', back);
     window.removeEventListener('focus', back);
     stop();
