@@ -14,6 +14,8 @@ const MAX_OBJECTIVE = 500;
 const MAX_DONE_WHEN = 300;
 const MAX_NOTE = 300;
 const MAX_TODO_TEXT = 200;
+/** The working notes a fresh context starts from: enough for decisions and dead ends, too short for a report. */
+export const MAX_NOTES = 2000;
 
 /** The tools that write the visible plan: the only calls that make the plan current again. */
 export const PLAN_TOOLS = new Set(['set_goal', 'todo_write', 'todo_tick']);
@@ -68,8 +70,19 @@ function sanitizeTodos(raw: unknown): TodoItem[] {
 export function sanitizePlan(raw: unknown): SessionPlan {
   if (!raw || typeof raw !== 'object') return emptyPlan();
   const value = raw as Partial<SessionPlan>;
-  return { goal: sanitizeGoal(value.goal), todos: sanitizeTodos(value.todos) };
+  return withNotes({ goal: sanitizeGoal(value.goal), todos: sanitizeTodos(value.todos) }, value.notes);
 }
+
+/** The plan with its working notes replaced; left as they were when none are given, cleared by an empty text. */
+export function withNotes(plan: SessionPlan, notes: unknown): SessionPlan {
+  if (typeof notes !== 'string') return plan;
+  const { notes: _old, ...rest } = plan;
+  const text = notes.trim().slice(0, MAX_NOTES);
+  return text ? { ...rest, notes: text } : rest;
+}
+
+/** The agent's own notes, apart from the plan: repeating them in every plan answer would only cost tokens. */
+export const workingNotes = (plan: SessionPlan): string => (plan.notes ? `Working notes you kept:\n${plan.notes}` : '');
 
 /**
  * Whether two plans say the same thing to the user. The goal's timestamps do not count: redefining a goal with the
@@ -80,7 +93,7 @@ export function samePlan(a: SessionPlan, b: SessionPlan): boolean {
   const goal = (value: SessionGoal | null) => (value
     ? [value.objective, value.doneWhen ?? '', value.status, value.note ?? ''].join('\u0000')
     : '');
-  if (goal(a.goal) !== goal(b.goal)) return false;
+  if (goal(a.goal) !== goal(b.goal) || (a.notes ?? '') !== (b.notes ?? '')) return false;
   if (a.todos.length !== b.todos.length) return false;
   return a.todos.every((item, index) => {
     const other = b.todos[index]!;

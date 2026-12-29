@@ -103,7 +103,33 @@ export function callsOfLines(lines: Iterable<string>): CopilotCall[] {
   return calls;
 }
 
-interface SessionLog { credits: number | null; calls: CopilotCall[] }
+/** What the log says about the prompt cache of the session's own conversation (sub-agents have their own). */
+export interface CopilotCache {
+  /** The prompt size of its first call: what a fresh conversation holds before any work. */
+  base: number | null;
+  /** When the cache of its latest call expires (ms). */
+  expiresAt: number | null;
+}
+
+export function cacheOfLines(lines: Iterable<string>): CopilotCache {
+  const cache: CopilotCache = { base: null, expiresAt: null };
+  for (const line of lines) {
+    if (!line.includes('"type":"session.usage_record"')) continue;
+    try {
+      const event = JSON.parse(line) as { agentId?: unknown; data?: { usage?: { inputTokens?: unknown; cacheExpiresAt?: unknown } } };
+      if (event.agentId) continue;
+      const input = Number(event.data?.usage?.inputTokens);
+      if (cache.base === null && input > 0) cache.base = input;
+      const expires = Date.parse(String(event.data?.usage?.cacheExpiresAt ?? ''));
+      cache.expiresAt = Number.isFinite(expires) ? expires : null;
+    } catch {
+      // a half-written last line while the CLI is still running
+    }
+  }
+  return cache;
+}
+
+interface SessionLog { credits: number | null; calls: CopilotCall[]; cache: CopilotCache }
 
 const cache = new Map<string, { mtimeMs: number; size: number; log: SessionLog }>();
 
@@ -119,7 +145,7 @@ function readSessionLog(sessionId: string | undefined | null): SessionLog | null
     const hit = cache.get(file);
     if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.log;
     const lines = fs.readFileSync(file, 'utf8').split('\n');
-    const log = { credits: creditsOfLines(lines), calls: callsOfLines(lines) };
+    const log = { credits: creditsOfLines(lines), calls: callsOfLines(lines), cache: cacheOfLines(lines) };
     cache.set(file, { mtimeMs, size, log });
     return log;
   } catch {
@@ -138,6 +164,11 @@ export function readSessionCredits(sessionId: string | undefined | null): number
 /** The model calls a CLI session has made so far; null when its log cannot be read. */
 export function readSessionCalls(sessionId: string | undefined | null): CopilotCall[] | null {
   return readSessionLog(sessionId)?.calls ?? null;
+}
+
+/** The prompt cache of a CLI session; null when its log cannot be read. */
+export function readSessionCache(sessionId: string | undefined | null): CopilotCache | null {
+  return readSessionLog(sessionId)?.cache ?? null;
 }
 
 /** What a run of calls was served with: each distinct model and effort in order, and the last context window. */

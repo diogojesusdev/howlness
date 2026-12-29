@@ -2114,7 +2114,7 @@ const kindLabel = $derived(session && !lead && !stage
           {:else if item.kind === 'hook'}
             <HookRow {item} />
           {:else if item.kind === 'compaction'}
-            <div class="ws-faint small hl-compaction">{item.rollover ? '— fresh context started —' : '— context compacted —'}</div>
+            <div class="ws-faint small hl-compaction">{item.rollover ? `— fresh context started${item.tokensBefore && item.tokensAfter ? ` · ${fmtTokens(item.tokensBefore)} → ${fmtTokens(item.tokensAfter)} tokens` : ''} —` : '— context compacted —'}</div>
           {:else if item.kind === 'note'}
             <div class="ws-faint small hl-compaction">{item.text}</div>
           {:else if item.kind === 'error'}
@@ -2429,7 +2429,7 @@ const kindLabel = $derived(session && !lead && !stage
         {#if session && !draft}
           <div class="hl-smart">
             <Switch checked={smartCompactOn} label="Smart compact" text="Smart compact" onchange={(next) => void store.setSmartCompact(session.id, next)} />
-            <p>{smartCompactOn ? 'Starts a fresh context by itself when this chat is large and idle. The messages here stay.' : 'Off: the context only shrinks when you compact it.'}</p>
+            <p>{smartCompactOn ? 'Drops old tool output or starts a fresh context when that costs less. Decisions, recent messages and skills carry over, and the chat here stays.' : 'Off: the context only shrinks when you compact it.'}</p>
           </div>
         {/if}
         <Button size="sm" action="compact" busy={compacting} disabled={!!compactBlocked} onclick={() => void compactNow()}>Compact session</Button>

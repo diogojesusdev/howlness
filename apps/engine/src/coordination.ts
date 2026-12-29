@@ -684,6 +684,23 @@ export function transcriptText(items: TimelineItem[], options: { limit: number; 
   return [head, ...lines.map((line) => line.text)].join('\n');
 }
 
+/** How much of one item read_session returns at once. */
+export const READ_FULL_MAX = 60_000;
+
+/** One item of a transcript in full, by its index or its tool call id: what the shortened transcript leaves out. */
+export function itemText(items: TimelineItem[], wanted: string, offset = 0): string {
+  const key = wanted.trim();
+  const byCall = items.find((item) => item.kind === 'tool' && item.callId === key);
+  const item = byCall ?? (/^\d+$/.test(key) ? items[Number(key)] : undefined);
+  if (!item) return `There is no item "${key}" in this transcript: use an index that part=transcript shows, or a tool call id.`;
+  const full = item.kind === 'user' || item.kind === 'assistant' ? `${item.kind === 'user' ? authorOf(item) : 'assistant'}: ${item.text}`
+    : item.kind === 'tool' ? `tool ${item.name} ${JSON.stringify(item.args ?? {})}\n${item.resultText ?? '(no result yet)'}`
+    : transcriptLine(item) ?? '(nothing to show)';
+  const part = full.slice(offset, offset + READ_FULL_MAX);
+  const end = offset + part.length;
+  return end < full.length ? `${part}\n… (characters ${offset} to ${end} of ${full.length}; pass offset=${end} for more)` : part || '(nothing after that offset)';
+}
+
 /** A span in the words a reader scans: 850ms, 12.3s, 4m 05s, 2h 10m. */
 function span(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;

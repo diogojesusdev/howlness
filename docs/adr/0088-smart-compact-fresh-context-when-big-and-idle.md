@@ -1,6 +1,6 @@
 # ADR-0088: Smart compact starts a fresh model context on its own when a session is big and idle
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0096
 - **Date:** 2026-12-29
 - **Sources:** user request in the Workspace Master session (2026-12-29: "silent context rollover but giving a window of the last prompts and as well to the new context", "Maybe don't include the tool call payloads in the history", "make this work on all other sessions … I want to reduce costs overall", the two-tier thresholds with 10 minutes idle for normal sessions, the **Smart compact** control in the compaction popover, and the concern that the recap "might lose the essence of what was being done, what was the goal"); ADR-0071; ADR-0051; ADR-0023; `apps/engine/src/rollover.ts`, `apps/engine/src/recap.ts`
 

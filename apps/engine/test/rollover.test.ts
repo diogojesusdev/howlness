@@ -1,30 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionPlan, TimelineItem } from '@howlness/protocol';
-import { LEAD_COLD_IDLE_MS, LEAD_COLD_TOKENS, LEAD_WARM_TOKENS, NORMAL_COLD_IDLE_MS, NORMAL_COLD_TOKENS, rolloverReason } from '../src/rollover.js';
+import { cacheLifetime, COLD_GROWTH_TOKENS, DEFAULT_BASE_TOKENS, DEFAULT_CACHE_MS, rolloverReason, WARM_GROWTH_TOKENS } from '../src/rollover.js';
+import { itemText, READ_FULL_MAX } from '../src/coordination.js';
+import { cacheOfLines } from '../src/copilot/credits.js';
 import { ROLLOVER_OPENING_MAX, ROLLOVER_TURNS_MAX, previousConversation } from '../src/recap.js';
 
 const now = Date.parse('2026-12-17T12:00:00.000Z');
 const endedAgo = (ms: number): string => new Date(now - ms).toISOString();
-const base = { lead: false, excluded: false, contextTokens: 0, lastTurnEndedAt: endedAgo(0), hasReply: true, internal: false, now };
+const MIN = 60_000;
+const base = {
+  excluded: false, contextTokens: 0, baseTokens: 53_000, contextWindow: null, cacheExpiresAt: null, cacheMs: DEFAULT_CACHE_MS,
+  lastTurnEndedAt: endedAgo(0), hasReply: true, internal: false, now,
+};
 
 describe('when Smart compact starts a fresh context', () => {
-  it('lets a lead session roll over cold at 40k after 5 minutes, or warm at 80k', () => {
-    const lead = { ...base, lead: true };
-    expect(rolloverReason({ ...lead, contextTokens: LEAD_COLD_TOKENS, lastTurnEndedAt: endedAgo(LEAD_COLD_IDLE_MS) })).toBe('cold');
-    expect(rolloverReason({ ...lead, contextTokens: LEAD_COLD_TOKENS, lastTurnEndedAt: endedAgo(LEAD_COLD_IDLE_MS - 1) })).toBeNull();
-    expect(rolloverReason({ ...lead, contextTokens: LEAD_COLD_TOKENS - 1, lastTurnEndedAt: endedAgo(LEAD_COLD_IDLE_MS * 4) })).toBeNull();
-    expect(rolloverReason({ ...lead, contextTokens: LEAD_WARM_TOKENS, lastTurnEndedAt: endedAgo(1000) })).toBe('warm');
+  it('counts growth above the size a session starts with, not the total', () => {
+    const cold = { ...base, lastTurnEndedAt: endedAgo(DEFAULT_CACHE_MS) };
+    // 60k tokens, of which 53k are instructions and tools: nothing to shed, however long the break.
+    expect(rolloverReason({ ...cold, contextTokens: 60_000, lastTurnEndedAt: endedAgo(600 * MIN) })).toBeNull();
+    expect(rolloverReason({ ...cold, contextTokens: 53_000 + COLD_GROWTH_TOKENS - 1 })).toBeNull();
+    expect(rolloverReason({ ...cold, contextTokens: 53_000 + COLD_GROWTH_TOKENS })).toBe('cold');
+    expect(rolloverReason({ ...cold, baseTokens: null, contextTokens: DEFAULT_BASE_TOKENS + COLD_GROWTH_TOKENS })).toBe('cold');
   });
 
-  it('lets a normal session roll over only cold: 100k after 10 minutes', () => {
-    expect(rolloverReason({ ...base, contextTokens: NORMAL_COLD_TOKENS, lastTurnEndedAt: endedAgo(NORMAL_COLD_IDLE_MS) })).toBe('cold');
-    expect(rolloverReason({ ...base, contextTokens: NORMAL_COLD_TOKENS, lastTurnEndedAt: endedAgo(NORMAL_COLD_IDLE_MS - 1) })).toBeNull();
-    expect(rolloverReason({ ...base, contextTokens: NORMAL_COLD_TOKENS - 1, lastTurnEndedAt: endedAgo(NORMAL_COLD_IDLE_MS * 3) })).toBeNull();
-    expect(rolloverReason({ ...base, contextTokens: 900_000, lastTurnEndedAt: endedAgo(NORMAL_COLD_IDLE_MS - 1) })).toBeNull();
+  it('leaves a warm context alone until the saving pays for writing a new one', () => {
+    const warm = { ...base, lastTurnEndedAt: endedAgo(MIN) };
+    expect(rolloverReason({ ...warm, contextTokens: 100_000 })).toBeNull();
+    expect(rolloverReason({ ...warm, contextTokens: 53_000 + WARM_GROWTH_TOKENS })).toBe('warm');
+    // Close to the window, where the backend would pay a model for a summary.
+    expect(rolloverReason({ ...warm, contextTokens: 150_000, contextWindow: 200_000 })).toBe('warm');
+    expect(rolloverReason({ ...warm, contextTokens: 149_000, contextWindow: 200_000 })).toBeNull();
+    expect(rolloverReason({ ...warm, contextTokens: 60_000, contextWindow: 64_000 })).toBeNull();
+  });
+
+  it('knows when the cache is cold: from the backend when it says, else by the model', () => {
+    const big = { ...base, contextTokens: 120_000 };
+    expect(rolloverReason({ ...big, lastTurnEndedAt: endedAgo(20 * MIN), cacheExpiresAt: now + MIN })).toBeNull();
+    expect(rolloverReason({ ...big, lastTurnEndedAt: endedAgo(MIN), cacheExpiresAt: now - 1 })).toBe('cold');
+    const deepseek = { ...big, cacheMs: cacheLifetime('openrouter/deepseek/deepseek-v4.1-flash-1017') };
+    expect(rolloverReason({ ...deepseek, lastTurnEndedAt: endedAgo(30 * MIN) })).toBeNull();
+    expect(rolloverReason({ ...deepseek, lastTurnEndedAt: endedAgo(180 * MIN) })).toBe('cold');
+    expect(cacheLifetime('copilot/claude-sonnet-5.5')).toBe(DEFAULT_CACHE_MS);
   });
 
   it('never rolls over when it is off, excluded, internal, empty or has never finished a turn', () => {
-    const due = { ...base, lead: true, contextTokens: LEAD_WARM_TOKENS };
+    const due = { ...base, contextTokens: 300_000 };
     expect(rolloverReason(due)).toBe('warm');
     expect(rolloverReason({ ...due, smartCompact: false })).toBeNull();
     expect(rolloverReason({ ...due, smartCompact: true })).toBe('warm');
@@ -75,9 +95,37 @@ describe('the recap of a rollover', () => {
     expect(block).toContain("opening request, earlier than the turns below:\nPort the billing service to the new queue");
     expect(block).toContain('- src/billing.ts');
     expect(block).toContain('- src/queue.ts');
-    expect(block).toContain('The latest 6 turns');
+    expect(block).toContain('The latest 8 turns');
     expect(block).toContain('user: Request 12');
-    expect(block).not.toContain('user: Request 5\n');
+    expect(block).not.toContain('user: Request 4\n');
+  });
+
+  it('keeps every request and answered question older than the window, and the working notes', () => {
+    const items: TimelineItem[] = [user(1, 'Port the billing service')];
+    items.push({ kind: 'question', id: 'q1', at, question: { id: 'q1', question: 'Which queue?', answer: 'Use Kafka', answeredAt: at } } as never, reply(1));
+    for (let n = 2; n <= 14; n += 1) items.push(user(n), reply(n));
+    const block = recap(items, { goal: null, todos: [], notes: 'The staging broker rejects batches over 1 MB.' });
+    expect(block).toContain('- Which queue? → Use Kafka');
+    expect(block).toContain('do not ask again');
+    expect(block).toContain('- Request 3');
+    expect(block).toContain('The staging broker rejects batches over 1 MB.');
+    expect(block.match(/Request 14/g)).toHaveLength(1);
+  });
+
+  it('tells the latest reply in full, names the last tool calls, and finds files in a patch', () => {
+    const answer = 'y'.repeat(4500);
+    const block = recap([
+      user(1, 'Fix it'),
+      tool(1, 'apply_patch', { input: '*** Begin Patch\n*** Update File: src/patched.ts\n@@' }, 'SECRET-OUT'),
+      tool(2, 'todo_write', {}, 'ok'),
+      { ...tool(3, 'bash', { command: 'npm test' }, 'SECRET-OUT'), title: 'npm test', ok: false } as TimelineItem,
+      reply(1, answer),
+    ]);
+    expect(block).toContain(answer);
+    expect(block).toContain('- src/patched.ts');
+    expect(block).toContain('- bash: npm test (failed)');
+    expect(block).not.toContain('todo_write');
+    expect(block).not.toContain('SECRET-OUT');
   });
 
   it('does not repeat the opening request when it is inside the window', () => {
@@ -92,7 +140,7 @@ describe('the recap of a rollover', () => {
     for (let n = 4; n <= 9; n += 1) items.push(reply(n), user(n, giant));
     const block = recap(items);
     expect(block).toContain('(cut, 50000 characters)');
-    expect(block.length).toBeLessThan(ROLLOVER_TURNS_MAX + ROLLOVER_OPENING_MAX + 3000);
+    expect(block.length).toBeLessThan(ROLLOVER_TURNS_MAX + ROLLOVER_OPENING_MAX + 5000);
   });
 
   it('lists the docs it read as paths only, newest last, capped, without skill files or source files', () => {
@@ -111,8 +159,8 @@ describe('the recap of a rollover', () => {
     expect(listed).toHaveLength(15);
     expect(listed.slice(-2)).toEqual(['- .github/instructions/ts.instructions.md', '- openspec/changes/a/spec']);
     expect(listed[0]).toBe('- docs/adr/0008-x.md');
-    expect(block).not.toContain('skills/ui/SKILL.md');
-    expect(block).not.toContain('src/app.ts');
+    expect(listed.join()).not.toContain('SKILL.md');
+    expect(listed.join()).not.toContain('src/app.ts');
     expect(listed).not.toContain('- docs/edited.md');
     expect(block).not.toContain('DOC-BODY');
     expect(recap([user(1), reply(1)])).not.toContain('Reference docs read');
@@ -137,5 +185,26 @@ describe('the recap of a rollover', () => {
     expect(line).not.toMatch(/\bui\b/);
     expect(line).toContain('before editing');
     expect(recap([user(1), reply(1)])).not.toContain('Skills loaded earlier');
+  });
+});
+
+describe('reading one item back in full', () => {
+  it('finds it by index or tool call id, and pages a very long one', () => {
+    const long = 'z'.repeat(READ_FULL_MAX + 50);
+    const items = [user(1), tool(1, 'bash', { command: 'ls' }, long)];
+    expect(itemText(items, '0')).toBe('user: Request 1');
+    const first = itemText(items, 'c1');
+    expect(first).toContain('tool bash');
+    expect(first).toContain(`pass offset=${READ_FULL_MAX}`);
+    expect(itemText(items, 'c1', READ_FULL_MAX)).toMatch(/^z+$/);
+    expect(itemText(items, '99')).toContain('There is no item');
+  });
+});
+
+describe('the prompt cache facts of a Copilot log', () => {
+  it('takes the first call as the starting size and the last as the expiry, without sub-agents', () => {
+    const line = (inputTokens: number, cacheExpiresAt?: string, agentId?: string) => JSON.stringify({ type: 'session.usage_record', data: { usage: { inputTokens, cacheExpiresAt } }, ...(agentId ? { agentId } : {}) });
+    expect(cacheOfLines([line(53_000, at), line(90_000, '2026-12-17T11:00:00.000Z'), line(9000, '2026-12-17T12:00:00.000Z', 'a1'), '{"type":"session.usage_record"'])).toEqual({ base: 53_000, expiresAt: Date.parse('2026-12-17T11:00:00.000Z') });
+    expect(cacheOfLines([])).toEqual({ base: null, expiresAt: null });
   });
 });

@@ -80,11 +80,12 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
 import { previousConversation } from './recap.js';
-import { rolloverReason } from './rollover.js';
+import { cacheLifetime, rolloverReason } from './rollover.js';
+import { trimExtension } from './pi/trim.js';
 import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
-import { disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, skillPaths, skillRead } from './skills.js';
+import { disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, recentSkillNames, restoredSkillPrompt, skillHashes, skillPaths, skillRead } from './skills.js';
 import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
 import { builtinCheckList, builtinCheckSpecs, executeCheckRun, gitProvenance, initialEntries, parseRunChecksInput, type CheckProvider, type CheckRunItem, type CheckRunPlan } from './checks/index.js';
 import { checkWorktreeBase } from './approach-worktrees.js';
@@ -125,6 +126,7 @@ import {
   CoordinatorReports,
   diagnosticsText,
   isAppNotification,
+  itemText,
   lastAssistantText,
   LeadLocks,
   LEAD_KEPT,
@@ -159,7 +161,7 @@ import { quotesPrompt, resolveRefs, suggestRefs, withReferenceTable, type RefAtt
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
-import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, samePlan, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
+import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, samePlan, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, withNotes, workingNotes, PlanWatch } from './plan.js';
 import { applyTodoSql, type SqlTodoRows } from './plan-sql.js';
 import { createUiTools } from './pi/ui-tools.js';
 import { BACKGROUND_RULE, BackgroundCommands, endedNotice, MAX_BACKGROUND_WAKES, MAX_ENDED_COMMANDS } from './background.js';
@@ -170,7 +172,7 @@ import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial, denialForUser } from './cli-tools.js';
 import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, masterShellDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type ApprovalOutcome, type PermissionDecision } from './policy.js';
-import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
+import { readSessionCache, readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
@@ -291,6 +293,12 @@ export interface SessionRecord {
   unpinnedSkills?: string[];
   /** A compaction happened: the next prompt repeats the persistent skills in full. Cleared once it has. */
   skillsReinject?: boolean;
+  /** The picked skills whose text this model context already holds (name to a hash of it), so it is not sent on every prompt. */
+  skillsSent?: Record<string, string>;
+  /** Size of the first call of this model context: what a fresh one costs before any work (Smart compact, ADR-0096). */
+  contextBase?: number;
+  /** PI: the last tool call whose old output is left out of what the model is sent (see pi/trim.ts). */
+  trimmedThrough?: string;
   /** The CLI tools this session ran and the MCP servers it called, folded per command group and per server. */
   cliUses?: UsageEntry[];
   mcpUses?: UsageEntry[];
@@ -325,7 +333,7 @@ export interface SessionRecord {
   mcp?: string[] | null;
   /** This session's own tool-approval mode; unset means the global settings decide. */
   approvals?: ApprovalMode | null;
-  /** Smart compact (ADR-0088): unset means on; only an explicit false turns the automatic fresh context off. */
+  /** Smart compact (ADR-0096): unset means on; only an explicit false turns the automatic fresh context off. */
   smartCompact?: boolean;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
@@ -529,6 +537,12 @@ interface LiveSession {
   planNudged?: boolean;
   /** What the Copilot CLI answers while it runs a compaction the user asked for; undefined at any other time. */
   compactReply?: string;
+  /** When the last model call ended, to tell whether the prompt cache is still warm. */
+  lastCallAt?: number;
+  /** Tokens of old tool output a trim can still free, so Smart compact does not start over a conversation a trim makes small. */
+  trimSpare?: number;
+  /** The divider of a fresh context that still waits for the size it started with. */
+  rolloverItemId?: string;
   /** Set just before a turn starts: when the request began, who wrote the prompt, how long it queued. */
   turnStart?: { at: number; from?: string; queuedMs?: number } | null;
   /** The settings the running turn's requests run with, snapshotted as each one is put in force. */
@@ -685,7 +699,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_repos', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'todo_tick', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
-  // Keeping a skill's instructions across compactions (ADR-0089): it only writes howlness's own record of the session.
+  // Keeping a skill's instructions across compactions (ADR-0097): it only writes howlness's own record of the session.
   'pin_skill',
   // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.
   'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
@@ -3088,6 +3102,26 @@ export class SessionHost {
             return denial;
           },
         }),
+        trimExtension({
+          sessionId: record.id,
+          enabled: () => record.smartCompact !== false,
+          cold: () => {
+            const last = liveRef.current?.lastCallAt ?? Date.parse(record.lastTurnEndedAt ?? '');
+            return Number.isFinite(last) && Date.now() - last >= cacheLifetime(record.model);
+          },
+          rewrite: () => {
+            const cost = (this.#models.find(record.model) as { cost?: { input?: number; cacheRead?: number; cacheWrite?: number } } | null)?.cost;
+            return cost?.cacheRead ? Math.max(cost.input ?? 0, cost.cacheWrite ?? 0) / cost.cacheRead : undefined;
+          },
+          state: () => ({ through: record.trimmedThrough }),
+          save: (state) => {
+            record.trimmedThrough = state.through;
+            this.#save();
+          },
+          spare: (tokens) => {
+            if (liveRef.current) liveRef.current.trimSpare = tokens;
+          },
+        }),
         ...(await mcpExtensionFactories(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId)),
         ...(this.#headless ? [(pi: ExtensionAPI) => {
           pi.on('before_agent_start', (event) => ({
@@ -4296,6 +4330,8 @@ export class SessionHost {
     // The summary may have dropped a persistent skill's instructions: the next prompt repeats them.
     record.skillsReinject = true;
     this.#save();
+    record.trimmedThrough = undefined;
+    this.#restoreSkillsMidTurn(record);
     this.#hub.publish({ type: 'compaction', sessionId: record.id, phase: 'end', reason });
     this.#timeline.append(record.id, { kind: 'compaction', id: timelineItemId('c'), at: nowIso() });
   }
@@ -4325,6 +4361,8 @@ export class SessionHost {
     const live = await this.#ensureLive(record);
     if (!live.session) throw fail('the PI session is not open', 409);
     // A fresh context (Smart compact) left the earlier prompts out of the model's history: they cannot be rewound to.
+    // The rewound part can hold the prompt that carried the skills' text.
+    record.skillsReinject = true;
     const rolledAt = items.reduce((at, item, position) => (item.kind === 'compaction' && item.rollover ? position : at), -1);
     if (index < rolledAt) throw fail("This prompt is from before the context was refreshed, so it is not in the model's history and the session cannot be rewound to it.", 409);
     // Which of the model's prompts this is: the same text can be sent twice, so the nth sender of it is the nth match.
@@ -4376,9 +4414,10 @@ export class SessionHost {
   writeTodos(
     sessionId: string,
     todos: Array<{ content: string; status?: TodoStatus }>,
+    notes?: string,
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
-    const next = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
+    const next = withNotes({ ...meta.plan, todos: applyTodos(meta.plan.todos, todos) }, notes);
     const changed = !samePlan(meta.plan, next);
     if (changed) {
       meta.plan = next;
@@ -4396,12 +4435,12 @@ export class SessionHost {
    */
   tickTodo(
     sessionId: string,
-    input: { step?: unknown; content?: unknown; status?: unknown },
+    input: { step?: unknown; content?: unknown; status?: unknown; notes?: string },
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
     const ticked = applyTodoTick(meta.plan.todos, input);
     if ('error' in ticked) throw new Error(ticked.error);
-    const next = { ...meta.plan, todos: ticked.todos };
+    const next = withNotes({ ...meta.plan, todos: ticked.todos }, input.notes);
     const changed = !samePlan(meta.plan, next);
     if (changed) {
       meta.plan = next;
@@ -4528,7 +4567,9 @@ export class SessionHost {
         }
         const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
         // The plan reminder rides on the answer of a tool that is not a plan tool: no extra turn.
-        const footer = this.#planFooter(sessionId, name) ?? '';
+        // The CLI compacted during this turn: the skills come back with the first of our own results, outside the envelope.
+        const restored = record.skillsReinject && this.#live.get(sessionId)?.running ? this.#skillsText(record) : '';
+        const footer = (this.#planFooter(sessionId, name) ?? '') + (restored ? `\n\n${restored}` : '');
         // Outside text (a page, another session's words) arrives in the same envelope PI sessions get.
         const live = this.#live.get(sessionId);
         if (!live || !resultIsUntrusted(name)) return text + footer;
@@ -4971,8 +5012,15 @@ export class SessionHost {
     await this.#applyPendingConfig(live);
     await this.#applyMode(live);
     await this.#applyPersona(live);
-    // Smart compact: a large, idle conversation starts this prompt on a fresh model context (ADR-0088).
-    if (!inbox) await this.#rolloverIfDue(live, from, retry);
+    // Smart compact: a large, idle conversation starts this prompt on a fresh model context (ADR-0096).
+    // A question from a sub-agent stays on the context that gave it the task.
+    if (!inbox?.parentQuestion) await this.#rolloverIfDue(live, from, retry);
+    // What composing marks as told to the model, to take back when the prompt never reaches it.
+    const untold = {
+      copilotGreeted: record.copilotGreeted, copilotRecap: record.copilotRecap, copilotRecapReason: record.copilotRecapReason,
+      copilotRewound: record.copilotRewound, copilotPersona: record.copilotPersona, piRecap: record.piRecap, piRecapReason: record.piRecapReason,
+      skillsReinject: record.skillsReinject, skillsSent: record.skillsSent, modeAnnounced: record.modeAnnounced,
+    };
     // The user's own message is in the thread before the hooks judge it, so their row lands under it.
     if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     let sentText = live.silentPlanTurn
@@ -5116,6 +5164,11 @@ export class SessionHost {
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
     }
     if (live.cancelStart) {
+      Object.assign(record, untold);
+      live.lastContext = undefined;
+      live.lastWorkspace = undefined;
+      live.lastApprovals = undefined;
+      this.#save();
       if (inbox) record.stoppedBy ??= live.stopBy ?? 'user';
       if (live.silentPlanTurn) return { settled: Promise.resolve() };
       if (inbox) {
@@ -5945,7 +5998,53 @@ export class SessionHost {
   #recapSkills(record: SessionRecord): { skillUses?: SkillUse[]; pickedSkills?: string[]; cwd?: string } {
     // A persistent skill comes back in full with the same prompt, so the recap does not ask the agent to load it again.
     const persistent = persistentSkillNames(record.cwd, record.scopeId, this.#sessionSkills(record));
-    return { skillUses: record.skillUses, pickedSkills: [...record.skills, ...persistent], cwd: record.cwd };
+    return { skillUses: record.skillUses, pickedSkills: [...record.skills, ...persistent, ...this.#recentSkills(record, persistent)], cwd: record.cwd };
+  }
+
+  /** Skills the agent read earlier that come back word for word by themselves, latest first, within a size limit. */
+  #recentSkills(record: SessionRecord, persistent: string[]): string[] {
+    return recentSkillNames(record.cwd, record.scopeId, record.skillUses, [...record.skills, ...persistent, ...(record.unpinnedSkills ?? [])]);
+  }
+
+  /**
+   * The skill text the next words to the model must carry: a picked skill once per model context (and again when its file
+   * changed), and after a compaction or on a fresh context also the persistent and the recently used ones, word for word.
+   * Marks them as told.
+   */
+  #skillsText(record: SessionRecord): string {
+    const fresh = !!(record.skillsReinject || (record.backend === 'copilot' ? record.copilotRecap : record.piRecap));
+    const sent = fresh ? {} : record.skillsSent ?? {};
+    const hashes = skillHashes(record.cwd, record.skills, record.scopeId);
+    const due = Object.keys(hashes).filter((name) => sent[name] !== hashes[name]);
+    const known = Object.keys(hashes).filter((name) => !due.includes(name));
+    const parts = [forceSkillPrompt(record.cwd, due, record.scopeId)];
+    if (known.length) parts.push(`<skills_in_force>${known.join(', ')}: chosen for this session, with their instructions given earlier in this conversation. Keep following them.</skills_in_force>`);
+    if (fresh) {
+      const persistent = persistentSkillNames(record.cwd, record.scopeId, this.#sessionSkills(record));
+      parts.push(persistentSkillPrompt(record.cwd, persistent, record.scopeId));
+      parts.push(restoredSkillPrompt(record.cwd, this.#recentSkills(record, persistent), record.scopeId));
+    }
+    if (fresh || due.length) {
+      record.skillsReinject = undefined;
+      record.skillsSent = hashes;
+      this.#save();
+    }
+    return parts.filter(Boolean).join('\n\n');
+  }
+
+  /**
+   * PI compacted in the middle of a turn: the skills go back in before its next model call instead of waiting for the
+   * user's next message. (The Copilot CLI cannot be steered: there they ride on the next result of our own tools.)
+   */
+  #restoreSkillsMidTurn(record: SessionRecord): void {
+    const live = this.#live.get(record.id);
+    if (!live?.session || !live.running || !live.session.isStreaming) return;
+    const content = this.#skillsText(record);
+    if (!content) return;
+    live.session.sendCustomMessage({ customType: 'skills-restored', content, display: false }, { deliverAs: 'steer' }).catch(() => {
+      record.skillsReinject = true;
+      this.#save();
+    });
   }
 
   #sessionSkills(record: SessionRecord): { pinned?: string[]; unpinned?: string[]; uses?: SkillUse[]; picked?: string[] } {
@@ -5953,8 +6052,8 @@ export class SessionHost {
   }
 
   /**
-   * Smart compact (ADR-0088): before a prompt, when the session is large and its prompt cache has gone cold (a lead also
-   * when the context is simply big), the model's conversation starts over. Nothing is summarised by a model: the next
+   * Smart compact (ADR-0096): before a prompt, when the session has grown enough for a fresh context to cost less than
+   * going on (see `rolloverReason`), the model's conversation starts over. Nothing is summarised by a model: the next
    * prompt carries a recap of the chat as words (see `rolloverRecap`), the thread keeps every message and gets one divider,
    * and the session's spend carries over. Never during a turn, and never for a prompt howlness wrote itself.
    */
@@ -5962,11 +6061,17 @@ export class SessionHost {
     const { record } = live;
     const hasThread = live.copilot ? record.copilotGreeted === true && !record.copilotRecap : !!live.session && !record.piRecap;
     if (!hasThread) return;
+    const tokens = record.contextTokens ?? 0;
+    const cache = live.copilot ? readSessionCache(record.copilotSessionId) : null;
     const reason = rolloverReason({
       smartCompact: record.smartCompact,
-      lead: !!leadRole(record),
       excluded: !!record.parentId || !!record.hookRun || !!record.sideOf,
-      contextTokens: record.contextTokens ?? 0,
+      // What a trim frees by itself is no reason to start over.
+      contextTokens: tokens - (live.trimSpare ?? 0),
+      baseTokens: cache?.base ?? record.contextBase ?? null,
+      contextWindow: record.contextWindow ?? null,
+      cacheExpiresAt: cache?.expiresAt ?? null,
+      cacheMs: cacheLifetime(record.model),
       lastTurnEndedAt: record.lastTurnEndedAt ?? null,
       hasReply: this.#timeline.list(record.id).some((item) => item.kind === 'assistant'),
       internal: retry || live.silentPlanTurn === true || from === 'internal',
@@ -5989,7 +6094,11 @@ export class SessionHost {
     // The fresh thread never saw an earlier mode, so the next prompt announces the current one as if it were the first.
     record.modeAnnounced = undefined;
     record.updatedAt = nowIso();
-    const item: TimelineItem = { kind: 'compaction', id: timelineItemId('c'), at: nowIso(), rollover: true };
+    record.contextBase = undefined;
+    record.trimmedThrough = undefined;
+    live.trimSpare = undefined;
+    const item: TimelineItem = { kind: 'compaction', id: timelineItemId('c'), at: nowIso(), rollover: true, reason, tokensBefore: tokens };
+    live.rolloverItemId = item.id;
     this.#timeline.append(record.id, item);
     this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
     // The meter shows the fresh context at once instead of the size it left behind.
@@ -6209,18 +6318,8 @@ export class SessionHost {
     const parts: string[] = [];
     const record = live.record;
     if (!midTask) {
-      const forced = forceSkillPrompt(record.cwd, record.skills, record.scopeId);
-      if (forced) parts.push(forced);
-      // Once per compaction or fresh context (not every turn, so the prompt cache holds): the persistent skills, in full.
-      const fresh = record.skillsReinject || (record.backend === 'copilot' ? !record.copilotGreeted : !!record.piRecap);
-      if (fresh) {
-        const persistent = persistentSkillPrompt(record.cwd, persistentSkillNames(record.cwd, record.scopeId, this.#sessionSkills(record)), record.scopeId);
-        if (persistent) parts.push(persistent);
-        if (record.skillsReinject) {
-          record.skillsReinject = undefined;
-          this.#save();
-        }
-      }
+      const skills = this.#skillsText(record);
+      if (skills) parts.push(skills);
       // Composed per turn, so a mode picked mid-session applies from the next message.
       const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
       // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
@@ -6882,6 +6981,7 @@ export class SessionHost {
       }
       case 'compaction': {
         record.copilotGreeted = false;
+        record.skillsReinject = true;
         live.lastContext = undefined;
         live.lastApprovals = undefined;
         live.lastWorkspace = undefined;
@@ -6903,6 +7003,14 @@ export class SessionHost {
   /** Record what the model holds in its window right now and tell the open chat. */
   #setContext(record: SessionRecord, used: number, size: number | null): void {
     record.contextTokens = used;
+    const live = this.#live.get(record.id);
+    if (used > 0 && live?.rolloverItemId) {
+      const id = live.rolloverItemId;
+      live.rolloverItemId = undefined;
+      this.#updateItem(record.id, id, (item) => (item.kind === 'compaction' ? { ...item, tokensAfter: used } : item));
+      const item = this.#timeline.list(record.id).find((entry) => entry.id === id);
+      if (item) this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+    }
     if (size) record.contextWindow = size;
     record.updatedAt = nowIso();
     this.#save();
@@ -7340,8 +7448,12 @@ export class SessionHost {
       cacheWrite,
       costUsd,
     });
-    // One PI usage record is one model call, so its prompt size is the context size.
-    this.#setContext(record, input + cacheRead, null);
+    // One PI usage record is one model call, so its prompt size is the context size. What was written to the cache is part
+    // of the prompt too: without it a cold call would read as an almost empty context.
+    const prompt = input + cacheRead + cacheWrite;
+    live.lastCallAt = Date.now();
+    record.contextBase ??= prompt || undefined;
+    this.#setContext(record, prompt, null);
   }
 
   #updateItem(sessionId: string, itemId: string, update: (item: TimelineItem) => TimelineItem): void {
@@ -7831,7 +7943,7 @@ export class SessionHost {
       presetId?: string | null;
       skills?: string[];
       approvals?: ApprovalMode | null;
-      /** Smart compact (ADR-0088) on or off for this session; takes effect from the next prompt and leaves no line in the thread. */
+      /** Smart compact (ADR-0096) on or off for this session; takes effect from the next prompt and leaves no line in the thread. */
       smartCompact?: boolean;
       /**
        * `defer`: remember the model and apply it to the next prompt, leaving the running
@@ -8284,6 +8396,10 @@ export class SessionHost {
     record.taintedBy = undefined;
     record.recoveries = null;
     record.modeAnnounced = undefined;
+    record.skillsSent = undefined;
+    record.skillsReinject = undefined;
+    record.contextBase = undefined;
+    record.trimmedThrough = undefined;
     record.piFile = null;
     record.piRecap = undefined;
     record.piRecapReason = null;
@@ -8812,7 +8928,7 @@ export class SessionHost {
       this.#save();
       return `"${name}" is no longer persistent for this session: it is not repeated after a compaction any more.`;
     }
-    if (record.skills.includes(name)) return `"${name}" is already picked for this session: every prompt carries its instructions, so there is nothing to pin.`;
+    if (record.skills.includes(name)) return `"${name}" is already picked for this session: its instructions are kept word for word already, so there is nothing to pin.`;
     pinned.add(name);
     unpinned.delete(name);
     record.pinnedSkills = [...pinned];
@@ -8971,9 +9087,9 @@ export class SessionHost {
           const result = this.setGoal(record.id, input);
           return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
         },
-        writeTodos: (input) => {
+        writeTodos: (input, notes) => {
           this.#markDirectPlan(record.id);
-          const result = this.writeTodos(record.id, input);
+          const result = this.writeTodos(record.id, input, notes);
           return { plan: result.plan, text: `${result.text}\n\n${planResult(result.plan)}` };
         },
         tickTodo: (input) => {
@@ -9092,7 +9208,7 @@ export class SessionHost {
             });
         },
         sessionCatalog: () => this.#catalog(record),
-        readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
+        readSession: ({ sessionId, part, limit, before, item }) => this.#readSession(sessionId, part, { limit, before, item }),
         readSessionArtifact: ({ sessionId, artifactId, offset, maxChars }) => this.#readSessionArtifact(sessionId, artifactId, offset ?? 0, maxChars ?? 20_000),
         waitForSession: (input, signal) => this.#waitForSession(record, input, signal),
         watchSession: ({ sessionId }) => {
@@ -9233,7 +9349,7 @@ export class SessionHost {
   }
 
   /** read_session: what another session holds, in any scope. */
-  async #readSession(sessionId: string, part: SessionPart, options: { limit?: number; before?: number }): Promise<string> {
+  async #readSession(sessionId: string, part: SessionPart, options: { limit?: number; before?: number; item?: string }): Promise<string> {
     const record = this.#records.get(sessionId);
     if (!record) throw new Error('there is no session with this id');
     const { meta } = this.#metaOf(sessionId);
@@ -9242,8 +9358,10 @@ export class SessionHost {
     switch (part) {
       case 'transcript':
         return transcriptText(this.#timeline.list(sessionId), { limit: options.limit ?? 30, before: options.before });
+      case 'item':
+        return itemText(this.#timeline.list(sessionId), options.item ?? '', options.before);
       case 'plan':
-        return describePlan(meta.plan);
+        return [describePlan(meta.plan), workingNotes(meta.plan)].filter(Boolean).join('\n');
       case 'diagnostics':
         return diagnosticsText(this.#timeline.list(sessionId), {
           file: this.#timeline.file(sessionId),

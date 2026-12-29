@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { SessionPlan, SkillUse, TimelineItem } from '@howlness/protocol';
 import { authorOf, oneLine, transcriptText } from './coordination.js';
 import { filesTouched } from './handoff.js';
-import { describePlan } from './plan.js';
+import { describePlan, workingNotes } from './plan.js';
 
 /** Why a backend's first prompt carries the chat it never saw. */
 export type RecapReason = 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | 'rollover';
@@ -48,19 +48,29 @@ export function previousConversation(input: {
   return `<previous_conversation>\n${WHY[input.reason]}${main}This is the end of that chat as the user sees it${more}:\n${recap}\n</previous_conversation>\n\n`;
 }
 
-/** How many of the latest turns a rollover recap carries word for word. */
-export const ROLLOVER_TURNS = 6;
-/** The pinned opening request, one conversation line, and the whole recap's turn text; nothing pasted can re-bloat the new context. */
-export const ROLLOVER_OPENING_MAX = 1200;
-const ROLLOVER_USER_MAX = 1500;
-const ROLLOVER_ASSISTANT_MAX = 2000;
-export const ROLLOVER_TURNS_MAX = 14_000;
+/**
+ * What a rollover recap may hold, in characters (4 to a token). A fresh context starts at about 50,000 tokens of
+ * instructions and tools, so a recap of up to about 9,000 adds little to it, and forgetting a decision costs far more: the
+ * agent asks again, or reads the same files twice. Each part has its own limit, so nothing pasted can re-bloat the context.
+ */
+export const ROLLOVER_TURNS = 8;
+export const ROLLOVER_OPENING_MAX = 3000;
+export const ROLLOVER_TURNS_MAX = 20_000;
+/** The latest two turns are told almost in full; older ones shorter. */
+const FULL_TURNS = 2;
+const LATEST = { user: 6000, reply: 5000, aside: 600 };
+const OLDER = { user: 1500, reply: 1500, aside: 200 };
+const ROLLOVER_REQUESTS_MAX = 5000;
+const ROLLOVER_DECISIONS_MAX = 5000;
+const ROLLOVER_ACTIONS = 12;
 const ROLLOVER_FILES_MAX = 30;
 const ROLLOVER_DOCS_MAX = 15;
 const ROLLOVER_SKILLS_MAX = 10;
 
 const READ_TOOL = /^(read|view|cat|read_file|read_text_file|open_file)$/i;
 const SKILL_FILE = /(^|\/)SKILL\.md$/i;
+/** howlness's own housekeeping, which says nothing about the work. */
+const BOOKKEEPING = /(^|[-_])(todo_write|todo_tick|set_goal|suggest_next_steps|report_intent|rename_session|set_session_emoji)$/;
 
 const toolPath = (item: Extract<TimelineItem, { kind: 'tool' }>): string => {
   const args = (item.args ?? {}) as Record<string, unknown>;
@@ -118,56 +128,94 @@ const clip = (value: string, max: number): string => {
 
 const isInternal = (item: TimelineItem): boolean => item.kind === 'user' && item.from === 'internal';
 
-/** The conversation as turns: each starts at a message that is not howlness's own, and holds only words, never tool calls. */
-function conversationTurns(items: TimelineItem[]): string[][] {
-  const turns: string[][] = [];
+/** The conversation as turns: each starts at a message that is not howlness's own, and holds everything up to the next. */
+function conversationTurns(items: TimelineItem[]): TimelineItem[][] {
+  const turns: TimelineItem[][] = [];
   let hiding = false;
   for (const item of items) {
     if (item.kind === 'user') {
       hiding = isInternal(item);
-      if (hiding) continue;
-      turns.push([`${authorOf(item)}: ${clip(item.text, ROLLOVER_USER_MAX)}`]);
-      continue;
-    }
-    const turn = turns[turns.length - 1];
-    if (hiding || !turn) continue;
-    switch (item.kind) {
-      case 'assistant':
-        if (item.text.trim()) turn.push(`assistant: ${clip(item.text, ROLLOVER_ASSISTANT_MAX)}`);
-        break;
-      case 'question':
-        turn.push(`question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt ? ` → answered: ${oneLine(item.question.answer ?? '', 400)}` : ' (not answered)'}`);
-        break;
-      case 'error':
-        turn.push(`error: ${clip(item.text, 500)}`);
-        break;
-      case 'cancelled':
-        turn.push(`cancelled message: ${clip(item.text, 400)}`);
-        break;
-      default:
-        break;
-    }
+      if (!hiding) turns.push([item]);
+    } else if (!hiding) turns[turns.length - 1]?.push(item);
   }
   return turns;
 }
 
+/** One turn in words, never tool calls. What the agent said along the way is cut first: its last message is the answer. */
+function turnText(turn: TimelineItem[], max: typeof LATEST): string {
+  const reply = turn.reduce((at, item, index) => (item.kind === 'assistant' && item.text.trim() ? index : at), -1);
+  return turn.flatMap((item, index) => {
+    switch (item.kind) {
+      case 'user':
+        return [`${authorOf(item)}: ${clip(item.text, max.user)}`];
+      case 'assistant':
+        return item.text.trim() ? [`assistant: ${clip(item.text, index === reply ? max.reply : max.aside)}`] : [];
+      case 'question':
+        return [`question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt ? ` → answered: ${oneLine(item.question.answer ?? '', 800)}` : ' (not answered)'}`];
+      case 'error':
+        return [`error: ${clip(item.text, 500)}`];
+      case 'cancelled':
+        return [`cancelled message: ${clip(item.text, 400)}`];
+      default:
+        return [];
+    }
+  }).join('\n');
+}
+
+/** The latest lines that fit in `max` characters, in their order, and how many older ones were left out. */
+function latestThatFit(lines: string[], max: number): { kept: string[]; left: number } {
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of [...lines].reverse()) {
+    if (size + line.length > max) break;
+    size += line.length + 1;
+    kept.unshift(line);
+  }
+  return { kept, left: lines.length - kept.length };
+}
+
+const bullets = (title: string, lines: string[], max: number): string | null => {
+  const { kept, left } = latestThatFit(lines, max);
+  return kept.length ? `${title}${left ? ` (the latest ${kept.length} of ${lines.length})` : ''}:\n${kept.map((line) => `- ${line}`).join('\n')}` : null;
+};
+
+/** Files the agent wrote, those a patch names included. */
+function filesWritten(items: TimelineItem[]): string[] {
+  const files = new Set(filesTouched(items));
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.ok === false || !/apply_patch/i.test(item.name)) continue;
+    const patch = typeof item.args === 'string' ? item.args : Object.values((item.args ?? {}) as Record<string, unknown>).filter((value) => typeof value === 'string').join('\n');
+    for (const match of patch.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)) files.add(match[1]!.trim());
+  }
+  return [...files];
+}
+
 /**
  * The `<previous_conversation>` block of a rollover (Smart compact): the same chat on a fresh model context, told as
- * the conversation only. It anchors the new context with the goal and plan, the user's opening request (kept even when
- * it is older than the window), and the files the agent wrote, then the latest turns. Tool calls and outputs, and
- * howlness's own reminders, are left out; `read_session` reads them on demand.
+ * the conversation only. It anchors the new context with the goal, plan and working notes, what the user asked for since
+ * the start (their opening request, their later ones, their answers to questions), and the files the agent wrote, then the
+ * latest turns. Tool output and howlness's own reminders are left out; `read_session` reads them on demand.
  */
 export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?: SessionPlan; readsTranscript: boolean; skillUses?: SkillUse[]; pickedSkills?: string[]; cwd?: string }): string {
   const turns = conversationTurns(input.items);
-  const window = turns.slice(-ROLLOVER_TURNS);
+  const recent = turns.slice(-ROLLOVER_TURNS).map((turn, index, all) => turnText(turn, index >= all.length - FULL_TURNS ? LATEST : OLDER));
+  let kept = recent;
+  while (kept.length > 1 && kept.join('\n\n').length > ROLLOVER_TURNS_MAX) kept = kept.slice(1);
+  const earlier = turns.slice(0, turns.length - kept.length);
   const sections: string[] = [];
   const plan = input.plan;
   if (plan && (plan.goal || plan.todos.length)) sections.push(`Current goal and plan:\n${describePlan(plan)}`);
-  const firstUser = input.items.find((item): item is Extract<TimelineItem, { kind: 'user' }> => item.kind === 'user' && !isInternal(item));
-  if (firstUser && turns.length > window.length) {
-    sections.push(`The user's opening request, earlier than the turns below:\n${clip(firstUser.text, ROLLOVER_OPENING_MAX)}`);
-  }
-  const files = filesTouched(input.items);
+  if (plan?.notes) sections.push(workingNotes(plan));
+  const opening = earlier[0]?.[0];
+  if (opening?.kind === 'user') sections.push(`The user's opening request, earlier than the turns below:\n${clip(opening.text, ROLLOVER_OPENING_MAX)}`);
+  const requests = earlier.slice(1).flatMap(([item]) => (item?.kind === 'user' && (!item.from || item.from === 'resend') ? [oneLine(item.text, 400)] : []));
+  const asked = bullets('What the user asked for after that, oldest first', requests, ROLLOVER_REQUESTS_MAX);
+  if (asked) sections.push(asked);
+  const answers = earlier.flat().flatMap((item) => (item.kind === 'question' && item.question.answeredAt
+    ? [`${oneLine(item.question.question, 250)} → ${oneLine(item.question.answer ?? '', 500)}`] : []));
+  const decided = bullets('Decisions the user already made when you asked (they stand; do not ask again)', answers, ROLLOVER_DECISIONS_MAX);
+  if (decided) sections.push(decided);
+  const files = filesWritten(input.items);
   if (files.length) {
     const shown = files.slice(-ROLLOVER_FILES_MAX);
     sections.push(`Files edited or created so far${files.length > shown.length ? ` (the latest ${shown.length} of ${files.length})` : ''}:\n${shown.map((file) => `- ${file}`).join('\n')}`);
@@ -181,13 +229,14 @@ export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?:
   if (skills.length) {
     sections.push(`Skills loaded earlier, whose instructions are not in this context: ${skills.slice(-ROLLOVER_SKILLS_MAX).join(', ')}. Load again any that still apply (the skill tool, or its SKILL.md) before editing.`);
   }
-  let kept = window.map((turn) => turn.join('\n'));
-  while (kept.length > 1 && kept.join('\n\n').length > ROLLOVER_TURNS_MAX) kept = kept.slice(1);
+  const actions = (turns[turns.length - 1] ?? []).flatMap((item) => (item.kind === 'tool' && !BOOKKEEPING.test(item.name)
+    ? [`${oneLine(item.title && item.title !== item.name ? `${item.name}: ${item.title}` : `${item.name} ${toolPath(item)}`.trim(), 160)}${item.ok === false ? ' (failed)' : ''}`] : []));
+  if (actions.length) sections.push(`Your last tool calls in the latest turn, without their output:\n${actions.slice(-ROLLOVER_ACTIONS).map((line) => `- ${line}`).join('\n')}`);
   const body = kept.join('\n\n');
   const tail = body.length > ROLLOVER_TURNS_MAX ? `… ${body.slice(body.length - ROLLOVER_TURNS_MAX)}` : body;
   sections.push(`The latest ${kept.length === 1 ? 'turn' : `${kept.length} turns`}, oldest first (tool calls and their output are not included):\n${tail || 'None yet.'}`);
   const more = input.readsTranscript
-    ? `\nFor anything older, or a tool's output, read_session with session_id ${input.id} and part=transcript reads the whole thread.`
+    ? `\nFor anything older, read_session with session_id ${input.id} and part=transcript lists the whole thread with an index per item; part=item with that index returns one message or tool output in full. Look there before you ask the user something again or repeat long work.`
     : '';
   return `<previous_conversation>\n${WHY.rollover}Carry on from this; do not mention the fresh context unless it matters.\n\n${sections.join('\n\n')}${more}\n</previous_conversation>\n\n`;
 }

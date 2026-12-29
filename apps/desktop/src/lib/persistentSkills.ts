@@ -1,4 +1,4 @@
-/** What "persistent" means for a skill (ADR-0089), said the same way in every place the user can set it. */
+/** What "persistent" means for a skill (ADR-0097), said the same way in every place the user can set it. */
 export const PERSISTENT_HELP = 'Mark a skill persistent to keep its full instructions, word for word, when a session is compacted or starts a fresh context. '
   + 'It applies once a session has read the skill; sessions that never read it are not given it. Agents can also pin a skill for one session.';
 

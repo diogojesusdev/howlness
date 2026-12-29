@@ -130,7 +130,7 @@ export interface SessionBridge {
    */
   workspaceMasterId?(): Promise<string>;
   /** What another session (any scope) holds: a summary, its transcript, plan, artifacts or its scope's notes. */
-  readSession?(input: { sessionId: string; part: SessionPart; limit?: number; before?: number }): Promise<string> | string;
+  readSession?(input: { sessionId: string; part: SessionPart; limit?: number; before?: number; item?: string }): Promise<string> | string;
   /** The text of one artifact of another session (or the list, without an id). */
   readSessionArtifact?(input: { sessionId: string; artifactId?: string; offset?: number; maxChars?: number }): Promise<string> | string;
   /** Blocks until the condition holds, the timeout passes or the turn is stopped; the text says which. */
@@ -176,8 +176,8 @@ export interface SessionCatalog {
   approvals?: string[];
 }
 
-export type SessionPart = 'summary' | 'transcript' | 'plan' | 'artifacts' | 'notes' | 'diagnostics';
-export const SESSION_PARTS: SessionPart[] = ['summary', 'transcript', 'plan', 'artifacts', 'notes', 'diagnostics'];
+export type SessionPart = 'summary' | 'transcript' | 'item' | 'plan' | 'artifacts' | 'notes' | 'diagnostics';
+export const SESSION_PARTS: SessionPart[] = ['summary', 'transcript', 'item', 'plan', 'artifacts', 'notes', 'diagnostics'];
 export type WaitCondition = 'idle' | 'turn_end' | 'text';
 export const WAIT_CONDITIONS: WaitCondition[] = ['idle', 'turn_end', 'text'];
 /** Transcript items read_session returns by default, and at most. */
@@ -190,9 +190,9 @@ export const READ_ARTIFACT_MAX = 100_000;
 /** The goal and todo list the user watches while the session works. */
 export interface PlanBridge {
   setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string }): { plan: SessionPlan; text: string };
-  writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
+  writeTodos(todos: Array<{ content: string; status?: TodoStatus }>, notes?: string): { plan: SessionPlan; text: string };
   /** Marks one step by position or content; it throws with the list named when there is no such step. */
-  tickTodo(input: { step?: unknown; content?: unknown; status?: unknown; advance?: unknown }): { plan: SessionPlan; text: string };
+  tickTodo(input: { step?: unknown; content?: unknown; status?: unknown; advance?: unknown; notes?: string }): { plan: SessionPlan; text: string };
 }
 
 const TODOS_SCHEMA = {
@@ -206,6 +206,14 @@ const TODOS_SCHEMA = {
     required: ['content'],
   },
 };
+
+/** Written along with a plan call the agent makes anyway, so keeping them costs no extra turn. */
+const NOTES_SCHEMA = {
+  type: 'string',
+  description: 'Optional: your working notes, at most 2000 characters; replaces the earlier ones. A long session can continue on a fresh context, and these come with it: '
+    + 'write what you would need then and cannot see in the code (decisions and why, findings, what failed, exact ids or commands). Pass them when something like that comes up, not on every call.',
+};
+const notesInput = (raw: unknown): string | undefined => (typeof raw === 'string' ? raw : undefined);
 
 /** The steps a model sent to set_goal or todo_write, as the plan bridge takes them. */
 function todoInput(raw: unknown): Array<{ content: string; status: TodoStatus }> {
@@ -1070,9 +1078,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptGuidelines: ['Call it before starting multi-step work, and again whenever a step finishes or the plan changes.'],
         parameters: schema({
           todos: TODOS_SCHEMA,
+          notes: NOTES_SCHEMA,
         }, ['todos']),
         async execute(_callId: string, params: any) {
-          return text(plan.writeTodos(todoInput(params.todos)).text);
+          return text(plan.writeTodos(todoInput(params.todos), notesInput(params.notes)).text);
         },
       },
       {
@@ -1093,10 +1102,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           step: { type: 'number', description: 'The 1-based position of the step, as the todo list numbers them.' },
           content: { type: 'string', description: 'The step\'s exact text, instead of its position.' },
           status: { type: 'string', enum: ['pending', 'in_progress', 'completed'], description: 'The status the step has now.' },
+          notes: NOTES_SCHEMA,
           advance: { type: 'boolean', description: 'Default true: completing a step marks the next pending one in progress. Pass false to leave the marker.' },
         }, ['status']),
         async execute(_callId: string, params: any) {
-          return text(plan.tickTodo({ step: params.step, content: params.content, status: params.status, advance: params.advance }).text);
+          return text(plan.tickTodo({ step: params.step, content: params.content, status: params.status, advance: params.advance, notes: notesInput(params.notes) }).text);
         },
       },
     );
@@ -1172,7 +1182,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       promptGuidelines: [
         'Pin a skill that carries ongoing rules (conventions, review rules, guardrails) and that you must keep following after the context is compacted.',
         'Do not pin one-shot utilities, and do not pin many skills: each one is repeated in full after every compaction and costs tokens.',
-        'Skills already picked for the session are sent with every prompt; there is nothing to pin for them.',
+        'Skills already picked for the session are kept word for word anyway; there is nothing to pin for them.',
       ],
       parameters: schema({
         name: { type: 'string', description: 'The skill\'s name, exactly as listed.' },
@@ -1910,7 +1920,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       description:
         'Read another session, in any repo or folder, by id or by the session link the app copies. part: summary (default: state, '
         + 'model, goal and todos, artifacts, its last result), transcript (the last `limit` messages and tool calls, '
-        + `default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}; \`before\` pages back), diagnostics (what failed, what was slow, each turn's queue wait, time to first output, tool time and provider retries, engine stalls, where it sat idle, the transcript file to grep: start here to find out what went wrong in a session), plan, artifacts (the list; read one with `
+        + `default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}; \`before\` pages back), item (one message or tool result in full, named by its index in the transcript or its tool call id), diagnostics (what failed, what was slow, each turn's queue wait, time to first output, tool time and provider retries, engine stalls, where it sat idle, the transcript file to grep: start here to find out what went wrong in a session), plan, artifacts (the list; read one with `
         + 'read_session_artifacts) or notes (the user\'s My Notes of its repo or folder). Read-only; long texts are cut and say so.',
       promptSnippet: 'read_session: read another session (summary, transcript, plan, artifacts, notes) by id or link, any scope.',
       promptGuidelines: [
@@ -1921,15 +1931,19 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
         part: { type: 'string', enum: SESSION_PARTS, description: 'What to read (default summary).' },
         limit: { type: 'number', description: `transcript: how many items, newest last (default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}).` },
         before: { type: 'number', description: 'transcript: read the items before this index (the result names the indexes), to page back.' },
+        item: { type: 'string', description: 'item: the index shown in the transcript, or a tool call id.' },
+        offset: { type: 'number', description: 'item: start at this character, to read on in a very long one.' },
       }, ['session_id']),
       async execute(_callId: string, params: any) {
         const sessionId = idOf(params);
         if (!sessionId) return text(`Not read: ${noId}.`);
         const part = SESSION_PARTS.includes(params.part) ? params.part as SessionPart : 'summary';
         const limit = Number.isFinite(params.limit) ? Math.max(1, Math.min(READ_ITEMS_MAX, Math.floor(params.limit))) : READ_ITEMS_DEFAULT;
-        const before = Number.isFinite(params.before) ? Math.max(0, Math.floor(params.before)) : undefined;
+        const from = part === 'item' ? params.offset : params.before;
+        const before = Number.isFinite(from) ? Math.max(0, Math.floor(from)) : undefined;
+        const item = params.item === undefined ? undefined : String(params.item);
         try {
-          return text(await readSession({ sessionId, part, limit, before }));
+          return text(await readSession({ sessionId, part, limit, before, ...(item === undefined ? {} : { item }) }));
         } catch (error) {
           return text(`Could not read that session: ${failure(error)}.`);
         }

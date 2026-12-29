@@ -1466,7 +1466,7 @@ export class Store {
     }
   }
 
-  /** Turns Smart compact (the automatic fresh context, ADR-0088) on or off for one session. */
+  /** Turns Smart compact (the automatic fresh context, ADR-0096) on or off for one session. */
   async setSmartCompact(id: string, on: boolean): Promise<void> {
     try {
       this.upsertSession(await this.api.post<SessionSummary>(`/api/sessions/${id}/config`, { smartCompact: on }));

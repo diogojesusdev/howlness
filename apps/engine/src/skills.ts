@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -224,7 +225,7 @@ export function forceSkillPrompt(cwd: string, names: string[], scopeId?: string 
 }
 
 /**
- * The skills a session keeps word for word across compactions and fresh context (ADR-0089): the ones the agent pinned
+ * The skills a session keeps word for word across compactions and fresh context (ADR-0097): the ones the agent pinned
  * with `pin_skill`, plus the ones it has read that the user marked persistent (Configure, or this workspace), minus the
  * ones it unpinned and the ones every prompt already carries (`picked`, see forceSkillPrompt).
  */
@@ -258,10 +259,48 @@ export function persistentSkillPrompt(cwd: string, names: string[], scopeId?: st
   return `<persistent_skills>\nThese skills were loaded earlier in this session and are marked persistent. The conversation was compacted or started afresh, so their instructions are repeated here word for word. Keep following them.\n\n${blocks.join('\n\n')}\n</persistent_skills>`;
 }
 
+/** What skills read earlier may add to a fresh context: about 6,000 tokens, a few times the size of a usual skill. */
+export const RESTORED_SKILLS_MAX = 24_000;
+
+/**
+ * Skills the agent read in this session that come back by themselves after a compaction or on a fresh context, so that
+ * a rule is not lost because nobody marked it persistent. Latest first, as many as fit; the recap names the others.
+ */
+export function recentSkillNames(cwd: string, scopeId: string | null | undefined, uses: Array<{ name: string; how?: string }> | undefined, exclude: string[]): string[] {
+  const available = listSkills(cwd, scopeId);
+  const skip = new Set(exclude);
+  const names: string[] = [];
+  let left = RESTORED_SKILLS_MAX;
+  for (const use of [...(uses ?? [])].reverse()) {
+    if (use.how === 'picked' || skip.has(use.name)) continue;
+    skip.add(use.name);
+    const skill = available.find((entry) => entry.name === use.name);
+    const size = skill && !skill.disabled ? skillBlock(skill)?.length ?? 0 : 0;
+    if (!size || size > left) continue;
+    left -= size;
+    names.push(use.name);
+  }
+  return names;
+}
+
+export function restoredSkillPrompt(cwd: string, names: string[], scopeId?: string | null): string {
+  const blocks = forceSkillPrompt(cwd, names, scopeId);
+  if (!blocks) return '';
+  return `<restored_skills>\nYou loaded these skills earlier in this session. The conversation was compacted or started afresh, so their instructions are repeated here word for word. Follow each one where it applies to the work at hand; there is no need to load them again.\n\n${blocks}\n</restored_skills>`;
+}
+
+/** A short hash of each usable skill's text, to know whether the model already has this version of it. */
+export function skillHashes(cwd: string, names: string[], scopeId?: string | null): Record<string, string> {
+  return Object.fromEntries(names.flatMap((name) => {
+    const block = forceSkillPrompt(cwd, [name], scopeId);
+    return block ? [[name, createHash('sha1').update(block).digest('hex').slice(0, 12)]] : [];
+  }));
+}
+
 /**
  * The skill an agent opened, when one of its tool calls reads a `SKILL.md` or loads it by name (the Copilot CLI's own
  * `skill` tool). PI lists its skills in the prompt and expects the agent to read the file, so a read is the moment a
- * skill is actually used (a picked skill is in every turn).
+ * skill is actually used (a picked skill is given to the model by howlness).
  */
 export function skillRead(cwd: string, toolName: string, args: unknown): { name: string; path: string } | null {
   const input = args as { path?: unknown; file_path?: unknown; skill?: unknown; name?: unknown } | null;

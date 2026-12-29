@@ -1,11 +1,11 @@
 import fs from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scope } from '@howlness/protocol';
 import { TimelineStore } from '../src/timeline.js';
 import { tempDir } from './helpers/tmp.js';
 
 /**
- * Smart compact (ADR-0088) end to end against a fake Copilot CLI: a large session that has been idle starts its next
+ * Smart compact (ADR-0096) end to end against a fake Copilot CLI: a large session that has been idle starts its next
  * prompt on a new CLI conversation carrying a recap, keeps its thread and its spend, and does nothing when switched off.
  */
 let dataDir = '';
@@ -31,6 +31,7 @@ async function rig() {
   const opened: Array<string | null> = [];
   const closed: string[] = [];
   let emit: (event: unknown) => void = () => undefined;
+  const midTurn: { run?: () => Promise<void> } = {};
   const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
   const timeline = new TimelineStore();
   const host = new SessionHost({
@@ -56,6 +57,7 @@ async function rig() {
           prompt: async (text: string) => {
             emit = options.onEvent;
             prompts.push(text);
+            await midTurn.run?.();
             emit({ type: 'assistant.end', text: `Reply ${prompts.length}.`, final: true });
             return { stopReason: 'end_turn' };
           },
@@ -86,7 +88,7 @@ async function rig() {
     const until = Date.now() + 10_000;
     while (prompts.length === before && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 15));
   };
-  return { host, timeline, record, prompts, opened, closed, goCold, send, fire: (event: unknown) => emit(event) };
+  return { host, timeline, record, prompts, opened, closed, midTurn, goCold, send, fire: (event: unknown) => emit(event) };
 }
 
 const dividers = (r: Awaited<ReturnType<typeof rig>>): number => r.timeline.list(r.record.id).filter((item) => item.kind === 'compaction' && item.rollover).length;
@@ -137,7 +139,7 @@ describe('Smart compact before a prompt', () => {
     const r = await rig();
     const at = new Date().toISOString();
     r.record.skills = ['picked-one'];
-    r.record.skillUses = [{ at, name: 'picked-one', how: 'picked' }, { at, name: 'conventions', how: 'read' }];
+    r.record.skillUses = [{ at, name: 'picked-one', how: 'picked' }, { at, name: 'gone-skill', how: 'read' }];
     r.record.modeAnnounced = 'autopilot';
     r.timeline.append(r.record.id, { kind: 'tool', id: 't1', at, callId: 'c1', name: 'view', title: 'view', args: { path: `${dataDir}\\docs\\adr\\0001-queue.md` }, resultText: 'SECRET-DOC-BODY', ok: true });
     r.goCold(120_000, 11 * 60_000);
@@ -146,7 +148,7 @@ describe('Smart compact before a prompt', () => {
     expect(r.record.modeAnnounced).toBe(r.record.mode ?? 'normal');
     expect(r.prompts[1]).not.toContain('Earlier mode instructions no longer apply');
     expect(r.prompts[1]).toContain('Skills loaded earlier');
-    expect(r.prompts[1]).toContain('conventions');
+    expect(r.prompts[1]).toContain('gone-skill');
     expect(r.prompts[1]).toContain('- docs/adr/0001-queue.md');
     expect(r.prompts[1]).not.toContain('SECRET-DOC-BODY');
     expect(r.prompts[1]).not.toMatch(/Skills loaded earlier[^\n]*picked-one/);
@@ -213,6 +215,49 @@ describe('persistent skills (pin_skill)', () => {
     expect(r.prompts[1]).not.toMatch(/Skills loaded earlier[^\n]*conventions/);
     await r.send('Again.');
     expect(blocks(r.prompts[2])).toBe(0);
+  }, 30_000);
+
+  it('sends a picked skill once per context, and a skill it read comes back by itself', async () => {
+    writeSkill('conventions');
+    writeSkill('was-read');
+    const r = await rig();
+    r.record.skills = ['conventions'];
+    await r.send('Two.');
+    expect(r.prompts[1]).toContain('<skill name="conventions"');
+    await r.send('Three.');
+    expect(r.prompts[2]).not.toContain('<skill name="conventions"');
+    expect(r.prompts[2]).toContain('<skills_in_force>conventions');
+    r.record.skillUses = [...(r.record.skillUses ?? []), { at: new Date().toISOString(), name: 'was-read', how: 'read' }];
+    r.goCold(120_000, 11 * 60_000);
+    await r.send('Four.');
+    expect(r.prompts[3]).toContain('<skill name="conventions"');
+    expect(r.prompts[3]).toMatch(/<restored_skills>[\s\S]*<skill name="was-read"/);
+    expect(r.prompts[3]).not.toContain('Skills loaded earlier');
+  }, 30_000);
+
+  it('gives the skills back during the turn, with the first result of our own tools after a compaction', async () => {
+    writeSkill('conventions');
+    const r = await rig();
+    await pin(r, { name: 'conventions' });
+    const results: string[] = [];
+    r.midTurn.run = async () => {
+      r.midTurn.run = undefined;
+      r.fire({ type: 'compaction' });
+      const todo = async () => String(await r.host.copilotMcpTools(r.record.id).call('todo_write', { todos: [{ content: 'Go on' }], notes: 'Kafka it is.' }));
+      results.push(await todo(), await todo());
+    };
+    await r.send('Two.');
+    await vi.waitFor(() => expect(results).toHaveLength(2));
+    expect(blocks(results[0]!)).toBe(1);
+    expect(results[0]).toContain(RULE);
+    expect(blocks(results[1]!)).toBe(0);
+    await r.send('Three.');
+    expect(blocks(r.prompts[2])).toBe(0);
+    // The working notes come with a fresh context.
+    r.goCold(120_000, 11 * 60_000);
+    await r.send('Four.');
+    expect(r.prompts[3]).toContain('Kafka it is.');
+    expect(blocks(r.prompts[3])).toBe(1);
   }, 30_000);
 
   it('does not repeat a skill that every prompt already carries', async () => {

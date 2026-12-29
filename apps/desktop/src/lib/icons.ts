@@ -252,7 +252,7 @@ export const ICONS = {
   /** Start every service of a list at once (two play triangles). */
   'play-all': FastForward,
   lock: Lock,
-  /** A skill kept word for word across compactions and fresh contexts (ADR-0089). */
+  /** A skill kept word for word across compactions and fresh contexts (ADR-0097). */
   pin: Pin,
   /** What a running thing printed. */
   log: ScrollText,

@@ -1,6 +1,6 @@
 # ADR-0089: A persistent skill is re-injected word for word after every compaction, rollover or fresh thread
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0097
 - **Date:** 2026-12-29
 - **Sources:** user request in the Workspace Master session (2026-12-29: "could we give agents the ability to mark skills as persistent for that session when they read them? if an agent marks a skill as persistent, its contents are not compacted and are re-injected word for word whenever compactions or refreshes happen", "Add the pin_skill tool but also allow howlness users to easily mark skills as "persistent" in the settings (global and workspace) clearly explaining what that means"); ADR-0088; ADR-0071; `apps/engine/src/skills.ts`, `apps/engine/src/sessions.ts`
 

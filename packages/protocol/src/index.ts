@@ -1939,7 +1939,7 @@ export interface SessionSummary {
   credits?: number | null;
   /** This session's tool-approval mode; absent means the global setting decides. */
   approvals?: ApprovalMode | null;
-  /** Smart compact (ADR-0088): the engine starts a fresh model context between turns when this session is large and idle. Off only when false. */
+  /** Smart compact (ADR-0096): the engine starts a fresh model context, or trims old tool output, when that costs less than going on. Off only when false. */
   smartCompact?: boolean;
   /** Where untrusted content entered this session; the header shows a quiet marker while it is set. */
   taintedBy?: string[];
@@ -2967,8 +2967,11 @@ export type TimelineItem =
   | { kind: 'error'; id: string; at: string; text: string; }
   /** One quiet line about the session itself, not about its work: the app moved it to another backend here. */
   | { kind: 'note'; id: string; at: string; text: string; }
-  /** `rollover`: not a summary but a fresh model context (Smart compact, ADR-0088); the chat above it stays whole. */
-  | { kind: 'compaction'; id: string; at: string; summary?: string; rollover?: boolean; }
+  /**
+   * `rollover`: not a summary but a fresh model context (Smart compact, ADR-0096); the chat above it stays whole. It
+   * says whether the cache was cold or warm, and the size of the context before and after.
+   */
+  | { kind: 'compaction'; id: string; at: string; summary?: string; rollover?: boolean; reason?: 'cold' | 'warm'; tokensBefore?: number; tokensAfter?: number; }
   /** Agentic hooks that ran at one trigger: one compact row naming each, which opens the run. */
   | {
     kind: 'hook'; id: string; at: string; trigger: import('./hooks.js').HookTriggerId; runs: import('./hooks.js').HookRunSummary[];
@@ -3112,6 +3115,8 @@ export interface TodoItem {
 export interface SessionPlan {
   goal: SessionGoal | null;
   todos: TodoItem[];
+  /** The agent's working notes (decisions, findings, dead ends): what a fresh model context starts from. */
+  notes?: string;
 }
 
 /**
