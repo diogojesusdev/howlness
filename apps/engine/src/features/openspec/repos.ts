@@ -357,7 +357,33 @@ export interface TargetRepoDeps {
   linkedAt?: (scopeId: string, change: string) => number | null;
 }
 
-export const worktreeSlug = (change: string) => `openspec-${change.replace(/[^\w.-]+/g, '-')}`;
+const safeSegment = (value: string): string => value.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** The repo's own name (the part after `owner/`, else the folder's name), safe for a folder name; derived, never stored. */
+export const repoSlug = (scope: { repo?: string | null; path: string }): string =>
+  safeSegment(scope.repo ? scope.repo.split('/').pop() ?? '' : path.basename(path.resolve(scope.path)));
+
+/** The name worktrees had before they were prefixed with the repo: still recognised where it is on disk. */
+export const legacyWorktreeSlug = (change: string) => `openspec-${change.replace(/[^\w.-]+/g, '-')}`;
+
+/**
+ * A change's worktree folder: `<repo>-openspec-<change>`, so editor windows of the several repos of one change have
+ * different titles. Without a usable repo name it is the plain `openspec-<change>`.
+ */
+export const worktreeSlug = (change: string, scope?: { repo?: string | null; path: string }): string => {
+  const repo = scope ? repoSlug(scope) : '';
+  return repo ? `${repo}-${legacyWorktreeSlug(change)}` : legacyWorktreeSlug(change);
+};
+
+const hasCheckout = (dir: string): boolean => fs.existsSync(path.join(dir, '.git'));
+
+/** Where a change's worktree is, or goes: the one on disk (new name first, then the legacy one), else the new name. */
+export function changeWorktree(worktreePath: (slug: string) => string, scope: { repo?: string | null; path: string }, change: string): { dir: string; fresh: string; legacy: string; exists: boolean } {
+  const fresh = worktreePath(worktreeSlug(change, scope));
+  const legacy = worktreePath(legacyWorktreeSlug(change));
+  const dir = hasCheckout(fresh) ? fresh : hasCheckout(legacy) ? legacy : fresh;
+  return { dir, fresh, legacy, exists: hasCheckout(dir) };
+}
 
 /** The panel's warning: only what is wrong, because the picker that fixes it sits right below. */
 export const NO_REPOS_WARNING = 'No code repo picked yet.';
@@ -578,11 +604,13 @@ export class TargetRepos {
 
   /** The worktrees howlness made for a change's code repos, as far as they exist. A checkout of the user's own is not one. */
   worktrees(scopeId: string, change: string): string[] {
-    return this.#deps.settings.changeRepos(scopeId, change).flatMap((target) => {
+    const dirs = this.#deps.settings.changeRepos(scopeId, change).flatMap((target) => {
       const known = scopeOfTarget(target, this.#deps.scopes());
-      const dir = known ? this.#deps.worktreePath(known, worktreeSlug(change)) : null;
-      return dir && fs.existsSync(path.join(dir, '.git')) ? [dir] : [];
+      if (!known) return [];
+      const place = changeWorktree((slug) => this.#deps.worktreePath(known, slug), known, change);
+      return [place.fresh, place.legacy].filter(hasCheckout);
     });
+    return [...new Set(dirs)];
   }
 
   #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
@@ -629,12 +657,13 @@ export class TargetRepos {
         ? `${path.resolve(planned.target.path)} is not a howlness folder (any more): add it again`
         : `${planned.target.host}/${planned.target.repo} is not a howlness repo (any more): add it again`;
     } else {
-      base.worktree = this.#deps.worktreePath(scope, worktreeSlug(change));
+      const place = changeWorktree((slug) => this.#deps.worktreePath(scope, slug), scope, change);
+      base.worktree = place.fresh;
       const own = await checkoutState(scope.path);
       if (own.git && own.current === branch) {
         base.dir = scope.path;
-      } else if (fs.existsSync(path.join(base.worktree, '.git'))) {
-        base.dir = base.worktree;
+      } else if (place.exists) {
+        base.dir = place.dir;
       } else if (own.git) {
         base.dir = await worktreeWithBranch(scope.path, branch);
       } else if (scope.kind === 'folder') {
@@ -734,7 +763,8 @@ export class TargetRepos {
       const known = target.scope;
       try {
         const repoDir = known.kind === 'repo' ? await this.#deps.ensureCwd(known) : known.path;
-        const done = await ensureBranchWorktree(repoDir, this.#deps.worktreePath(known, worktreeSlug(change.name)), branch);
+        const place = changeWorktree((slug) => this.#deps.worktreePath(known, slug), known, change.name);
+        const done = await ensureBranchWorktree(repoDir, place.dir, branch);
         results.push({ name: target.name, action: done.action, dir: done.dir, note: done.from ? `from ${done.from}` : null });
       } catch (error) {
         results.push({ name: target.name, action: 'failed', dir: null, note: error instanceof Error ? error.message : String(error) });

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createChangeFolder } from '../../src/features/openspec/changes.js';
 import { OpenSpecDetector } from '../../src/features/openspec/detect.js';
 import { ChangeHomes } from '../../src/features/openspec/homes.js';
+import { ensureBranchWorktree } from '../../src/features/openspec/repos.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
@@ -91,8 +92,42 @@ describe('a change in its own checkout', () => {
     const inside = { id: 'mono', path: path.join(top, 'specs') };
     fs.writeFileSync(path.join(inside.path, 'REPOS.local.md'), '- acme/api\n');
     const home = await homes.ensure(inside, inside.path, 'one');
-    expect(home).toBe(path.join(base, 'mono', 'openspec-one', 'specs'));
+    expect(home).toBe(path.join(base, 'mono', 'specs-openspec-one', 'specs'));
     expect(fs.readFileSync(path.join(home, 'REPOS.local.md'), 'utf8')).toBe('- acme/api\n');
+  });
+
+  it('names the checkout after the repo, so its editor window has its own title', async () => {
+    repo(root);
+    const named = { ...scope, repo: 'acme/specs-store' };
+    const home = await homes.ensure(named, root, 'one');
+    expect(home).toBe(path.join(base, 'store', 'specs-store-openspec-one'));
+    await createChangeFolder(home, 'one', null);
+    expect(homes.rootOf(named, root, 'one')).toBe(home);
+  });
+
+  it('keeps finding, reusing and discarding a checkout made under the old openspec-<change> name', async () => {
+    repo(root);
+    const legacy = path.join(base, 'store', 'openspec-one');
+    await ensureBranchWorktree(root, legacy, 'feat/one');
+    await createChangeFolder(legacy, 'one', null);
+    const fresh = path.join(base, 'store', `${path.basename(root)}-openspec-one`);
+    expect(homes.list(scope)).toEqual([expect.objectContaining({ change: 'one', root: legacy })]);
+    expect(homes.rootOf(scope, root, 'one')).toBe(legacy);
+    // Ensuring the change again reuses it instead of adding a second checkout.
+    expect(await homes.ensure(scope, root, 'one')).toBe(legacy);
+    expect(fs.existsSync(fresh)).toBe(false);
+    expect(fs.existsSync(legacy)).toBe(true);
+    // Both names on disk for one change list it once, from the new one.
+    const fresh2 = path.join(base, 'store', `${path.basename(root)}-openspec-one`);
+    git(root, 'worktree', 'add', '-q', '-b', 'feat/one-dup', fresh2);
+    await createChangeFolder(fresh2, 'one', null);
+    expect(homes.list(scope)).toEqual([expect.objectContaining({ change: 'one', root: fresh2 })]);
+    expect(homes.rootOf(scope, root, 'one')).toBe(fresh2);
+    git(root, 'worktree', 'remove', '--force', fresh2);
+    // An empty old checkout is taken back by its old name.
+    await ensureBranchWorktree(root, path.join(base, 'store', 'openspec-three'), 'feat/three');
+    await homes.discard(scope, 'three');
+    expect(fs.existsSync(path.join(base, 'store', 'openspec-three'))).toBe(false);
   });
 
   it('takes the checkout back when nothing was written, and keeps one that holds work', async () => {

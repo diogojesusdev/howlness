@@ -761,7 +761,9 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
 (the legacy tool's `validBranchName`), else `feat/<change>`.
 
-**Worktrees:** `<dataDir>/worktrees/<scopeId>/openspec-<change>` (the core's `ScopeStore.worktreePath`), on the
+**Worktrees:** `<dataDir>/worktrees/<scopeId>/<repo>-openspec-<change>` (the core's `ScopeStore.worktreePath`; `<repo>` is the
+repo's name from `owner/name`, or the folder's name, so the editor windows of one change's several repos have distinct
+titles). A worktree made earlier as `openspec-<change>` keeps that name and is still found, reused and trusted. It is on the
 change's branch: the local branch, else a tracking branch of `origin/<branch>`, else a new branch from the default
 branch (`origin/<default>` when it exists). A checkout of the repo that already has the branch (the user's own
 folder, or another worktree) is used instead of adding one. Never switches the branch of an existing checkout;

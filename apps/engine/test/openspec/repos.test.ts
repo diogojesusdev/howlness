@@ -8,6 +8,7 @@ import {
   checkoutState,
   describeTargets,
   ensureBranchWorktree,
+  legacyWorktreeSlug,
   NO_REPOS_PICKED,
   NO_REPOS_WARNING,
   openPrGate,
@@ -21,7 +22,7 @@ import {
   scopeOfTarget,
   TargetRepos,
   validBranchName,
-  type RepoSettings,
+  worktreeSlug,
 } from '../../src/features/openspec/repos.js';
 import { changeRef, StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { changeDetail } from '../../src/features/openspec/changes.js';
@@ -150,6 +151,22 @@ describe('repo targets', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('worktree names', () => {
+  it('prefixes the change with the repo name, from the repo or the folder', () => {
+    expect(worktreeSlug('harden-auth', { repo: 'acme/vehicle-planning-ui', path: '/clones/x/y' })).toBe('vehicle-planning-ui-openspec-harden-auth');
+    expect(worktreeSlug('harden-auth', { path: path.join('/work', 'price-aggregator') })).toBe('price-aggregator-openspec-harden-auth');
+    expect(worktreeSlug('harden-auth', { path: path.join('/work', 'price-aggregator'), repo: null })).toBe('price-aggregator-openspec-harden-auth');
+  });
+
+  it('keeps the name safe for a folder, and falls back to the plain name without a usable repo name', () => {
+    expect(worktreeSlug('a b/c', { repo: 'acme/my repo!', path: '/x' })).toBe('my-repo-openspec-a-b-c');
+    expect(worktreeSlug('one', { path: path.join('/work', '..odd name..') })).toBe('..odd-name..-openspec-one');
+    expect(worktreeSlug('one', { repo: 'acme/***', path: '/x' })).toBe('openspec-one');
+    expect(worktreeSlug('one')).toBe('openspec-one');
+    expect(legacyWorktreeSlug('a b')).toBe('openspec-a-b');
   });
 });
 
@@ -448,11 +465,11 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
     const [first, second, third] = result.repos;
     expect(result.warning).toBeNull();
-    expect(first).toMatchObject({ name: 'fixture-app', self: false, source: 'change', state: 'missing', dir: null, worktree: path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth'), scopeLabel: 'fixture-app' });
+    expect(first).toMatchObject({ name: 'fixture-app', self: false, source: 'change', state: 'missing', dir: null, worktree: path.join(worktrees, scopeIdOfTarget(appTarget()), `${path.basename(app)}-openspec-harden-auth`), scopeLabel: 'fixture-app' });
     expect(first.target).toEqual(appTarget());
     // The missing row carries what Prepare will do, one action per line.
     expect(first.prepareSteps).toEqual([
-      `Create the worktree ${path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth')}`,
+      `Create the worktree ${path.join(worktrees, scopeIdOfTarget(appTarget()), `${path.basename(app)}-openspec-harden-auth`)}`,
       'Check out a new branch feat/harden-auth from main',
     ]);
     // A folder that exists is adopted as a background scope, so it needs no workspace.
@@ -466,7 +483,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   it('prepares the worktree on the change\'s branch, and preparing again changes nothing', async () => {
     pick([appTarget()]);
     const first = await repos.prepare(storeScope, store, await ref());
-    const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), 'openspec-harden-auth');
+    const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
     expect(first.results).toEqual([{ name: 'fixture-app', action: 'created', dir, note: 'from main' }]);
     expect(first.repos.repos[0]).toMatchObject({ state: 'ready', dir, current: 'feat/harden-auth', changed: 0 });
     expect(first.repos.missing).toBe(0);
@@ -477,11 +494,31 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(describeTargets(again.repos, store)).toContain(`fixture-app in its worktree for this change, ${dir} (branch feat/harden-auth)`);
   });
 
+  it('keeps using a worktree made under the old openspec-<change> name, and creates new ones with the repo name', async () => {
+    pick([appTarget()]);
+    const id = scopeIdOfTarget(appTarget());
+    const legacy = path.join(worktrees, id, 'openspec-harden-auth');
+    const fresh = path.join(worktrees, id, `${path.basename(app)}-openspec-harden-auth`);
+    await ensureBranchWorktree(app, legacy, 'feat/harden-auth');
+    expect(repos.worktrees(storeScope.id, 'harden-auth')).toEqual([legacy]);
+    const resolved = await repos.resolve(storeScope, store, await ref(), { prs: false });
+    expect(resolved.repos[0]).toMatchObject({ state: 'ready', dir: legacy, worktree: fresh, current: 'feat/harden-auth' });
+    const prepared = await repos.prepare(storeScope, store, await ref());
+    expect(prepared.results[0]).toMatchObject({ action: 'already', dir: legacy });
+    expect(fs.existsSync(fresh)).toBe(false);
+
+    // Once the old worktree is gone, a new one gets the new name.
+    git(app, ['worktree', 'remove', legacy]);
+    expect((await repos.prepare(storeScope, store, await ref())).results[0]).toMatchObject({ action: 'checked-out', dir: fresh });
+    expect(repos.worktrees(storeScope.id, 'harden-auth')).toEqual([fresh]);
+  });
+
   it('lists the branch, origin and clone actions Prepare takes for a missing worktree', async () => {
+
     // A local branch that already exists is checked out as it is (no origin line: the folder has no remote).
     git(app, ['branch', 'feat/harden-auth']);
     pick([appTarget()]);
-    const worktree = path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth');
+    const worktree = path.join(worktrees, scopeIdOfTarget(appTarget()), `${path.basename(app)}-openspec-harden-auth`);
     expect((await repos.resolve(storeScope, store, await ref(), { prs: false })).repos[0]!.prepareSteps).toEqual([
       `Create the worktree ${worktree}`,
       'Check out the existing local branch feat/harden-auth',
@@ -504,7 +541,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const scope = scopes.find((item) => item.id === scopeIdOfTarget(remote))!;
     expect(resolved.repos[0]!.prepareSteps).toEqual([
       `Clone ${scope.host}/${scope.repo} into ${scope.path}`,
-      `Create the worktree ${path.join(worktrees, scope.id, 'openspec-harden-auth')}`,
+      `Create the worktree ${path.join(worktrees, scope.id, 'widgets-openspec-harden-auth')}`,
       'Check out branch feat/harden-auth: track origin/feat/harden-auth if it exists, else a new branch from the default branch',
     ]);
   });
@@ -693,7 +730,7 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   it('starts Apply with the worktree path and the change\'s branch, preparing the worktree on the way', async () => {
     pick({ kind: 'folder', path: app });
     await runner.start(storeScope, store, readSchema(store), 'harden-auth', 'Apply');
-    const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), 'openspec-harden-auth');
+    const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
     expect((await checkoutState(dir)).current).toBe('feat/harden-auth');
     const prompt = created[0]!.prompt!;
     expect(prompt).toContain(`The code is in fixture-app in its worktree for this change, ${dir} (branch feat/harden-auth)`);
@@ -736,7 +773,7 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
     // A commit in the other worktree after a fresh run makes it stale again, from that repo.
     sessions = [tagged('review', 'Code review', '2026-07-01T00:00:00Z')];
     expect((await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => !!check.stages)!.run.kind).toBe('fresh');
-    const worktree = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), 'openspec-harden-auth');
+    const worktree = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
     fs.writeFileSync(path.join(worktree, 'src', 'index.ts'), 'export const a = 2;\n');
     git(worktree, ['commit', '-q', '-am', 'change'], '2026-08-01T00:00:00Z');
     const later = (await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => !!check.stages)!;

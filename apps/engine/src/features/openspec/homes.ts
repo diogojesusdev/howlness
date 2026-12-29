@@ -4,12 +4,13 @@ import type { ChangeSummary, OpenSpecSchemaInfo } from '@howlness/protocol';
 import { exec } from '../../exec.js';
 import { headBranchSync } from '../../git.js';
 import { changeNames, findChange, listChanges, newestFirst } from './changes.js';
-import { defaultBranchOf, ensureBranchWorktree, worktreeSlug } from './repos.js';
+import { changeWorktree, defaultBranchOf, ensureBranchWorktree, worktreeSlug } from './repos.js';
 
 /**
  * Where each change's files live (ADR-0074). A change created here gets its own checkout of the specs repo, a git
  * worktree on the change's branch, so two changes never share a folder, a branch or a `git add`. Its place follows
- * from the scope and the change (`<dataDir>/worktrees/<scopeId>/openspec-<change>`), so nothing has to be stored.
+ * from the scope and the change (`<dataDir>/worktrees/<scopeId>/<repo>-openspec-<change>`; the plain `openspec-<change>`
+ * of earlier versions is still found), so nothing has to be stored.
  *
  * A change that is only in the workspace's own folder (made before this, by hand, or in a folder without git) stays
  * there: every reader asks `rootOf` and gets the folder that holds the change now.
@@ -25,6 +26,8 @@ export interface ChangeHome {
 interface HomeScope {
   id: string;
   path: string;
+  /** owner/name of a repo scope; the folder's name stands in without it. */
+  repo?: string | null;
 }
 
 const PREFIX = 'openspec-';
@@ -52,8 +55,9 @@ export class ChangeHomes {
     this.#worktreePath = worktreePath;
   }
 
+  /** The change's checkout: the one on disk (new name, else the legacy `openspec-<change>`), else where it goes. */
   #worktree(scope: HomeScope, change: string): string {
-    return this.#worktreePath(scope, worktreeSlug(change));
+    return changeWorktree((slug) => this.#worktreePath(scope, slug), scope, change).dir;
   }
 
   #rootIn(scope: HomeScope, worktree: string): string {
@@ -65,20 +69,23 @@ export class ChangeHomes {
    * gone from it (renamed there), for the one change it holds that the workspace's folder does not know.
    */
   list(scope: HomeScope): ChangeHome[] {
-    const base = path.dirname(this.#worktree(scope, 'x'));
+    const base = path.dirname(this.#worktreePath(scope, worktreeSlug('x', scope)));
+    const prefix = worktreeSlug('', scope);
     let names: string[];
     try {
-      names = fs.readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(PREFIX)).map((entry) => entry.name);
+      names = fs.readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory() && (entry.name.startsWith(prefix) || entry.name.startsWith(PREFIX))).map((entry) => entry.name);
     } catch {
       return [];
     }
     if (!names.length) return [];
+    // The folders named for the repo come first: when both names exist for a change, that one is the change's home.
+    names.sort((a, b) => Number(b.startsWith(prefix)) - Number(a.startsWith(prefix)));
     const shared = changeNames(scope.path);
     const known = new Set([...shared.active, ...shared.archived]);
     const homes: ChangeHome[] = [];
     for (const name of names) {
       const root = this.#rootIn(scope, path.join(base, name));
-      const wanted = name.slice(PREFIX.length);
+      const wanted = name.slice(name.startsWith(prefix) ? prefix.length : PREFIX.length);
       let entry = findChange(root, wanted);
       if (!entry) {
         const own = changeNames(root);
@@ -87,6 +94,7 @@ export class ChangeHomes {
       }
       // Merged and archived in the workspace's folder: that copy is the final one.
       if (!entry || (!entry.archived && shared.archived.includes(entry.name))) continue;
+      if (homes.some((home) => home.change === entry!.name)) continue;
       homes.push({ change: entry.name, root, archived: entry.archived });
     }
     return homes;
