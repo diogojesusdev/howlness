@@ -47,6 +47,10 @@ describe('a change in its own checkout', () => {
     const listed = await homes.listChanges(scope, root, readSchema(root));
     expect(listed.changes.map((item) => item.name).sort()).toEqual([...shared, 'one', 'two'].sort());
     expect(listed.changes.find((item) => item.name === 'one')?.folder).toBe(one);
+    // A change in its own checkout says which branch it is on; one in the workspace's folder says nothing: that is the folder's branch.
+    expect(listed.changes.find((item) => item.name === 'one')?.branch).toBe('feat/one');
+    expect(listed.changes.find((item) => item.name === 'two')?.branch).toBe('feat/two');
+    expect(listed.changes.find((item) => item.name === shared[0])?.branch).toBeUndefined();
     expect(listed.changes.find((item) => item.name === shared[0])?.folder).toBeUndefined();
   });
 

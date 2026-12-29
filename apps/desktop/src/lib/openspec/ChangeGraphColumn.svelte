@@ -1,7 +1,6 @@
 <script lang="ts">
 import { keepFresh } from './refresh.svelte';
 import Icon from '../components/Icon.svelte';
-import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import type { ValidationReport, ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
 import { api } from '../api';
@@ -29,7 +28,7 @@ import {
 } from './changeGraph';
 import { changeCiInFlux, CI_FAST_POLL_MS, CI_SETTLED_POLL_MS, shouldRefreshOnReturn } from './ciPoll';
 import { changeLinks } from './changeLinks';
-import { changeView } from './changePick';
+import ChangeNone from './ChangeNone.svelte';
 import { boardRow } from './board';
 import { canStart, changeNow } from './changeNow';
 import { clarifyQuestions } from './clarifyQuestions';
@@ -103,12 +102,12 @@ $effect(() => {
   if (name) progressView.choose(scopeId, name, false);
 });
 
-const view = $derived(changeView(progressView.pick(scopeId), overview?.changes ?? null, overview?.archived ?? []));
+const view = $derived(progressView.view(scopeId, overview));
 const change = $derived(view.id);
 
 // The scope header and the Retro tab follow the change on screen.
 $effect(() => {
-  const summary = overview?.changes.find((item) => item.id === change) ?? overview?.archived.find((item) => item.id === change) ?? null;
+  const summary = overview?.changes.find((item) => item.id === change) ?? null;
   // The scope header and the Retro tab read this: the Overview sets it from its own choice now that the progress
   // column is hidden.
   progressView.current = summary ? { scopeId, change: summary } : null;
@@ -793,12 +792,10 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 <div class="os-progress-col cg-col">
   {#if overviewError && !overview}
     <div class="os-banner err cg-pad" role="alert">{overviewError}</div>
-  {:else if !overview}
+  {:else if !overview || view.kind === 'loading'}
     <Loading what="the change" class="cg-pad" />
-  {:else if view.waiting}
-    <EmptyState line class="cg-pad">Waiting for <strong>{view.waiting}</strong>. It is not in the checked-out branch yet. Switch to its branch, or pick another change in the workspace header above.</EmptyState>
   {:else if !change}
-    <EmptyState line class="cg-pad">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
+    <ChangeNone {scopeId} {view} changes={overview.changes} class="cg-pad" />
   {:else if !detail || !graph}
     {#if watch.error}
       <div class="os-banner err cg-pad" role="alert">{watch.error}</div>

@@ -492,6 +492,10 @@ default templates, the template variables and the skills that can run a stage. Q
 > suffix when taken) and the change's Workspace Master, starts no stage, and the rail then shows the new change. The route
 > `POST /changes` is unchanged. Not built yet: a per-change branch and worktree in the store repo, "Start Propose now",
 > "Move to a branch" and cleanup after Archive.
+>
+> **Later (29 December 2026, ADR-0080):** the change dropdown is gone from the UI altogether (`ChangePicker.svelte` was
+> deleted); the branch picker switches the active change, which is the one open change on the chosen branch, and
+> archived changes are no longer offered.
 > **Tidied (10 December 2026, user-directed):** the Code row is grouped **per repo** (`ChangeRepos`, with
 > `EnvLines` and `PrLine`; the state lives in `codeState.svelte.ts`, the matching in `repoGroups.ts`): under each
 > repo its local and feature env services and the links that start from them, then one compact line about its pull

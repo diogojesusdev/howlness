@@ -27,10 +27,9 @@ import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import BranchPicker from './BranchPicker.svelte';
-import ChangePicker from './ChangePicker.svelte';
-import { newChange } from '../openspec/newChange.svelte';
+import ActiveChange from './ActiveChange.svelte';
 import { screens } from '../screens';
-import { changeGitPath, scopeGitPath, sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
+import { changeGitPath, scopeGitPath, sourceColumns, sourceWarnings } from '../sourceControl';
 import { changeJiraLink } from '../openspec/changeLinks';
 import { terminals } from '../terminals.svelte';
 import { overflowView, type OverflowTab } from '../tabOverflow';
@@ -270,15 +269,10 @@ $effect(() => {
   const id = scope?.id;
   if (id) untrack(() => void store.loadMemoryCount(id));
 });
-// OpenSpec folders: the change the OpenSpec Overview column shows, and the step whose questions replace the chat.
-const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const openSpecScope = $derived(scope?.openspec ? scope.id : null);
-/** Bumped after a checkout moved the folder's branch: the changes on disk may belong to another branch now. */
-let overviewReload = $state(0);
 let shownOverviewScope: string | null = null;
 $effect(() => {
   const id = openSpecScope;
-  void overviewReload;
   if (shownOverviewScope !== id) {
     shownOverviewScope = id;
     sourceOverview = id ? lastSeen<OpenSpecOverview>(`overview\n${id}`) : null;
@@ -298,13 +292,14 @@ $effect(() => {
   const stop = onOpenSpecChanged(id, load, 250);
   return () => { live = false; stop(); };
 });
-const sourceChange = $derived(openSpecScope
-  ? sourceChangeId(current?.id ?? null, progressView.pick(openSpecScope), sourceOverview?.changes ?? null, sourceOverview?.archived ?? [])
-  : null);
+const activeView = $derived(openSpecScope ? progressView.view(openSpecScope, sourceOverview) : null);
+const sourceChange = $derived(activeView?.id ?? null);
+/** What the branch picker needs in an OpenSpec folder (ADR-0080): the open changes, and the branch of the folder's own checkout. */
+const pickerChanges = $derived(scope?.openspec ? sourceOverview?.changes ?? [] : null);
+/** The branch to show: the one of the change on screen (a change in its own checkout is on its own), else the checkout's. */
+const shownBranch = (checkoutBranch: string | null) => (scope?.openspec ? activeView?.branch ?? checkoutBranch : checkoutBranch);
 const sourceChangeLabel = $derived(sourceChange
-  ? sourceOverview?.changes.find((change) => change.id === sourceChange)?.name
-    ?? sourceOverview?.archived.find((change) => change.id === sourceChange)?.name
-    ?? sourceChange
+  ? sourceOverview?.changes.find((change) => change.id === sourceChange)?.name ?? sourceChange
   : null);
 /** The picked change's Jira issue (the change name carries its key), when a Jira site is set in Settings. */
 const jiraLink = $derived(changeJiraLink(sourceChangeLabel, store.app?.settings.jiraBaseUrl ?? null));
@@ -455,7 +450,7 @@ $effect(() => {
           <Button size="sm" action="refresh" quiet busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
         {:else if overview && overview.repos > 0}
           {#if overview.first && !overview.first.error}
-            <BranchPicker scopeId={scope!.id} branch={overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
+            <BranchPicker scopeId={scope!.id} branch={shownBranch(overview.first.branch)} changes={pickerChanges} folderBranch={sourceOverview?.branch ?? overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
           {/if}
         {:else}
           <span class="ws-faint small" title="Source control">Nothing checked out yet: new sessions run in the app's clone.</span>
@@ -469,7 +464,7 @@ $effect(() => {
             <Chip tone="err" title="Source control"><Icon name="circle-alert" size={12} />git error</Chip>
           {/if}
         {:else}
-          <BranchPicker scopeId={scope!.id} branch={item.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
+          <BranchPicker scopeId={scope!.id} branch={shownBranch(item.branch)} changes={pickerChanges} folderBranch={sourceOverview?.branch ?? item.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
           <!-- Git status (behind, ahead, changes, PR) is on the Source control tab; only where this session works stays. -->
           {#if sessionTree}
             <Chip tone="accent" class="hz-tree" title={`This session works in its own worktree: ${sessionTree.path}`}><Icon name="worktree" size={12} />{treeName(sessionTree.path)}</Chip>
@@ -480,15 +475,10 @@ $effect(() => {
       {/if}
     </span>
     {/if}
-    {#if scope?.openspec && !firstStart}
-      <!-- The change the OpenSpec views show, after the branch picker: picking one switches the view and, for an
-           active change, its branch when the checkout is on another one. -->
-      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
-        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
-      <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New change, through the
-           same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
-      <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
-        onclick={() => newChange.open(scope?.id)}>New change…</Button>
+    {#if scope?.openspec && !firstStart && activeView}
+      <!-- The change the OpenSpec views show: the branch's change, named here and switched only by the branch picker. A
+           new change starts from the rail's + menu and the All changes list, through the same flow. -->
+      <ActiveChange view={activeView} changes={sourceOverview?.changes ?? null} switchingTo={progressView.switching[scope.id] ?? null} />
     {/if}
     <!-- The views people use all day are named; the rest are in More, where the one that is open shows as a tab too. A pane
          too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
@@ -574,7 +564,7 @@ $effect(() => {
           <div class="ws-chat ws-chat-empty">
             <Card variant="empty">
               <h2>No session yet</h2>
-              <p>Start one with <strong>+ New session</strong> in the workspace row on the left{scope?.openspec ? ', or a new change with New change… above' : ''}.</p>
+              <p>Start one with <strong>+ New session</strong> in the workspace row on the left{scope?.openspec ? ', or a new change with + in the workspace row' : ''}.</p>
             </Card>
           </div>
         {/if}
@@ -600,7 +590,7 @@ $effect(() => {
     {:else if tab === 'settings'}
       <Lazy load={screens.workspaceSettings} props={{ scopeId: scope?.id ?? '', onavailable: (available: boolean) => (updateAvailable = available) }} />
     {:else}
-      <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,
+      <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? sourceChange : null,
         onOpenChange: (id: string) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; } }} />
     {/if}
   </div>

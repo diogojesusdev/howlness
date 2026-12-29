@@ -1,73 +1,61 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChangeSummary } from '@howlness/protocol';
-import { changeView, jiraKeyFromInput, NEW_CHANGE_PROMPT, newChangePrompt, pickedChange } from './changePick';
+import { changesByBranch, changeView, jiraKeyFromInput, NEW_CHANGE_PROMPT, newChangePrompt } from './changePick';
 
 const change = (id: string, extra: Partial<ChangeSummary> = {}): ChangeSummary => ({
   id, name: id, title: id, archived: false, archivedOn: null, path: `openspec/changes/${id}`, step: 'Propose', stepIndex: 0,
   label: 'Proposing', tasks: null, review: null, modifiedAt: null, ...extra,
 });
 
-describe('pickedChange', () => {
-  const active = [change('a'), change('b')];
-  const archived = [change('2026-01-01-old', { archived: true, name: 'old', archivedOn: '2026-01-01' })];
+describe('changeView', () => {
+  const root = [change('a'), change('b')];
+  const homed = change('h', { folder: '/data/worktrees/s/openspec-h', branch: 'feat/h' });
 
-  it('keeps a pick that still exists, open or archived', () => {
-    expect(pickedChange('b', active, archived)).toBe('b');
-    expect(pickedChange('2026-01-01-old', active, archived)).toBe('2026-01-01-old');
+  it('shows nothing and is loading until the overview is read', () => {
+    expect(changeView('a', null, 'main')).toEqual({ id: null, kind: 'loading', ids: [], branch: 'main' });
   });
 
-  it('falls back to the first open change only when no change was ever picked', () => {
-    expect(pickedChange(null, active, archived)).toBe('a');
-    expect(pickedChange(null, [], [])).toBeNull();
+  it('derives the one open change of the branch, and never one from another branch', () => {
+    expect(changeView(null, [change('a')], 'main')).toMatchObject({ id: 'a', kind: 'change', branch: 'main' });
+    expect(changeView(null, [change('a'), homed], 'main')).toMatchObject({ id: 'a', kind: 'change' });
+    expect(changeView(null, [homed], 'main')).toMatchObject({ id: null, kind: 'none', branch: 'main' });
   });
 
-  it('keeps a saved pick whose change is not listed (it lives on another branch) instead of showing another one', () => {
-    expect(pickedChange('gone', active, archived)).toBe('gone');
-    expect(pickedChange('gone', [], archived)).toBe('gone');
-    expect(pickedChange('gone', [], [])).toBe('gone');
+  it('does not choose among several open changes on the branch', () => {
+    expect(changeView(null, root, 'main')).toEqual({ id: null, kind: 'several', ids: ['a', 'b'], branch: 'main' });
   });
 
-  it('keeps the newest archived change when no open change is left and nothing was picked', () => {
-    const archivedNow = [
-      change('2026-02-02-new', { archived: true, name: 'new', archivedOn: '2026-02-02' }),
-      change('2026-01-01-old', { archived: true, name: 'old', archivedOn: '2026-01-01' }),
-    ];
-    expect(pickedChange(null, [], archivedNow)).toBe('2026-02-02-new');
+  it('keeps a pick that is open, and reports the branch of its own checkout', () => {
+    expect(changeView('b', root, 'main')).toMatchObject({ id: 'b', kind: 'change', branch: 'main' });
+    expect(changeView('h', [change('a'), homed], 'main')).toMatchObject({ id: 'h', kind: 'change', branch: 'feat/h' });
   });
 
-  it('follows a change archived after it was picked by name, while an open change still wins', () => {
-    const moved = [change('2026-02-02-old', { archived: true, name: 'old', archivedOn: '2026-02-02' })];
-    expect(pickedChange('old', [], moved)).toBe('2026-02-02-old');
-    expect(pickedChange('old', active, moved)).toBe('a');
+  it('forgets a pick that is not open (archived or gone) instead of following it', () => {
+    expect(changeView('2026-01-01-old', [change('a')], 'main')).toMatchObject({ id: 'a', kind: 'change' });
+    expect(changeView('gone', [], 'main')).toMatchObject({ id: null, kind: 'none' });
   });
 
-  it('is the one fallback the overview columns, source control and rail read', () => {
-    for (const file of ['ChangeGraphColumn.svelte', 'ChangeProgressColumn.svelte', 'rail.svelte.ts']) {
-      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('changeView(');
+  it('shows the newest open change when the folder is not in git', () => {
+    expect(changeView(null, root, null)).toMatchObject({ id: 'a', kind: 'change', branch: null });
+    expect(changeView('b', root, null)).toMatchObject({ id: 'b', kind: 'change' });
+    expect(changeView(null, [], null)).toMatchObject({ id: null, kind: 'none' });
+  });
+
+  it('is the one derivation the overview columns, the header label and the rail read', () => {
+    for (const file of ['ChangeGraphColumn.svelte', 'ChangeProgressColumn.svelte', 'rail.svelte.ts', '../components/ScopePage.svelte']) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('progressView.view(');
     }
-    expect(readFileSync(new URL('../components/ScopePage.svelte', import.meta.url), 'utf8')).toContain('sourceChangeId(');
+    expect(readFileSync(new URL('progress.svelte.ts', import.meta.url), 'utf8')).toContain('changeView(');
   });
 });
 
-describe('changeView', () => {
-  const active = [change('a')];
-
-  it('waits for a saved pick that is not listed, and shows nothing else meanwhile', () => {
-    expect(changeView('gone', active, [])).toEqual({ id: null, waiting: 'gone' });
-    expect(changeView('gone', [], [])).toEqual({ id: null, waiting: 'gone' });
-  });
-
-  it('shows the change when it is listed, and does not wait before the overview is read', () => {
-    expect(changeView('a', active, [])).toEqual({ id: 'a', waiting: null });
-    expect(changeView(null, active, [])).toEqual({ id: 'a', waiting: null });
-    expect(changeView(null, [], [])).toEqual({ id: null, waiting: null });
-    expect(changeView('gone', null, [])).toEqual({ id: null, waiting: null });
-  });
-
-  it('does not wait for a pick that was archived (it follows the archived folder)', () => {
-    const moved = [change('2026-02-02-old', { archived: true, name: 'old', archivedOn: '2026-02-02' })];
-    expect(changeView('old', [], moved)).toEqual({ id: '2026-02-02-old', waiting: null });
+describe('changesByBranch', () => {
+  it('names the open changes of each branch, the folder branch for those without a checkout of their own', () => {
+    const homed = change('h', { folder: '/x', branch: 'feat/h' });
+    expect(changesByBranch([change('a'), homed], 'main')).toEqual({ main: ['a'], 'feat/h': ['h'] });
+    expect(changesByBranch([change('a')], null)).toEqual({});
+    expect(changesByBranch(null, 'main')).toEqual({});
   });
 });
 

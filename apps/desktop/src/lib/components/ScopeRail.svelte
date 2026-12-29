@@ -1773,8 +1773,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           {/if}
           <span class="ws-head-menu hz-scope-menu">
             {#if scope.openspec}
-              <!-- On an OpenSpec workspace the + offers the two things one can start here: a session, or a change (the same
-                   flow as the header's "New change…"). Anywhere else it starts a session directly. -->
+              <!-- On an OpenSpec workspace the + offers the two things one can start here: a session, or a change (ADR-0080:
+                   the top bar has no New change button). Anywhere else it starts a session directly. -->
               {@const newOpen = menu?.kind === 'new' && menu.id === scope.id}
               <button type="button" class="hz-scope-new" aria-label={`New in ${scope.label}: a session or an OpenSpec change`} data-tip-immediate data-tip={`New session or OpenSpec change in ${scope.label}`}
                 aria-haspopup="menu" aria-expanded={newOpen}

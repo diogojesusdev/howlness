@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeSummary, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
-import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, sourceChangeId, sourceColumns, sourceWarnings, userLabel } from './sourceControl';
+import type { PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
+import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, sourceColumns, sourceWarnings, userLabel } from './sourceControl';
 
 const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
   sessionId: 's1', path: 'C:/wt/feature', branch: 'howl/feature', upstream: 'origin/howl/feature', defaultBranch: 'main',
   ahead: 0, behind: 0, changed: 0, detached: false, unpublished: false, pr: null, host: 'github.com', repo: 'o/ui', ...over,
-});
-const change = (id: string, extra: Partial<ChangeSummary> = {}): ChangeSummary => ({
-  id, name: id, title: id, archived: false, archivedOn: null, path: `openspec/changes/${id}`, step: 'Propose', stepIndex: 0,
-  label: 'Proposing', tasks: null, review: null, modifiedAt: null, ...extra,
 });
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 4, title: 'T', url: 'u', draft: false, state: 'OPEN', checks: { passing: 3, failing: 0, pending: 0 }, review: null, ...over,
@@ -33,19 +29,7 @@ describe('source control header names', () => {
       .toEqual(['widget-planning-ui · main', 'local-project · feat/scm']);
   });
 
-  it('keeps the archived change\'s repo columns when no change is open', () => {
-    const archived = [
-      change('2026-12-21-proj-127965', { name: 'proj-127965', archived: true, archivedOn: '2026-12-21' }),
-      change('2026-12-01-earlier', { name: 'earlier', archived: true, archivedOn: '2026-12-01' }),
-    ];
-    // The window without an active change stays on the change the tab was on (or the newest archived one).
-    expect(sourceChangeId(null, null, [], archived)).toBe('2026-12-21-proj-127965');
-    expect(sourceChangeId(null, 'proj-127965', [], archived)).toBe('2026-12-21-proj-127965');
-    // The change on screen still wins, and an open change outranks an archived pick.
-    expect(sourceChangeId('shown-change', null, [], archived)).toBe('shown-change');
-    expect(sourceChangeId(null, 'earlier', [change('open')], archived)).toBe('open');
-    // A saved pick that is in neither list waits: no other change's repo columns are drawn for it.
-    expect(sourceChangeId(null, 'on-another-branch', [change('open')], archived)).toBeNull();
+  it('keeps the repo columns of a change\'s code repos', () => {
     const columns = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
       { name: 'widget-aggregator', remoteRepo: 'owner/widget-aggregator', self: false, scopeId: 'agg', dir: null, note: null, repo: null, pr: null },
       { name: 'widget-planning-ui', remoteRepo: 'owner/widget-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: null },

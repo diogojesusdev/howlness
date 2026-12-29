@@ -5,7 +5,6 @@ import { railSummaryState } from '../railSummary';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
-import { changeView } from './changePick';
 import { needsByChange, needsYou } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -28,6 +27,8 @@ export const OTHER_GROUP = '__other';
 class RailChanges {
   byScope = $state<Record<string, ChangeSummary[]>>({});
   archivedByScope = $state<Record<string, ChangeSummary[]>>({});
+  /** The branch of each scope's own folder as last read (null without git). */
+  branchByScope = $state<Record<string, string | null>>({});
   #watched = new Set<string>();
 
   /** The scope's archived changes, newest first (empty until loaded). */
@@ -36,11 +37,11 @@ class RailChanges {
     return this.archivedByScope[scopeId] ?? [];
   }
 
-  /** The change the folder shows: the pick if it exists, else the newest open change, else the newest archived one. */
+  /** The change the folder shows: the pick if it is open, else the one open change of the branch. Null when there is none or several. */
   selected(scopeId: string): string | null {
     const active = this.changes(scopeId);
     if (!active) return null;
-    return changeView(progressView.pick(scopeId), active, this.archived(scopeId)).id;
+    return progressView.view(scopeId, { changes: active, branch: this.branchByScope[scopeId] ?? null }).id;
   }
 
   /** The scope's active changes (null until loaded); the first call starts watching the scope. */
@@ -59,12 +60,16 @@ class RailChanges {
   async load(scopeId: string): Promise<void> {
     try {
       const overview = await fetchOverview(scopeId);
-      // A change that appears after the first load (the Workspace Master just created it) becomes the shown one.
+      // A change that appears after the first load on the same branch (the Workspace Master just created it) becomes
+      // the shown one. After a branch switch the new branch's change is derived instead (ADR-0080): a change that
+      // appears with the branch is not a new one.
       const before = this.byScope[scopeId];
-      const added = before ? overview.changes.filter((change) => !before.some((old) => old.id === change.id)) : [];
-      if (added.length) progressView.choose(scopeId, added[0]!.id);
+      const sameBranch = (this.branchByScope[scopeId] ?? null) === (overview.branch ?? null);
+      const added = before && sameBranch ? overview.changes.filter((change) => !before.some((old) => old.id === change.id)) : [];
+      if (added.length === 1) progressView.choose(scopeId, added[0]!.id);
       this.byScope = { ...this.byScope, [scopeId]: overview.changes };
       this.archivedByScope = { ...this.archivedByScope, [scopeId]: overview.archived };
+      this.branchByScope = { ...this.branchByScope, [scopeId]: overview.branch ?? null };
     } catch {
       // Not (or no longer) an OpenSpec root: the rail shows the flat list.
     }

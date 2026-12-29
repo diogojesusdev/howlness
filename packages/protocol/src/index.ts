@@ -241,6 +241,12 @@ export interface ChangeSummary {
   /** The OpenSpec root of the change's own checkout (ADR-0074); absent when it lives in the workspace's own folder. */
   folder?: string;
   /**
+   * The branch the change's own checkout is on (ADR-0074); absent when it lives in the workspace's folder, whose
+   * branch is `OpenSpecOverview.branch`. A branch holds the changes that are on it: this is how the UI finds the active
+   * change of a branch (ADR-0080).
+   */
+  branch?: string;
+  /**
    * What every session of the change spent: archived and deleted ones included (see `ChangeCost`). `credits` only when
    * any of them ran on Copilot. Absent when nothing was spent.
    */
@@ -1561,6 +1567,8 @@ export interface OpenSpecOverview {
   changes: ChangeSummary[];
   archived: ChangeSummary[];
   specs: SpecSummary[];
+  /** The branch the workspace's own folder is on right now; null when it is not in a git checkout. Read with the lists, so the two agree. */
+  branch?: string | null;
 }
 
 export interface ValidationIssue {

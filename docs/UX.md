@@ -44,7 +44,7 @@ the thing being read get emphasis.
   left bar, a floating menu or dialog, a text field or select, a stage's outline tag.
 - **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
   hover or focus. Tool calls in the chat have no outline or fill. The workspace header bar is borderless chrome too:
-  its OpenSpec tag, branch and change pickers, `+ New change…`, Runbook/Stop and the run-state, question and
+  its OpenSpec tag, branch picker, active-change label, Runbook/Stop and the run-state, question and
   sub-agent tags keep their colours and heights with no outline at rest; the pickers and buttons get a quiet hover
   fill, and keyboard focus brings the box (and focus ring) back. The right-hand side panel is the same quiet chrome:
   its maximize, panel-collapse and OpenSpec Overview header icon buttons and the artifact reader's action row are
@@ -207,7 +207,7 @@ the thing being read get emphasis.
 - **An OpenSpec workspace opens on All changes; OpenSpec Overview beside it is the change graph** (ADR-0077, ADR-0037). A tab the
   user explicitly picked stays selected for that workspace.
 - **An empty OpenSpec workspace asks one question.** No change and no session that ran: the Workspace Master's chat shows "What do
-  you want to change?" over its composer, and the side panel, change picker and other views wait (the views in More) until there is
+  you want to change?" over its composer, and the side panel, active-change label and other views wait (the views in More) until there is
   work (`openspec/firstStart.ts`).
 - **A change says one line and offers one button.** OpenSpec Overview shows where the change stands in one sentence and the one
   thing to do now; everything else is in "Other steps", with "Why these steps?". The order never differs between places: waiting
@@ -230,22 +230,23 @@ the thing being read get emphasis.
 - **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
   prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
   header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
-- **An OpenSpec workspace picks its change in the top bar, after its branch.** The header reads name, `openspec` tag,
-  branch picker, change picker, `+ New change…`. A chip right of the branch picker
-  shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
-  marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
-  short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current
-  branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
-  Picking an archived change switches the view only and never checks out a branch. A saved pick whose change is not in
-  the checked-out branch (it lives on another one) is kept: the chip reads "Waiting for <change>", the Overview says so
-  in one sentence, and no other change is shown in its place (ADR-0064).
-- **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
+- **In an OpenSpec workspace the branch picker is the only way to switch the active change** (ADR-0080, which supersedes
+  ADR-0021). The header reads name, `openspec` tag, branch picker, then a quiet, non-interactive label with the
+  active change's title (bold, cut with an ellipsis before it crowds the tabs, step in faint text, name and step in
+  the tooltip). It has no chevron, fill or outline, so it never reads as a second picker. A branch row in the picker
+  names the change it holds (right-aligned, faint) when that is already known: the folder branch's changes and the
+  branches of changes with their own checkout, never a read of every branch. Picking a branch checks it out (or, for a
+  change that has its own checkout, pivots the views to it without touching the folder's branch), then the label and
+  every OpenSpec view show the one open change on that branch. While the pick runs they show "Updating…", and a
+  refused or failed checkout leaves the previous branch, label and views as they were. A branch with no open change
+  reads "No open change on <branch>" with `New change…` beside it; a branch with several says "N open changes on
+  <branch>" and shows none of them. `New change…` lives in the rail's `+` menu and in the "no open change" state, not
+  in the top bar. Opening a session never switches the branch (ADR-0064); it only shows the change that session works on.
+- **Archived changes are not offered in the UI.** No picker, list or fallback shows an archived change as the active
+  one; after the last open change of a branch is archived the views say "No open change". The engine, the CLI and
+  sessions still read and archive them.- **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
   change's sessions at once, since the row can start again. Stop all, in the group's header line, asks first
   (`confirmAction`) with the count of sessions and changes.
-- **Archiving keeps the change in view.** When the last open change of a workspace is archived, OpenSpec Overview and
-  the Source control tab keep showing that archived change (read-only, with the "This change is archived" note and
-  its code repo columns still listed) instead of falling back to "No change yet" and the specs repo alone. An open
-  change always outranks archived ones, and a workspace with no changes at all still shows the empty state.
 - **A question can be answered from the list.** In All changes, Answer opens the chat's own question card under the row,
   one at a time, with the same draft as in the session. A tool approval has only Open, because
   whether to allow it depends on the work around it.

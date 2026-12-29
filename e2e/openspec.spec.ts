@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { PrepareReposResult } from '../packages/protocol/src/index';
-import { changeGroup, openspecPanel, pickChange, showGraph, showOverview } from './change-picker';
+import { changeGroup, openspecPanel, pickChange, showGraph, showOverview, startNewChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -266,7 +266,7 @@ function seedStagesStore(stagesDir: string): void {
   fs.writeFileSync(path.join(gated, 'review.md'), '# Review: gated-change\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
 }
 
-test('the rail gives every open change its own group, and "New change…" in the workspace header hands the Workspace Master a prompt', async ({ page }) => {
+test('the rail gives every open change its own group, and "New change" in the rail's + menu hands the Workspace Master a prompt', async ({ page }) => {
   test.setTimeout(180_000);
   const stagesDir = path.join(path.dirname(workspace), `openspec-picker-${test.info().retry}`);
   seedStagesStore(stagesDir);
@@ -284,13 +284,12 @@ test('the rail gives every open change its own group, and "New change…" in the
   await expect(changeGroup(page, 'add-dark-mode')).toBeVisible();
   await expect(changeGroup(page, 'gated-change')).toBeVisible();
 
-  // "+ New change…" moved from the rail into the workspace header (c5703232), and it opens the Workspace Master with the
-  // prompt ready to edit.
-  await page.getByRole('button', { name: 'New change…', exact: true }).click();
+  // "New change" is in the workspace row's + menu (ADR-0080), and it opens the Workspace Master with the prompt ready to edit.
+  await startNewChange(page);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Create a new OpenSpec change: ');
 });
 
-test('with a Jira site set, "New change…" reads the PBI first and puts its URL in the Workspace Master prompt', async ({ page }) => {
+test('with a Jira site set, "New change" reads the PBI first and puts its URL in the Workspace Master prompt', async ({ page }) => {
   test.setTimeout(180_000);
   const dir = path.join(path.dirname(workspace), `openspec-jira-new-${test.info().retry}`);
   fs.cpSync(fixture, dir, { recursive: true });
@@ -310,7 +309,7 @@ test('with a Jira site set, "New change…" reads the PBI first and puts its URL
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
     await openScope(page, path.basename(dir));
 
-    await page.getByRole('button', { name: 'New change…', exact: true }).click();
+    await startNewChange(page);
     const dialog = page.getByRole('dialog', { name: 'New change from Jira' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('textbox', { name: /Jira ID or link/ }).fill(link);

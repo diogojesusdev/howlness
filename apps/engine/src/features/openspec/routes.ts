@@ -1,6 +1,7 @@
 import { isBackendId, scopeStageSettingsFor, setGlobalStageSettings, stageSettingsFor, type BackendId, type ChangeLog, type ChangeSummary, type ChecksReport, type ChecksRunResult, type OpenSpecCliInfo, type OpenSpecConfigPayload, type OpenSpecGlobalStageSettings, type OpenSpecOverview, type OpenSpecSettingsPayload, type OpenSpecUpdateCheck, type OpenSpecUpdateResult, type OpenSpecVersions, type QuickArchiveResult, type Scope, type StageStartInput, type TaskRefInfo } from '@howlness/protocol';
 import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
+import { headBranchSync } from '../../git.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
 import { listSkills } from '../../skills.js';
@@ -144,7 +145,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
         if (!(cost.total > 0) && !((cost.credits ?? 0) > 0)) return change;
         return { ...change, spent: { usd: cost.total, ...(cost.credits ? { credits: cost.credits } : {}) } };
       };
-      return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs };
+      return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs, branch: headBranchSync(root, { fresh: true }) ?? null };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
       const { scope, root } = rootOf(params.id!, params.change);

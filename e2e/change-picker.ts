@@ -32,6 +32,14 @@ export async function changeLabels(page: Page): Promise<string[]> {
   return labels.map((label) => label.trim()).filter((label) => label && label !== 'Other');
 }
 
+/** Starts a change from the workspace row's + menu: the top bar has no New change button (ADR-0080). */
+export async function startNewChange(page: Page): Promise<void> {
+  const scope = activeScope(page);
+  await scope.hover();
+  await scope.getByRole('button', { name: /^New in .*OpenSpec change/ }).click();
+  await page.getByRole('menuitem', { name: 'New change', exact: true }).click();
+}
+
 /** Opens the workspace's session list when it is folded: the change groups live inside it. */
 export async function showChangeGroups(page: Page): Promise<void> {
   const scope = activeScope(page);

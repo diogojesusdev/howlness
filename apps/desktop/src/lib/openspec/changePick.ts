@@ -1,35 +1,50 @@
 import type { ChangeSummary } from '@howlness/protocol';
 
 /**
- * The change a folder shows in the OpenSpec panel and the Source control tab: the picked one while it still exists
- * (open or archived), else the newest open change, else the newest archived change when no open change is left. The
- * rail's change groups pick it (a header click), and so does opening a session of another change. A pick made before
- * its change was archived names the un-dated change (`name`); with no open change left it follows the archived folder
- * it became, so archiving the last change keeps the overview and its Source control repo columns on screen.
- * A pick that is in neither list is kept, never replaced by another change: its change may live on a branch that is
- * not checked out yet, and showing another one would forget what the user chose (`changeView` says it is waiting).
- * Only a folder that never had a pick shows the newest open change.
+ * The change a workspace shows (ADR-0080): the active change of the branch it is on. A branch holds one active change,
+ * and picking a branch is how a user picks a change, so nothing else chooses between changes. In order:
+ *  1. the picked change, while it is one of the open changes (the rail, the All changes list and a session's own change
+ *     pick this way; a change in its own checkout is a pick of its branch without a checkout);
+ *  2. the one open change that is on the folder's branch (`change.branch`, else the folder's own branch);
+ *  3. nothing: no open change on the branch ("none"), or more than one ("several": the user picks, nobody guesses).
+ * An archived change is never the active one, and neither is a pick that is not open: it is forgotten, not followed.
+ * A folder that is not in git has no branch to read a change from, so it shows the picked open change, else the newest.
  */
-export function pickedChange(pick: string | null, active: ChangeSummary[], archived: ChangeSummary[]): string | null {
-  if (pick) {
-    if (active.some((change) => change.id === pick) || archived.some((change) => change.id === pick)) return pick;
-    const followed = archived.find((change) => change.name === pick);
-    if (followed) return active[0]?.id ?? followed.id;
-    return pick;
-  }
-  return active[0]?.id ?? archived[0]?.id ?? null;
+export type ChangeViewKind = 'loading' | 'change' | 'none' | 'several';
+
+export interface ChangeViewState {
+  /** The change to show; null unless `kind` is `change`. */
+  id: string | null;
+  kind: ChangeViewKind;
+  /** The open changes of the branch when `kind` is `several`. */
+  ids: string[];
+  /** The branch the shown change (or, without one, the folder) is on; null without git. */
+  branch: string | null;
 }
 
-/**
- * What a view of the picked change draws: the change to show, or the name of a saved pick whose change is not in
- * the lists (`waiting`), so the view says it is waiting for it instead of drawing another change. Null lists mean the
- * overview is not read yet: nothing is shown and nothing is waiting.
- */
-export function changeView(pick: string | null, active: ChangeSummary[] | null, archived: ChangeSummary[]): { id: string | null; waiting: string | null } {
-  if (!active) return { id: null, waiting: null };
-  const id = pickedChange(pick, active, archived);
-  const known = !!id && (active.some((change) => change.id === id) || archived.some((change) => change.id === id));
-  return id && !known ? { id: null, waiting: id } : { id, waiting: null };
+/** The branch a change's files are on: its own checkout's, else the folder's. */
+export const changeBranch = (change: Pick<ChangeSummary, 'branch'>, folderBranch: string | null | undefined): string | null => change.branch ?? folderBranch ?? null;
+
+/** What a view of the active change draws; `active` null means the overview is not read yet. */
+export function changeView(pick: string | null, active: ChangeSummary[] | null, folderBranch: string | null | undefined): ChangeViewState {
+  const branch = folderBranch ?? null;
+  if (!active) return { id: null, kind: 'loading', ids: [], branch };
+  const picked = pick ? active.find((change) => change.id === pick) : undefined;
+  if (picked) return { id: picked.id, kind: 'change', ids: [picked.id], branch: changeBranch(picked, branch) };
+  const own = branch ? active.filter((change) => changeBranch(change, branch) === branch) : active.slice(0, 1);
+  if (own.length === 1) return { id: own[0]!.id, kind: 'change', ids: [own[0]!.id], branch };
+  if (own.length === 0) return { id: null, kind: 'none', ids: [], branch };
+  return { id: null, kind: 'several', ids: own.map((change) => change.id), branch };
+}
+
+/** The open changes of every branch the overview knows, by branch: what the branch picker marks. */
+export function changesByBranch(active: ChangeSummary[] | null, folderBranch: string | null | undefined): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const change of active ?? []) {
+    const branch = changeBranch(change, folderBranch);
+    if (branch) (out[branch] ??= []).push(change.name);
+  }
+  return out;
 }
 
 /** The text "+ New change…" puts in the Workspace Master's composer. */

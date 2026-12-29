@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeSummary, OpenSpecSchemaInfo } from '@howlness/protocol';
 import { exec } from '../../exec.js';
+import { headBranchSync } from '../../git.js';
 import { changeNames, findChange, listChanges, newestFirst } from './changes.js';
 import { defaultBranchOf, ensureBranchWorktree, worktreeSlug } from './repos.js';
 
@@ -118,7 +119,7 @@ export class ChangeHomes {
       listChanges(root, schema, (name) => !own.has(name)),
       ...homes.map(async (home) => {
         const found = await listChanges(home.root, schema, (name) => name === home.change);
-        const mark = (item: ChangeSummary): ChangeSummary => ({ ...item, folder: home.root });
+        const mark = (item: ChangeSummary): ChangeSummary => ({ ...item, folder: home.root, branch: headBranchSync(home.root) ?? defaultBranchOf(home.change) });
         // Archived in its own checkout, the change can still show an open copy only when both exist: archived wins.
         return home.archived ? { changes: [], archived: found.archived.map(mark) } : { changes: found.changes.map(mark), archived: [] };
       }),

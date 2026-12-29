@@ -703,6 +703,21 @@ export class Store {
 
   // ---------- events ----------
 
+  /**
+   * Tells the OpenSpec views of a scope to read again at once, for a change no file shows (a checkout to a branch whose
+   * files match). Reads are not dropped here: the caller read them fresh just before. `seq` 0 marks the event as local.
+   */
+  refreshOpenSpec(scopeId: string): void {
+    const event: EngineEvent = { type: 'openspec.changed', sessionId: '', seq: 0, at: new Date().toISOString(), scopeId, openspec: this.scope(scopeId)?.openspec ?? null };
+    for (const listener of this.#eventListeners) {
+      try {
+        listener(event);
+      } catch {
+        // a listener's failure never stops the store
+      }
+    }
+  }
+
   apply(event: EngineEvent): void {
     if (event.seq > this.lastSeq) this.lastSeq = event.seq;
     if (event.type === 'hello') return;

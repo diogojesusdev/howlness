@@ -25,6 +25,7 @@ import { canAnswerHere } from './boardAnswer';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import BoardTell from './BoardTell.svelte';
 import { progressView } from './progress.svelte';
+import { newChange } from './newChange.svelte';
 
 let { scopeId, visible, onShowChange }: {
   scopeId: string;
@@ -94,7 +95,7 @@ const sessionsByChange = $derived.by(() => {
   }
   return out;
 });
-const rows = $derived((overview?.changes ?? []).map((change) => boardRow(change, details[change.id] ?? null, sessionsByChange.get(change.name) ?? [])));
+const rows = $derived((progressView.switching[scopeId] ? [] : overview?.changes ?? []).map((change) => boardRow(change, details[change.id] ?? null, sessionsByChange.get(change.name) ?? [])));
 const groups = $derived(boardGroups(rows));
 const shown = $derived(progressView.current?.scopeId === scopeId ? progressView.current.change.id : null);
 
@@ -123,10 +124,13 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
 <div class="cb">
   {#if error && !overview}
     <div class="os-banner err" role="alert">{error}</div>
-  {:else if !overview}
+  {:else if !overview || progressView.switching[scopeId]}
     <Loading what="the changes" />
   {:else if rows.length === 0}
-    <EmptyState line>No open change. Start one with <strong>New change…</strong> in the workspace header above.</EmptyState>
+    <EmptyState line>
+      {overview.branch ? `No open change on ${overview.branch}.` : 'No open change yet.'}
+      {#snippet action()}<Button size="sm" icon="plus" quiet onclick={() => newChange.open(scopeId)}>New change…</Button>{/snippet}
+    </EmptyState>
   {/if}
 
   {#if rows.length}<BoardTell {scopeId} {rows} {shown} />{/if}

@@ -16,7 +16,6 @@ describe('the borderless workspace header bar', () => {
 
   it('makes the header buttons quiet so they keep their colours without an outline at rest', () => {
     const page = read('./components/ScopePage.svelte');
-    expect(page).toMatch(/<Button size="sm" icon="plus" quiet class="hz-new-change"/);
     expect(page).toMatch(/<Button size="sm" action="refresh" quiet busy=\{retrying\}/);
     const run = read('./components/RunControl.svelte');
     expect(run).toMatch(/<Button size="sm" quiet class="hz-play"/);
@@ -30,19 +29,17 @@ describe('the borderless workspace header bar', () => {
     expect(css).toMatch(/\.hz-run-state \{[^}]*border: 1px solid transparent/);
   });
 
-  it('shows the branch picker before the change picker, then New change', () => {
+  it('names the active change after the branch picker, as a label with no second picker or New change button', () => {
     const page = read('./components/ScopePage.svelte');
-    const branch = page.indexOf('<BranchPicker');
-    const change = page.indexOf('<ChangePicker');
-    const create = page.indexOf('class="hz-new-change"');
-    expect(branch).toBeGreaterThan(-1);
-    expect(change).toBeGreaterThan(page.lastIndexOf('<BranchPicker'));
-    expect(create).toBeGreaterThan(change);
+    expect(page.indexOf('<ActiveChange')).toBeGreaterThan(page.lastIndexOf('<BranchPicker'));
+    expect(page).not.toContain('ChangePicker');
+    expect(page).not.toContain('hz-new-change');
+    const label = read('./components/ActiveChange.svelte');
+    expect(label).not.toMatch(/<button|onclick/);
   });
 
   it('keeps the pickers borderless at rest with a hover fill and a focus box', () => {
     for (const [file, trigger] of [
-      ['./components/ChangePicker.svelte', '.hz-change-trigger'],
       ['./components/BranchPicker.svelte', '.hz-branch-trigger'],
     ] as const) {
       const source = read(file);

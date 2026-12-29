@@ -7,9 +7,13 @@ import Loading from '../ui/Loading.svelte';
  * picking a branch switches the checkout to it. When git refuses (uncommitted changes, a branch held by another
  * worktree…) the engine starts a session to sort it out with the user, and that session is opened.
  */
-import type { BranchOption, CheckoutResult } from '@howlness/protocol';
+import type { BranchOption, ChangeSummary, CheckoutResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
+import { changesByBranch } from '../openspec/changePick';
+import { selectBranch } from '../openspec/branchSelect';
+import { fetchOverview } from '../openspec/openspec.svelte';
+import { progressView } from '../openspec/progress.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import { floating } from '../ui/floating';
@@ -19,13 +23,22 @@ let {
   branch,
   onchanged,
   onOpenSession,
+  changes = null,
+  folderBranch = null,
 }: {
   scopeId: string;
+  /** The branch to show: the one of the change on screen in an OpenSpec folder, else the checkout's. */
   branch: string | null;
   /** The checkout moved (or the attempt started a session): refresh what is shown. */
   onchanged?: () => void;
   onOpenSession?: (id: string) => void;
+  /** An OpenSpec folder's open changes (null elsewhere): the branch is how the active change is picked (ADR-0080). */
+  changes?: ChangeSummary[] | null;
+  /** The folder's own checkout branch, when `changes` is given. */
+  folderBranch?: string | null;
 } = $props();
+
+const openspec = $derived(changes !== null);
 
 let open = $state(false);
 let branches = $state<BranchOption[] | null>(null);
@@ -39,12 +52,27 @@ let searchEl = $state<HTMLInputElement | null>(null);
 
 const listId = `hz-branches-${Math.random().toString(36).slice(2, 9)}`;
 const label = $derived(branch ?? 'detached');
+/** The open changes known per branch: the folder's own and the ones in their own checkout. Other branches are not read. */
+const known = $derived(openspec ? changesByBranch(changes, folderBranch) : {});
+/** Every branch of the list, and the branches of changes in their own checkout, which the folder's list may not carry. */
+const options = $derived.by(() => {
+  const all = branches ?? [];
+  if (!openspec) return all;
+  const names = new Set(all.map((item) => item.name));
+  const extra = Object.keys(known).filter((name) => !names.has(name)).map((name) => ({ name, current: false, remoteOnly: false }));
+  return [...all, ...extra];
+});
+const isCurrent = (item: BranchOption) => (openspec ? item.name === branch : item.current);
 const shown = $derived.by(() => {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const all = branches ?? [];
+  const all = options;
   return terms.length ? all.filter((item) => terms.every((term) => item.name.toLowerCase().includes(term))) : all;
 });
 const activeIndex = $derived(Math.min(active, Math.max(0, shown.length - 1)));
+const changeHint = (name: string) => {
+  const list = known[name];
+  return list?.length ? (list.length === 1 ? list[0]! : `${list.length} changes`) : '';
+};
 
 async function openList() {
   if (open || switching) return;
@@ -55,7 +83,7 @@ async function openList() {
   try {
     const data = await api.get<{ branches: BranchOption[] }>(`/api/scopes/${encodeURIComponent(scopeId)}/git/branches`);
     branches = data.branches;
-    const index = branches.findIndex((item) => item.current);
+    const index = options.findIndex(isCurrent);
     active = index < 0 ? 0 : index;
   } catch (error) {
     loadError = error instanceof Error ? error.message : String(error);
@@ -67,18 +95,44 @@ function close() {
   query = '';
 }
 
+async function checkout(name: string): Promise<CheckoutResult> {
+  return api.post<CheckoutResult>(`/api/scopes/${encodeURIComponent(scopeId)}/git/checkout`, { branch: name });
+}
+
 async function pick(item: BranchOption) {
-  if (item.current || switching) return;
+  if (isCurrent(item) || switching) return;
   switching = item.name;
   close();
   try {
-    const result = await api.post<CheckoutResult>(`/api/scopes/${encodeURIComponent(scopeId)}/git/checkout`, { branch: item.name });
-    api.invalidateReads(`/api/scopes/${encodeURIComponent(scopeId)}/git`);
-    if (result.ok) {
-      store.toast('info', `Switched to ${result.branch}.`);
+    if (openspec) {
+      await selectBranch(item.name, {
+        scopeId,
+        folderBranch,
+        changes: changes ?? [],
+        checkout,
+        choose: (change) => progressView.choose(scopeId, change),
+        clear: () => progressView.clear(scopeId),
+        setSwitching: (name) => { progressView.switching[scopeId] = name; },
+        refresh: async () => {
+          api.invalidateReads(`/api/scopes/${encodeURIComponent(scopeId)}/`);
+          await fetchOverview(scopeId);
+          store.refreshOpenSpec(scopeId);
+          // Let the views take the fresh read before the "switching" state ends.
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        },
+        toast: (kind, text) => store.toast(kind, text),
+        openSession: (id) => onOpenSession?.(id),
+      });
+      api.invalidateReads(`/api/scopes/${encodeURIComponent(scopeId)}/git`);
     } else {
-      store.toast('error', `Could not switch to ${item.name}: ${result.error.split('\n')[0].replace(/[:.]+$/, '')}. A session is working on it with you.`);
-      onOpenSession?.(result.session.id);
+      const result = await checkout(item.name);
+      api.invalidateReads(`/api/scopes/${encodeURIComponent(scopeId)}/git`);
+      if (result.ok) {
+        store.toast('info', `Switched to ${result.branch}.`);
+      } else {
+        store.toast('error', `Could not switch to ${item.name}: ${result.error.split('\n')[0].replace(/[:.]+$/, '')}. A session is working on it with you.`);
+        onOpenSession?.(result.session.id);
+      }
     }
     onchanged?.();
   } catch (error) {
@@ -160,22 +214,23 @@ $effect(() => {
           <Loading what="the branches" />
         {:else}
           {#each shown as item, index (item.name)}
+            {@const hint = changeHint(item.name)}
             <button
               type="button"
               class="hz-branch-option"
               class:active={index === activeIndex}
-              class:current={item.current}
+              class:current={isCurrent(item)}
               role="option"
-              aria-selected={item.current}
+              aria-selected={isCurrent(item)}
               tabindex="-1"
               data-branch
-              title={item.current ? `${item.name} (checked out)` : `Switch to ${item.name}`}
+              title={isCurrent(item) ? `${item.name} (shown)` : `Switch to ${item.name}`}
               onmouseenter={() => (active = index)}
               onclick={() => void pick(item)}
             >
-              <span class="hz-branch-check" aria-hidden="true">{#if item.current}<Icon name="check" size={12} />{/if}</span>
+              <span class="hz-branch-check" aria-hidden="true">{#if isCurrent(item)}<Icon name="check" size={12} />{/if}</span>
               <span class="hz-branch-name">{item.name}</span>
-              {#if item.remoteOnly}<span class="hz-branch-hint">remote</span>{/if}
+              {#if hint}<span class="hz-branch-hint hz-branch-change" data-tip={known[item.name]?.join(', ')}>{hint}</span>{:else if item.remoteOnly}<span class="hz-branch-hint">remote</span>{/if}
             </button>
           {/each}
           {#if shown.length === 0}
@@ -228,5 +283,6 @@ $effect(() => {
   .hz-branch-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   .hz-branch-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .hz-branch-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: var(--type-micro) var(--sans); }
+  .hz-branch-change { flex: 0 1 auto; min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .hz-branch-empty { margin: 0; padding: 8px 10px; color: var(--muted); font-size: var(--type-hint); }
 </style>

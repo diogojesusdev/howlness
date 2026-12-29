@@ -1,5 +1,5 @@
 <script lang="ts">
-import EmptyState from '../ui/EmptyState.svelte';
+import ChangeNone from './ChangeNone.svelte';
 import Loading from '../ui/Loading.svelte';
 import type { OpenSpecOverview } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -11,7 +11,6 @@ import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
-import { changeView } from './changePick';
 import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -68,7 +67,7 @@ $effect(() => {
   if (change) progressView.choose(scopeId, change, false);
 });
 
-const view = $derived(changeView(progressView.pick(scopeId), overview?.changes ?? null, overview?.archived ?? []));
+const view = $derived(progressView.view(scopeId, overview));
 const selected = $derived(view.id);
 
 $effect(() => {
@@ -81,7 +80,7 @@ const detail = $derived(watch.detail && watch.detail.id === selected ? watch.det
 
 // The scope header and the Retro tab follow the change on screen.
 $effect(() => {
-  const summary = overview?.changes.find((change) => change.id === selected) ?? overview?.archived.find((change) => change.id === selected) ?? null;
+  const summary = overview?.changes.find((change) => change.id === selected) ?? null;
   progressView.current = summary ? { scopeId, change: summary } : null;
 });
 
@@ -125,12 +124,10 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
         <div class="ws-progress-main">
           {#if overviewError && !overview}
             <div class="os-banner err" role="alert">{overviewError}</div>
-          {:else if !overview}
+          {:else if !overview || view.kind === 'loading'}
             <Loading what="the change" />
-          {:else if overview.changes.length === 0 && overview.archived.length === 0}
-            <EmptyState line>No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
-          {:else if view.waiting}
-            <EmptyState line>Waiting for <strong>{view.waiting}</strong>. It is not in the checked-out branch yet. Switch to its branch, or pick another change in the workspace header above.</EmptyState>
+          {:else if !view.id}
+            <ChangeNone {scopeId} {view} changes={overview.changes} />
           {:else}
             <div class="os-progress-stack">
               {#if detail}

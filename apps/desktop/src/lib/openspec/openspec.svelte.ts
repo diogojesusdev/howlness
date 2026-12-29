@@ -151,12 +151,13 @@ export function onOpenSpecChanged(scopeId: string, reload: (change: string | nul
     if (event.type !== 'openspec.changed' || event.scopeId !== scopeId) return;
     changes.add(event.change ?? null);
     if (timer) clearTimeout(timer);
+    // A local event (seq 0, `store.refreshOpenSpec`) is not a burst of file changes: nothing to wait for.
     timer = setTimeout(() => {
       timer = null;
       const batch = changes;
       changes = new Set();
       reload(batch.size === 1 ? [...batch][0] ?? null : null);
-    }, delayMs);
+    }, event.seq === 0 ? 0 : delayMs);
   });
   return () => {
     if (timer) clearTimeout(timer);
