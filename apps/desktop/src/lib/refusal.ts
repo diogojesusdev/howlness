@@ -28,7 +28,7 @@ const clamp = (text: string, max: number): string => (text.length <= max ? text 
 /** `read C:\work\app\.env.json` → `read .env.json`: a path is shortened to its last part, anything else is kept. */
 export function shortCall(call: string): string {
   // A Windows path may hold spaces ("OneDrive - Critical Techworks"): a space belongs to it when a later folder follows.
-  const drivePath = /[A-Za-z]:[\\/](?:[^\s"'\\/]|[\\/]|\s+(?=(?!-[-\w])[^\s"'][^\\/"']*[\\/]))*/g;
+  const drivePath = /(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:[^\s"'\\/]|[\\/]|\s+(?=(?!-[-\w])[^\s"'][^\\/"']*[\\/]))*/g;
   const flat = call.replace(/`/g, '').replace(drivePath, (path) => path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path);
   const words = flat.trim().split(/\s+/).map((word) => {
     if (!/[\\/]/.test(word) || /^["']?[a-z][a-z0-9+.-]*:\/\//i.test(word)) return word;
