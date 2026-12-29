@@ -15,6 +15,7 @@ import { chatStore } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Loading from '../ui/Loading.svelte';
 import ApprovalCard from './ApprovalCard.svelte';
+import { approvalText } from '../approvalText';
 import AskCard from './AskCard.svelte';
 import ChapterView from './Chapter.svelte';
 import DecisionNote from './DecisionNote.svelte';
@@ -105,7 +106,7 @@ const questions = $derived.by((): Question[] => {
 });
 
 const report = $derived(firstWords(lane.report));
-const line = $derived(lane.needs ? (approvals[0] ? `Needs you: ${approvals[0].title || `may it use ${approvals[0].toolName}?`}` : questions[0] ? 'Needs you: it has a question' : 'Needs you')
+const line = $derived(lane.needs ? (approvals[0] ? `Needs you: ${approvalText(approvals[0], child?.cwd ?? root).phrase}` : questions[0] ? 'Needs you: it has a question' : 'Needs you')
   : lane.live ? doing || 'Working' : report || (lane.row?.info.reason ?? (lane.word ? lane.row?.badge.title ?? '' : 'It reported nothing back')));
 
 const post = (path: string, body: unknown) => store.api.post(`/api/sessions/${childId}/${path}`, body);
@@ -128,7 +129,7 @@ function openSession(): void {
   {:else if item.kind === 'assistant'}<Markdown text={item.text} history agentLinks />
   {:else if item.kind === 'hook'}<HookRow {item} />
   {:else if item.kind === 'error'}<div class="hl-lane-error">{item.text}</div>
-  {:else if item.kind === 'approval' && item.approval.decision}<ApprovalCard approval={item.approval} onDecide={() => undefined} />
+  {:else if item.kind === 'approval' && item.approval.decision}<ApprovalCard approval={item.approval} root={child?.cwd ?? root} onDecide={() => undefined} />
   {:else if item.kind === 'question' && item.question.answeredAt}<div class="hl-lane-asked">Asked: {item.question.question}{#if item.question.answer}<br />Answer: {item.question.answer}{/if}</div>{/if}
 {/snippet}
 
@@ -142,7 +143,7 @@ function openSession(): void {
     </span>
   </button>
   {#if lane.needs}
-    {#each approvals as approval (approval.id)}<ApprovalCard {approval} onDecide={(decision) => decide(approval.id, decision)} />{/each}
+    {#each approvals as approval (approval.id)}<ApprovalCard {approval} root={child?.cwd ?? root} onDecide={(decision) => decide(approval.id, decision)} onExplain={async (why) => { await post('message', { text: why, attachments: [], quotes: [] }); }} />{/each}
     {#if questions.length}
       {#key questions[0]!.id}
         <AskCard inline sessionId={childId} {questions} onSave={(answers) => answer(answers, false)} onSubmit={(answers) => answer(answers, true)}

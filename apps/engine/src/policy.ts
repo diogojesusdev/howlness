@@ -128,6 +128,8 @@ const INTERNAL_TOOLS = new Set([
   // OpenSpec (features/openspec): a read-only digest, and starting a stage session (gated by the engine, like start_session).
   'openspec_status',
   'openspec_run_stage',
+  // The code repos of a change (features/openspec): howlness's own record of it; the user's picks stay theirs.
+  'openspec_repos',
   // Tracking another pull request of a change (features/openspec): it only writes howlness's own record of the change and reads GitHub.
   'openspec_related_pr_add',
   'openspec_related_pr_remove',
@@ -321,6 +323,51 @@ export function classify(
   return 'ask';
 }
 
+/**
+ * Whether a call only edits the task list of the session's own OpenSpec change. Ticking a task is howlness's own
+ * bookkeeping: in `safe` it asked the user once per task, 19 times for one change.
+ */
+export function editsOwnTaskList(toolName: string, input: Record<string, unknown>, change: string | null | undefined, inside: (file: string) => boolean): boolean {
+  if (!change || !WRITE_PATH_TOOLS.has(toolName)) return false;
+  const files = callPaths(input);
+  const tail = `openspec/changes/${change}/tasks.md`.toLowerCase();
+  return files.length > 0 && files.every((file) => {
+    const plain = file.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    return !plain.includes('..') && (plain === tail || plain.endsWith(`/${tail}`)) && inside(file);
+  });
+}
+
+/**
+ * What the agent is told about approvals before it starts, so it plans around a check instead of running into it. Sent
+ * with a prompt only when it changed: about 200 tokens once, against a refused turn and its retry each time.
+ */
+export function approvalGuidance(policy: ApprovalPolicy, folders: string[]): string {
+  const denied = policy.denyPatterns.map((entry) => entry.trim()).filter(Boolean);
+  const inAuto = policy.mode === 'auto';
+  const always = denied.filter((entry) => !inAuto || !JUDGED_IN_AUTO.has(entry.toLowerCase()));
+  const never = always.length ? `Always refused: ${always.slice(0, 30).join('; ')}.` : '';
+  const where = folders.length ? ` (${folders.join(', ')})` : '';
+  const lines: Record<ApprovalPolicy['mode'], string[]> = {
+    auto: [
+      `Runs at once: reading, searching, commands that only read, and edits inside this session's folders${where}.`,
+      'Checked by a model and normally allowed: building, testing, linting, project scripts, declared dependencies, local commits, pushing your own branch, a pull request the user asked for.',
+      'Refused unless the user asked for that very action: git reset --hard, git clean, force pushes, deleting work that was there before, reading .env values or credentials, '
+        + 'changing things outside the project, pushing to a shared branch, publishing or deploying, skipping hooks or checks, running code downloaded from the internet.',
+      'If the task needs one of those, ask the user for exactly that step before you build on it, or do the rest first and leave it to the end. A clear yes from the user clears it.',
+    ],
+    safe: [
+      'Reading and searching run at once. Every edit and command shows the user a card, so make each one count: put the changes to a file in one edit, and join commands that belong together. Ticking tasks in your own change\'s tasks.md never asks.',
+    ],
+    ask: ['Every tool call shows the user a card, so make each one count: put the changes to a file in one edit, and join commands that belong together.'],
+    all: ['Everything runs without asking.'],
+  };
+  return [
+    `Approvals (mode: ${policy.mode}). This says what needs a yes, not how much to do: do the full job, and never pick a weaker way or ask permission for ordinary work because of it.`,
+    ...lines[policy.mode],
+    never,
+  ].filter(Boolean).join('\n');
+}
+
 /** Why `classify` said `deny`, in words the user can act on. */
 export function denialReason(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): string {
   const command = typeof input.command === 'string' ? input.command : '';
@@ -408,7 +455,7 @@ const SIDE_CHAT_TOOL_LIST = [
   'edit', 'write', 'bash', 'start_command', 'read_command', 'stop_command', 'task', 'run_approach',
   'start_session', 'message_session', 'message_change_master', 'message_workspace_master', 'archive_sessions', 'configure_session',
   'answer_question', 'retry_session', 'resume_session', 'openspec_run_stage', 'openspec_new_change',
-  'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction', 'publish_artifact',
+  'openspec_repos', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction', 'publish_artifact',
 ];
 export const SIDE_CHAT_BLOCKED: ReadonlySet<string> = new Set(SIDE_CHAT_TOOL_LIST);
 

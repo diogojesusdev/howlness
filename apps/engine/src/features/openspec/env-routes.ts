@@ -70,16 +70,17 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   prComments?: PrCommentsService;
   notify: (scopeId: string, change: string | null) => void;
 }): EnvSummaries {
-  const rootOf = (id: string): { scope: Scope; root: string } => {
+  /** The scope and the OpenSpec root; with a change, the root that holds that change (its own checkout, homes.ts). */
+  const rootOf = (id: string, change?: unknown): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = change === undefined ? scope.openspec?.root ?? deps.detector.rootOf(scope) : deps.detector.changeRoot(scope, change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     return { scope, root };
   };
 
   const load = async (id: string, change: unknown, prs = false) => {
-    const { scope, root } = rootOf(id);
+    const { scope, root } = rootOf(id, change);
     const files = await changeDetail(root, readSchema(root), change);
     const repos: ChangeRepos = await deps.repos.resolve(scope, root, changeRef(root, files), { prs });
     return { scope, root, files, repos };
@@ -96,7 +97,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   /** The runbook file of one repo of a change: a repo name that leaves no safe file name is refused. */
   const repoRunbookOf = async (id: string, change: unknown, repo: unknown, env: unknown): Promise<string> => {
     if (env !== 'local' && env !== 'k8s') throw new HttpError(400, 'env must be local or k8s.');
-    const { scope, root } = rootOf(id);
+    const { scope, root } = rootOf(id, change);
     const files = await changeDetail(root, readSchema(root), change);
     const file = repoRunbookFile(deps.runner.envFolder(scope.id, files.name), repo, env);
     if (!file) throw new HttpError(400, 'That is not a valid repo name.');
@@ -225,7 +226,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       return { ok: true, restart: result.restart, status: await status(scope.id, files.name) };
     })
     .get(`${BASE}/changes/:change/env/runbook`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       const file = path.join(deps.runner.envFolder(scope.id, files.name), RUNBOOK);
       const stat = await fs.stat(file).catch(() => null);
@@ -239,7 +240,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
       if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
       if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'RUNBOOK.md is too large');
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const file = path.join(deps.runner.envFolder(scope.id, files.name), RUNBOOK);
@@ -280,7 +281,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     // The change's env.json (the manifest of `{env folder}/env.json`), as text for the editor: the same etag, conflict
     // and size rules as the runbooks. A save is judged by the app's own reader, so a file it cannot read never lands.
     .get(`${BASE}/changes/:change/env/manifest`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       const file = path.join(deps.runner.envFolder(scope.id, files.name), MANIFEST);
       const stat = await fs.stat(file).catch(() => null);
@@ -293,7 +294,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
       if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
       if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'env.json is too large');
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const dir = deps.runner.envFolder(scope.id, files.name);
@@ -328,14 +329,14 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       }
     })
     .get(`${BASE}/changes/:change/reviews`, async ({ params }): Promise<ChangeReviews> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       const readings = files.archived ? [] : await deps.runner.codeReadings(scope, root, files).catch(() => []);
       const folder = deps.runner.reviewFolder(scope.id, files.name);
       return listReviews(files.name, folder, readings, readRuns(folder), readings.map(toCodeState));
     })
     .get(`${BASE}/changes/:change/reviews/:name`, async ({ params }): Promise<ChangeReviewText> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       return readReview(deps.runner.reviewFolder(scope.id, files.name), params.name);
     })

@@ -131,7 +131,7 @@ test('a tool call waits for approval and runs once allowed', async ({ page }) =>
   const space = await newWorkspace('approval');
   await open(page, space.name);
   await startSession(page, space.name, '[tool] run something', 'Allow reads');
-  await expect(page.locator('.hl-approval')).toContainText('bash', SLOW);
+  await expect(page.locator('.hl-approval')).toContainText('echo', SLOW);
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await replied(page, 'tool call finished');
   // The finished work is folded into its chapter: its head opens the steps.
@@ -156,7 +156,7 @@ test('a turn can be stopped, and what waited for approval does not run', async (
   const space = await newWorkspace('stop');
   await open(page, space.name);
   await startSession(page, space.name, '[tool] run something', 'Allow reads');
-  await expect(page.locator('.hl-approval')).toContainText('bash', SLOW);
+  await expect(page.locator('.hl-approval')).toContainText('echo', SLOW);
   await stop(page).click();
   await expect(stop(page)).toHaveCount(0, SLOW);
   await expect(page.getByRole('button', { name: 'Allow for this session' })).toHaveCount(0);

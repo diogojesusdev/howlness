@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
 import { getAgent } from '../../agents.js';
+import { cliToolMode } from '../../cli-tools.js';
 import { LeadLocks, leadRole } from '../../coordination.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { paths } from '../../paths.js';
@@ -24,6 +25,7 @@ import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
+import type { ChangeHomes } from './homes.js';
 import { pairRenames } from './rename.js';
 import { canonicalCheckName, checkNames, checkStates, checksToStart, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
 import { codeStateNote, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
@@ -103,12 +105,15 @@ export interface RunnerDeps {
    * the folder's own branch and the code checks read the scope's folder only.
    */
   repos?: Pick<TargetRepos, 'resolve' | 'prepare' | 'storeRemote' | 'needsRepos'>;
+  /** Each change's own checkout of the specs repo (ADR-0074). Absent, every change is worked on in the workspace's folder. */
+  homes?: Pick<ChangeHomes, 'rootOf' | 'names' | 'ensure' | 'discard'>;
   /** What the deleted sessions of a change cost, so its total does not drop when they are deleted. */
   removedCosts?: Pick<RemovedCosts, 'items'>;
 }
 
-/** The stages that read and write the code: they get the target repos' worktrees, and Apply prepares missing ones. */
-const PREPARES_REPOS = new Set(['Apply']);
+/** The stages that read and write the code: they get the change's own worktree of each target repo, made when it is missing. */
+const preparesRepos = (stage: StageDef): boolean => stage.name === 'Apply' || stageNeedsRepos(stage);
+const CHANGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** How the repo resolution sees a change. */
 export const changeRef = (root: string, files: ChangeFiles): ChangeRef => ({
@@ -131,6 +136,9 @@ interface QueuedChecks {
 /** `<dataDir>/openspec/checks/<scope>/<change>.json`: the runs of the merged check, oldest first. */
 const defaultOperationsFile = (scopeId: string, change: string) =>
   path.join(paths.root(), 'openspec', 'checks', scopeId, `${change}.json`);
+
+/** The `code` of the refusal the app answers with "Allow this workspace to open pull requests?". */
+export const PULL_REQUESTS_OFF = 'pull-requests-off';
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_NOTES = 20_000;
@@ -178,6 +186,16 @@ export class StageRunner {
     this.#deps = deps;
   }
 
+  /** The OpenSpec root that holds a change: its own checkout when it has one, else `root`. */
+  rootOf(scope: Scope, root: string, change: unknown): string {
+    return this.#deps.homes?.rootOf(scope, root, change) ?? root;
+  }
+
+  /** What a session of the change is created with, so it works in the change's own checkout. */
+  #folder(scope: Scope, root: string): { cwd?: string } {
+    return path.resolve(root) === path.resolve(scope.path) ? {} : { cwd: root };
+  }
+
   /** Sessions tagged with a change (by its name, so they stay with it once archived), newest first. */
   changeSessions(scopeId: string, change: string): SessionSummary[] {
     return this.#deps.sessions.summaries(scopeId).filter((session) => session.openspec?.change === change).sort(byNewest);
@@ -200,6 +218,7 @@ export class StageRunner {
 
   /** The change detail with its stage buttons, Next action, activity and sessions. */
   async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
+    root = this.rootOf(scope, root, id);
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
     // Next puts the code checks that never ran or went out of date before Sync (and before Archive until Sync has run): read them once the tasks are done. The store's remote is read alongside it: both spawn git, neither needs the other.
@@ -309,7 +328,7 @@ export class StageRunner {
     const skills = this.#skills(scope.path, scope.id);
     const choice = typeof input.skill === 'string' ? input.skill : this.#deps.state.skills()[stage.name];
     const resolved = resolveStageSkill(stage, skills, choice);
-    const folderBranch = stage.branch ? (repos ? repos.store.current : await this.#branch(scope.path)) : null;
+    const folderBranch = stage.branch ? (repos ? repos.store.current : await this.#branch(root)) : null;
     const vars = stageVariables({
       change,
       name: change.name ?? '',
@@ -323,7 +342,7 @@ export class StageRunner {
       envFolder: this.envFolder(scope.id, change.name ?? ''),
       reviewFolder: this.reviewFolder(scope.id, change.name ?? ''),
     });
-    vars['summary sources'] = summaryState(scope.openspec?.root ?? scope.path, files).sourceHash;
+    vars['summary sources'] = summaryState(root, files).sourceHash;
     const template = this.#deps.state.templates()[stage.name] ?? null;
     const picked = !!resolved.skill;
     const earlier = sessions.filter((session) => !session.archivedAt && session.openspec?.stage === stage.name).length;
@@ -372,6 +391,7 @@ export class StageRunner {
 
   /** What starting the stage would send, for the start dialog. */
   async preview(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, stageName: string, input: StageStartInput = {}): Promise<StagePreview> {
+    root = this.rootOf(scope, root, id);
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     return this.#compose(scope, stage, change, sessions, input, files, stage.branch ? await this.#repos(scope, root, files) : null, root);
@@ -395,6 +415,7 @@ export class StageRunner {
       userDefaults?: boolean;
     } = {},
   ): Promise<SessionSummary> {
+    root = this.rootOf(scope, root, id);
     stageName = canonicalCheckName(stageName);
     if (stageName === MERGED_CHECK && mergedPair(this.#deps.state.stages(scope.id))) {
       // Not a stage: it starts as the strip starts it (quality, then the review queued), with the edited first prompt.
@@ -409,9 +430,13 @@ export class StageRunner {
     if (refusal) throw fail(refusal, 409);
     const gate = stage.name === OPEN_PR ? await this.#openPrGate(scope, root) : null;
     if (gate) throw fail(`${OPEN_PR} cannot start yet: ${gate}.`, 409);
+    // Known before the first step, not at the last one: the stage would push and then be refused its pull request.
+    if (stage.name === OPEN_PR && cliToolMode(this.#deps.settings.get().cliTools, 'gh', scope.id) !== 'read-write') {
+      throw Object.assign(fail('This workspace is not allowed to open pull requests.', 409), { code: PULL_REQUESTS_OFF });
+    }
     let repos = stage.branch ? await this.#repos(scope, root, files) : null;
-    // Apply works in the target repos: their worktrees are made on the way (a failure is named in the prompt).
-    if (repos?.missing && PREPARES_REPOS.has(stage.name) && this.#deps.repos) {
+    // A code stage works in the change's own worktrees of the repos: missing ones are made on the way (a failure is named in the prompt).
+    if (repos?.missing && preparesRepos(stage) && this.#deps.repos) {
       repos = (await this.#deps.repos.prepare(scope, root, changeRef(root, files)).catch(() => null))?.repos ?? repos;
     }
     // Read once: what the prompt says and what is kept with the run are the same state.
@@ -436,6 +461,7 @@ export class StageRunner {
     if (writesReviews) fs.mkdirSync(reviews, { recursive: true });
     const created = await this.#deps.sessions.create({
       scope,
+      ...this.#folder(scope, root),
       kind: 'work',
       prompt,
       ...(input.sessionId ? { id: input.sessionId } : {}),
@@ -513,6 +539,7 @@ export class StageRunner {
       },
       async () => (await this.#deps.sessions.create({
         scope,
+        ...this.#folder(scope, this.rootOf(scope, root, name)),
         title: `Change Master · ${name}`,
         kind: 'workspace-master',
         presetId: WORKSPACE_MASTER_PRESET,
@@ -535,9 +562,9 @@ export class StageRunner {
    */
   async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
     // The change may have just been renamed: its sessions move first, so this does not open a second Change Master.
-    const names = changeNames(root);
+    const names = this.#deps.homes?.names(scope, root) ?? changeNames(root);
     await this.reconcileChangeMasters(scope, root, new Set(names.active), new Set(names.archived));
-    const files = await changeDetail(root, schema, id);
+    const files = await changeDetail(this.rootOf(scope, root, id), schema, id);
     const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
     return this.#ensureChangeMaster(scope, root, files.name, prompt);
   }
@@ -641,6 +668,7 @@ export class StageRunner {
 
   /** Which checks never ran, are fresh or are out of date, and the order the user saved. */
   async checks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChecksReport> {
+    root = this.rootOf(scope, root, id);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     return this.#checkReport(scope, root, files, change, sessions);
   }
@@ -756,6 +784,7 @@ export class StageRunner {
    * are taken in the saved order; unknown ones are refused.
    */
   async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }, first: StageStartInput = {}): Promise<ChecksRunResult> {
+    root = this.rootOf(scope, root, id);
     const files = await changeDetail(root, schema, id);
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
@@ -831,17 +860,31 @@ export class StageRunner {
   /**
    * Creates the change folder: the id as given, else derived from `description`
    * (`prefix` in front of it, e.g. a Jira key), with a numeric suffix when taken.
+   * It is written in the change's own checkout of the specs repo when it can have one.
    */
   async createChange(scope: Scope, root: string, input: { description: string; id?: string; prefix?: string }): Promise<string> {
     const schemaName = scope.openspec?.schema ?? null;
-    if (input.id) return createChangeFolder(root, input.id, schemaName);
+    const create = async (name: string): Promise<string> => {
+      const homes = this.#deps.homes;
+      // The name is checked against every change first, so a taken or invalid one never costs a checkout.
+      const taken = homes?.names(scope, root);
+      const home = homes && taken && CHANGE_NAME.test(name) && ![...taken.active, ...taken.archived].includes(name)
+        ? await homes.ensure(scope, root, name) : this.rootOf(scope, root, name);
+      try {
+        return await createChangeFolder(home, name, schemaName);
+      } catch (error) {
+        if (home !== root && taken && ![...taken.active, ...taken.archived].includes(name)) await homes!.discard(scope, name);
+        throw error;
+      }
+    };
+    if (input.id) return create(input.id);
     const slug = changeIdFrom(input.description);
     const base = input.prefix ? `${input.prefix}-${slug}`.slice(0, 60).replace(/-+$/, '') : slug;
     for (let n = 1; n < 50; n += 1) {
       const candidate = n === 1 ? base : `${base}-${n}`;
       if (this.changeSessions(scope.id, candidate).length) continue;
       try {
-        return await createChangeFolder(root, candidate, schemaName);
+        return await create(candidate);
       } catch (error) {
         if ((error as { status?: number }).status !== 409) throw error;
       }
@@ -865,7 +908,8 @@ export class StageRunner {
       return { change, session };
     } catch (error) {
       // No session could start (no model, say): do not leave an empty change behind.
-      await removeEmptyChange(root, change);
+      await removeEmptyChange(this.rootOf(scope, root, change), change);
+      await this.#deps.homes?.discard(scope, change);
       throw error;
     }
   }

@@ -20,7 +20,7 @@ import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
-import { DONT_ASK_THE_USER, envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, workspaceMasterInstruction } from './prompt.js';
+import { DONT_ASK_THE_USER, envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, workspaceMasterInstruction, type ChangePlace } from './prompt.js';
 import { leadRole } from '../../coordination.js';
 import { listMcpServers } from '../../mcp.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
@@ -29,12 +29,17 @@ import { registerFileRefsRoute } from './file-refs.js';
 import { RelatedPrTracker } from './related-prs.js';
 import { registerRelatedPrRoutes } from './related-pr-routes.js';
 import type { PrStanding } from '../../github.js';
+import { ChangeHomes } from './homes.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
 import { changeNextSteps, registerNextStepsRoute, type NextStepSources } from './next-steps-gather.js';
-import { TargetRepos } from './repos.js';
+import { repoTargetKey, TargetRepos } from './repos.js';
+import { repoOfEdit } from './auto-link.js';
 import { registerRoutes } from './routes.js';
 import { ENV_RUNBOOK_STAGE } from './env-stage.js';
 import { StageRunner } from './runner.js';
+import { stageNeedsRepos } from './stages.js';
+import { callPaths, WRITE_PATH_TOOLS } from '../../policy.js';
+import { paths } from '../../paths.js';
 import { readSchema } from './schema.js';
 import { OpenSpecState } from './state.js';
 import { openspecBridge, reportContribution, TurnTracker } from './tools.js';
@@ -44,6 +49,9 @@ import { registerParityRoutes } from './parityRoutes.js';
 const SESSION_EVENT_DEBOUNCE_MS = 250;
 /** The final assistant item lands right around `run.end`: look for the next check a moment later. */
 const REPORT_DELAY_MS = 150;
+
+/** The tools that write a file, on both backends. */
+const EDIT_TOOLS = new Set([...WRITE_PATH_TOOLS, 'create', 'str_replace', 'str_replace_editor', 'multi_edit']);
 
 type FeatureSessions = Pick<
   SessionHost,
@@ -87,13 +95,15 @@ export function registerOpenSpec(
     /** The one environment store of the engine: shared with the workspace runs, which use the same code. */
     envs?: LocalEnvs;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; envs: LocalEnvs } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; envs: LocalEnvs; fileRoot: (scope: Scope, file: string) => string } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
     deps.hub.publish({ type: 'openspec.changed', sessionId: '', scopeId, change, openspec: scope?.openspec ?? null });
   };
-  const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached });
+  // Each change's own checkout of the specs repo (ADR-0074), found by its place on disk.
+  const homes = new ChangeHomes((scope, slug) => deps.scopes.worktreePath(scope as Scope, slug));
+  const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached, homes });
   const state = new OpenSpecState({ settings: deps.settings });
   const log = new OpenSpecLog();
   const versions = new OpenSpecVersionService(cli);
@@ -119,11 +129,13 @@ export function registerOpenSpec(
     state,
     settings: deps.settings,
     repos,
+    homes,
     removedCosts,
     headless: deps.headless,
   });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
+    root = detector.changeRoot(scope, change) ?? root;
     const files = await changeDetail(root, readSchema(root), change);
     const entries = log.entries(scope.id, files.name);
     return buildChangeLog({
@@ -197,7 +209,12 @@ export function registerOpenSpec(
   };
   const askAllowed = (record: { mode?: string }): boolean => !deps.headless && askCardsAllowed(record.mode);
   // A change's code worktrees are made for its sessions to work in: an edit there is as ordinary as one in their own folder.
-  const dropWritableDirs = deps.sessions.addWritableDirs((record) => (record.openspec ? repos.worktrees(record.scopeId, record.openspec.change) : []));
+  const dropWritableDirs = deps.sessions.addWritableDirs((record) => {
+    if (!record.openspec) return [];
+    const scope = deps.scopes.get(record.scopeId);
+    const root = scope ? detector.changeRoot(scope, record.openspec.change) : null;
+    return [...repos.worktrees(record.scopeId, record.openspec.change), ...(root && root !== scope!.openspec?.root ? [root] : [])];
+  });
   const dropContributor = deps.sessions.addPromptContributor((context) => {
     const text = openspecPrompt(context);
     // A session another session started works for that session, and the user asked that lead, not this one.
@@ -207,6 +224,9 @@ export function registerOpenSpec(
     const info = scope?.openspec;
     if (!info) return null;
     const role = leadRole(record);
+    // A change with its own checkout is worked on there: its sessions are told that root, not the workspace's folder.
+    const root = (scope && record.openspec && detector.changeRoot(scope, record.openspec.change)) || info.root;
+    const own: ChangePlace = { ...info, root, ...(root !== info.root ? { shared: info.root } : {}) };
     // The Copilot CLI reaches the same session tools over the engine's MCP endpoint.
     const tools = true;
     const viaMcp = record.backend === 'copilot';
@@ -214,13 +234,13 @@ export function registerOpenSpec(
     if (role === 'change master') {
       // Only tell it about Jira when this session asks for the server and the entry is on.
       const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
-      const archived = findChange(info.root, record.openspec!.change)?.archived === true;
-      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived, ask });
+      const archived = findChange(own.root, record.openspec!.change)?.archived === true;
+      return changeMasterInstruction(own, record.openspec!.change, { tools, viaMcp, jira, archived, ask });
     }
     if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp, ask });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
-    return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);
+    return env ? `${openspecGuidance(own, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(own, record.openspec);
   };
 
   // Every session in an OpenSpec root gets openspec_status and openspec_run_stage.
@@ -236,6 +256,7 @@ export function registerOpenSpec(
         stage: record.openspec?.stage ? canonicalStageName(record.openspec.stage) : null,
         lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
+        changes: (scope, root) => detector.listChanges(scope, root, readSchema(root)),
         changeLog,
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
@@ -264,7 +285,7 @@ export function registerOpenSpec(
     const tag = child.openspec;
     if (!tag) return null;
     const scope = deps.scopes.get(child.scopeId);
-    const root = scope?.openspec?.root;
+    const root = scope ? detector.changeRoot(scope, tag.change) : null;
     let digest = '';
     if (scope && root) {
       try {
@@ -288,6 +309,27 @@ export function registerOpenSpec(
 
   // A tagged session that starts, stops or asks something changes its change's
   // activity and buttons: tell the tab, once per burst.
+  /** A code stage edited a repo the change does not list yet: it becomes one of the change's repos (auto-link.ts). */
+  const editing = new Map<string, string[]>();
+  const linkEdited = async (sessionId: string, files: string[]): Promise<void> => {
+    let session = deps.sessions.record(sessionId);
+    // A sub-agent edits for the stage session that started it.
+    for (let depth = 0; session && !session.openspec && session.parentId && depth < 4; depth += 1) session = deps.sessions.record(session.parentId);
+    const tag = session?.openspec;
+    const scope = session ? deps.scopes.get(session.scopeId) : null;
+    const stage = tag?.stage ? state.stages(session!.scopeId).find((item) => item.name === canonicalStageName(tag.stage!)) : null;
+    if (!tag || !stage || !stageNeedsRepos(stage) || !scope?.openspec?.storeId) return;
+    const root = detector.changeRoot(scope, tag.change);
+    const entry = root ? findChange(root, tag.change) : null;
+    if (!root || !entry || entry.archived) return;
+    const cwd = deps.sessions.record(sessionId)?.cwd ?? root;
+    const picked = repos.selected(scope, entry.name);
+    const known = new Set(picked.map(repoTargetKey));
+    const found = files.flatMap((file) => repoOfEdit(file, { cwd, store: root, scopes: deps.scopes.list(), dataDir: paths.root() }) ?? []).filter((target) => !known.has(repoTargetKey(target)));
+    if (!found.length) return;
+    await repos.updateChange(scope, root, { name: entry.name, dir: path.join(root, ...entry.rel.split('/')) }, [...picked, ...found], 'agent');
+    publish(scope.id, entry.name);
+  };
   const seen = new Map<string, string>();
   const pending = new Map<string, { scopeId: string; change: string }>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -309,6 +351,17 @@ export function registerOpenSpec(
           .catch((failure: unknown) => console.error(`[openspec] next check did not start: ${failure instanceof Error ? failure.message : String(failure)}`));
       }, REPORT_DELAY_MS);
       late.unref?.();
+      return;
+    }
+    if (event.type === 'tool.start') {
+      const files = EDIT_TOOLS.has(event.name.toLowerCase()) ? callPaths((event.args ?? {}) as Record<string, unknown>) : [];
+      if (files.length) editing.set(event.callId, files);
+      return;
+    }
+    if (event.type === 'tool.end') {
+      const files = editing.get(event.callId);
+      editing.delete(event.callId);
+      if (files && event.ok) void linkEdited(event.sessionId, files).catch((failure: unknown) => console.warn(`[openspec] an edited repo was not linked: ${failure instanceof Error ? failure.message : String(failure)}`));
       return;
     }
     if (event.type !== 'session.updated') return;
@@ -372,5 +425,5 @@ export function registerOpenSpec(
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state, log, repos, envs };
+  return { dispose, runner, state, log, repos, envs, fileRoot: (scope, file) => detector.fileRoot(scope, file) };
 }

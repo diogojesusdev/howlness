@@ -100,6 +100,7 @@ import { messageDraft } from './drafts.svelte';
 import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { buildSessionIndex } from './sessionIndex';
 import { scopeViewAllowed } from './noWorkspace';
+import { postStage } from './openspec/stageStart';
 
 /** Shared empty list so a window with no state builds the session index once, not on every read. */
 const NO_SESSIONS: SessionSummary[] = [];
@@ -2140,8 +2141,11 @@ export class Store {
     if (this.draft) this.draft = { ...this.draft, sessionId };
     let session: SessionSummary;
     try {
-      ({ session } = await this.api.post<{ session: SessionSummary }>(
-        `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
+      session = await postStage(
+        this.api,
+        pending.scopeId,
+        pending.change,
+        pending.stage,
         {
           prompt,
           sessionId,
@@ -2153,7 +2157,7 @@ export class Store {
           thinking: this.picks.thinking,
           ...(this.backend === 'copilot' ? { contextTier: this.picks.contextTier } : { contextLimit: this.picks.contextLimit }),
         },
-      ));
+      );
     } catch (error) {
       // No session was created: the draft stays a plain "New session" row so it can be sent again.
       if (this.draft?.sessionId === sessionId) this.draft = { scopeId: this.draft.scopeId };
@@ -3333,8 +3337,10 @@ export class Store {
   toast(level: Toast['level'], text: string, action?: ToastAction): void {
     // Only the app store's toasts are on screen.
     if (this.remote) return store.toast(level, text, action);
+    // One event can be told twice, the second time with more around it: the fuller message replaces the other.
+    if (this.toasts.some((toast) => toast.text !== text && toast.text.includes(text) && !action)) return;
     const id = ++this.#toastId;
-    this.toasts = [...this.toasts, { id, level, text, action }];
+    this.toasts = [...this.toasts.filter((toast) => toast.action || !text.includes(toast.text)), { id, level, text, action }];
     // A message that can still be acted on stays long enough to read it and decide.
     setTimeout(() => this.dropToast(id), level === 'error' || action ? 9000 : 4500);
   }

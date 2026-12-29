@@ -39,6 +39,7 @@ import { api } from '../api';
 import { waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 import { lastSeen, remember } from './lastSeen';
+import { postStage } from './stageStart';
 
 /** The last reads of an OpenSpec view for the page's lifetime, so coming back to a scope or a change paints at once. */
 const overviewKey = (scopeId: string) => `client-overview\n${scopeId}`;
@@ -63,7 +64,7 @@ export async function previewStage(scopeId: string, change: string, stage: strin
  */
 export async function startStage(scopeId: string, change: string, stage: string, input: StageStartInput = {}): Promise<SessionSummary> {
   const since = store.navEpoch;
-  const { session } = await api.post<{ session: SessionSummary }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}`, input);
+  const session = await postStage(api, scopeId, change, stage, input);
   await landOn(scopeId, session, since);
   return session;
 }

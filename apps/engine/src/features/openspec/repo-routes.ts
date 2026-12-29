@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { ChangeRepos, DeployRun, DeployWorkflow, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
-import { changeDetail, findChange, listChanges, readArtifact } from './changes.js';
+import { changeDetail, findChange, readArtifact } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
 import type { TargetRepos } from './repos.js';
 import { changeRef } from './runner.js';
@@ -32,10 +32,11 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   deployWorkflow?: (host: string, repo: string, workflow: string, ref: string, inputs: Record<string, string>) => Promise<{ runId: number | null; url: string | null }>;
   deployRun?: (host: string, repo: string, runId: number) => Promise<DeployRun>;
 }): void {
-  const rootOf = (id: string): { scope: Scope; root: string } => {
+  /** The scope and the OpenSpec root; with a change, the root that holds that change (its own checkout, homes.ts). */
+  const rootOf = (id: string, change?: unknown): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = change === undefined ? scope.openspec?.root ?? deps.detector.rootOf(scope) : deps.detector.changeRoot(scope, change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     return { scope, root };
   };
@@ -64,7 +65,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     })
     // ---------- a change's repos ----------
     .get(`${BASE}/changes/:change/repo-candidates`, async ({ params }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       requireStore(scope);
       const change = findChange(root, params.change);
       if (!change) throw new HttpError(404, 'Change not found.');
@@ -75,12 +76,12 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       return readProposalRepoCandidates(root, proposal?.text ?? null);
     })
     .get(`${BASE}/changes/:change/repos`, async ({ params }): Promise<ChangeRepos> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       return deps.repos.resolve(scope, root, changeRef(root, files));
     })
     .put(`${BASE}/changes/:change/repos`, async ({ params, body }): Promise<ChangeRepos> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       requireStore(scope);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
@@ -92,7 +93,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     // The repo's deploy mode ('push' or 'manual'), remembered per workspace for the target: every change that touches
     // the repo reads the same answer. A repo with no mode stored has not been chosen yet.
     .put(`${BASE}/changes/:change/repos/deploy-mode`, async ({ params, body }): Promise<ChangeRepos> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const input = jsonBody<{ target?: unknown; deployMode?: unknown }>(body);
@@ -102,7 +103,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     })
     // Remembers (or clears) the manual-deploy workflow and the inputs last given for one repo of a change.
     .put(`${BASE}/changes/:change/repos/deploy-workflow`, async ({ params, body }): Promise<ChangeRepos> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const input = jsonBody<{ name?: unknown; workflow?: unknown; inputs?: unknown }>(body);
@@ -111,7 +112,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       return result;
     })
     .put(`${BASE}/changes/:change/repos/deployed`, async ({ params, body }): Promise<ChangeRepos> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const input = jsonBody<{ target?: unknown; deployed?: unknown }>(body);
@@ -124,7 +125,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     // for the popover to follow. The change's checkout is on that same branch, so its `.github/workflows` files answer
     // straight away; GitHub is asked only when there is no checkout with workflows to read.
     .get(`${BASE}/changes/:change/repos/workflows`, async ({ params, url }): Promise<{ workflows: DeployWorkflow[]; reason: string | null }> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
       const local = localDispatchableWorkflows(target.dir);
@@ -137,7 +138,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       }
     })
     .post(`${BASE}/changes/:change/repos/deploy-run`, async ({ params, body }): Promise<{ runId: number | null; url: string | null; ref: string }> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const input = jsonBody<{ name?: unknown; workflow?: unknown; inputs?: unknown }>(body);
@@ -158,7 +159,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       }
     })
     .get(`${BASE}/changes/:change/repos/deploy-run/:runId`, async ({ params, url }): Promise<DeployRun> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
       const runId = Number(params.runId);
@@ -171,7 +172,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       }
     })
     .post(`${BASE}/changes/:change/repos/prepare`, async ({ params, body }): Promise<PrepareReposResult> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const input = jsonBody<{ name?: unknown }>(body ?? {});
@@ -183,7 +184,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     // The legacy tool's VS Code and folder buttons of a code repo: open the folder the change works in. Only a `dir` the resolver
     // returned for this change can be opened, never a path from the request.
     .post(`${BASE}/changes/:change/repos/open`, async ({ params, body }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const input = jsonBody<{ name?: string; scopeId?: string; target?: 'folder' | 'vscode' }>(body);
       const files = await changeDetail(root, readSchema(root), params.change);
       const resolved = await deps.repos.resolve(scope, root, changeRef(root, files));
@@ -197,9 +198,9 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       return { ok: true };
     })
     .get(`${BASE}/code-file`, async ({ params, url }) => {
-      const { scope, root } = rootOf(params.id!);
       const wanted = url.searchParams.get('path') ?? '';
       const change = url.searchParams.get('change');
+      const { scope, root } = rootOf(params.id!, change ?? undefined);
       const roots: CodeRoot[] = [];
       if (change) {
         const files = await changeDetail(root, readSchema(root), change).catch(() => null);
@@ -220,9 +221,9 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       const remote = await deps.repos.storeRemote(scope, root);
       const result: OpenSpecPrs = { host: remote.host, repo: remote.repo, changes: {} };
       if (!remote.repo) return result;
-      const { changes } = await listChanges(root, readSchema(root));
+      const { changes } = await deps.detector.listChanges(scope, root, readSchema(root));
       await Promise.all(changes.slice(0, MAX_LISTED_PRS).map(async (change) => {
-        const ref = { name: change.name, dir: path.join(root, ...change.path.split('/')) };
+        const ref = { name: change.name, dir: path.join(change.folder ?? root, ...change.path.split('/')) };
         const { branch } = deps.repos.branchOf(ref);
         result.changes[change.id] = { branch, pr: await deps.repos.prOf(remote, branch) };
       }));

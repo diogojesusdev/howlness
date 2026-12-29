@@ -194,7 +194,10 @@ describe('StageRunner.start', () => {
     await expect(runner.start(scope, root, schema(), 'add-dark-mode', 'Apply')).rejects.toMatchObject({ status: 409, message: /needs tasks\.md: run Review/ });
     expect(await status(runner.start(scope, root, schema(), 'add-dark-mode', 'Review'))).toBe(200);
     expect(await status(runner.start(scope, root, schema(), '2026-11-30-add-profile-photo', 'Propose'))).toBe(409);
-    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Open PR'))).toBe(200);
+    // Asked before the stage starts, not found out at its last step.
+    await expect(runner.start(scope, root, schema(), 'harden-auth', 'Open PR')).rejects.toMatchObject({ status: 409, code: 'pull-requests-off' });
+    const allowed = makeRunner({ settings: { backend: 'openrouter', cliTools: { gh: { mode: 'read-write' } } } });
+    expect(await status(allowed.start(scope, root, schema(), 'harden-auth', 'Open PR'))).toBe(200);
     expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Nope'))).toBe(404);
     expect(await status(runner.start(scope, root, schema(), 'missing', 'Propose'))).toBe(404);
   });

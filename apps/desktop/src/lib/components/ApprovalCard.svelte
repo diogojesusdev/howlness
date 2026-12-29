@@ -3,28 +3,32 @@ import Button from '../ui/Button.svelte';
 import type { Approval, ApprovalDecision } from '@howlness/protocol';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import FileDiff from './FileDiff.svelte';
+import Input from '../ui/Input.svelte';
+import { approvalText } from '../approvalText';
+import { toolDisplayName } from '../toolText';
 
 let {
   approval,
+  root = '',
   onDecide,
+  onExplain,
 }: {
   approval: Approval;
+  /** The session's folder, taken out of the paths the card shows. */
+  root?: string;
   onDecide: (decision: ApprovalDecision) => Promise<void> | void;
+  /** Sends the user's reason to the session after a Deny; without it the card offers only Deny. */
+  onExplain?: (text: string) => Promise<void> | void;
 } = $props();
 
 let busy = $state<ApprovalDecision | null>(null);
+/** "Deny and say why": the line the reason is typed in. */
+let explaining = $state(false);
+let why = $state('');
+let showDetails = $state(false);
 
-const preview = $derived.by(() => {
-  const args = approval.args as Record<string, unknown> | null;
-  if (!args) return '';
-  if (typeof args.command === 'string') return args.command;
-  if (typeof args.path === 'string') return args.path;
-  try {
-    return JSON.stringify(args, null, 2).slice(0, 1400);
-  } catch {
-    return String(args);
-  }
-});
+const shown = $derived(approvalText(approval, root));
 
 async function decide(decision: ApprovalDecision) {
   busy = decision;
@@ -33,6 +37,12 @@ async function decide(decision: ApprovalDecision) {
   } finally {
     busy = null;
   }
+}
+
+async function denyWithReason() {
+  const reason = why.trim();
+  await decide('deny');
+  if (reason) await onExplain?.(`I refused this step (${shown.phrase}): ${reason}`);
 }
 
 const resolved = $derived(!!approval.decision);
@@ -63,17 +73,24 @@ const decisions = [
     </button>
     {#if open}
       <div class="hl-approval-done-body">
-        {#if approval.title}<div class="hl-approval-done-line">{approval.title}</div>{/if}
-        {#if preview}<div class="hl-approval-done-cmd">{preview}</div>{/if}
+        <div class="hl-approval-done-line">{shown.phrase}</div>
+        {#each shown.changes as change (change.path)}<div class="hl-approval-diff"><FileDiff patch={change.patch} path={change.path} /></div>{/each}
+        {#if shown.command || shown.details}<div class="hl-approval-done-cmd">{shown.command || shown.details}</div>{/if}
         {#if approval.reason}<div class="hl-approval-done-line">{approval.reason}</div>{/if}
       </div>
     {/if}
   </div>
 {:else}
   <div class="hl-approval" role="group" aria-label="Tool approval">
-    <div class="hl-ask-tag" style="color: var(--error)"><Icon name="shield-alert" size={13} />Tool permission · {approval.toolName}</div>
-    <div class="hl-ask-q">{approval.title || 'The agent wants to run a tool'}</div>
-    {#if preview}<div class="hl-approval-cmd">{preview}</div>{/if}
+    <div class="hl-ask-tag" style="color: var(--error)"><Icon name="shield-alert" size={13} />Permission needed</div>
+    <div class="hl-ask-q">{shown.phrase}</div>
+    {#if shown.place}<div class="hl-approval-place">{shown.place}</div>{/if}
+    {#each shown.changes as change (change.path)}
+      {#if shown.changes.length > 1}<div class="hl-approval-place">{change.path.replace(/\\/g, '/')}</div>{/if}
+      <div class="hl-approval-diff"><FileDiff patch={change.patch} path={change.path} /></div>
+    {/each}
+    {#if shown.unsaid}<div class="hl-ask-context">The agent did not say what it changes.</div>{/if}
+    {#if shown.command}<div class="hl-approval-cmd">{shown.command}</div>{/if}
     {#if approval.reason}<div class="hl-ask-context">{approval.reason}</div>{/if}
     <div class="hl-approval-actions">
       {#each decisions as item (item.id)}
@@ -86,11 +103,34 @@ const decisions = [
         {#if busy === 'deny'}<Spinner size={11} />{:else}<Icon name="ban" size={13} />{/if}
         Deny
       </Button>
+      {#if onExplain}
+        <Button quiet disabled={busy !== null} aria-expanded={explaining} onclick={() => (explaining = !explaining)}>Deny and say why</Button>
+      {/if}
     </div>
+    {#if explaining}
+      <form class="hl-approval-why" onsubmit={(event) => { event.preventDefault(); void denyWithReason(); }}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <Input bind:value={why} autofocus aria-label="Why you refuse this" placeholder="What should it do instead?" />
+        <Button type="submit" variant="danger" disabled={busy !== null || !why.trim()}>Deny and send</Button>
+      </form>
+    {/if}
+    {#if shown.details}
+      <button type="button" class="hl-approval-more" aria-expanded={showDetails} onclick={() => (showDetails = !showDetails)}>{showDetails ? 'Hide' : 'Show'} full details</button>
+      {#if showDetails}<div class="hl-approval-cmd">{`${toolDisplayName(approval.toolName)}\n${shown.details}`}</div>{/if}
+    {/if}
   </div>
 {/if}
 
 <style>
+  .hl-approval-place { margin-top: -5px; font: var(--type-hint) var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+  /* The change is what is being decided: it scrolls in its own box, so the buttons stay in view. */
+  .hl-approval-diff { display: flex; min-width: 0; max-height: 260px; }
+  .hl-approval .hl-approval-cmd { overflow-wrap: anywhere; }
+  .hl-approval-why { display: flex; gap: 7px; align-items: center; min-width: 0; }
+  .hl-approval-why > :global(:first-child) { flex: 1; min-width: 0; }
+  .hl-approval-more { justify-self: start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); cursor: pointer; }
+  .hl-approval-more:hover { color: var(--text); }
+  .hl-approval-more:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
   /* An answered request is history, not a decision: one quiet line under the call, opened on demand. */
   .hl-approval-done-wrap { display: grid; gap: 2px; min-width: 0; }
   .hl-approval-done { display: inline-flex; align-items: center; gap: 5px; justify-self: start; max-width: 100%; padding: 1px 6px 1px 5px;

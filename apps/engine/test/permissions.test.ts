@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor } from '../src/pi/permissions.js';
-import { commandMatchesPattern, denialReason, policyFix, presetLimits, refusedTurnMessage } from '../src/policy.js';
+import { approvalGuidance, commandMatchesPattern, denialReason, editsOwnTaskList, policyFix, presetLimits, refusedTurnMessage } from '../src/policy.js';
 import { copilotOwnTool } from '../src/sessions.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 import { loosensApprovals, presetToolDenial } from '../src/policy.js';
@@ -207,5 +207,33 @@ describe('presetToolDenial (Copilot sessions)', () => {
     expect(presetToolDenial(reviewer, 'delete')).toMatch(/does not change files/);
     expect(presetToolDenial(reviewer, 'bash')).toBeNull();
     expect(presetToolDenial({ name: 'Default' }, 'edit')).toBeNull();
+  });
+});
+
+describe('what an agent knows about approvals beforehand', () => {
+  const inside = (file: string) => !file.startsWith('/elsewhere');
+
+  it('lets a change tick its own task list, and nothing next to it', () => {
+    const own = 'openspec/changes/add-login/tasks.md';
+    expect(editsOwnTaskList('edit', { path: own }, 'add-login', inside)).toBe(true);
+    expect(editsOwnTaskList('edit', { path: `/repo/${own}` }, 'add-login', inside)).toBe(true);
+    expect(editsOwnTaskList('edit', { path: `/elsewhere/${own}` }, 'add-login', inside)).toBe(false);
+    expect(editsOwnTaskList('edit', { path: own }, 'other', inside)).toBe(false);
+    expect(editsOwnTaskList('edit', { path: 'openspec/changes/add-login/proposal.md' }, 'add-login', inside)).toBe(false);
+    expect(editsOwnTaskList('edit', { path: `x/../${own}` }, 'add-login', inside)).toBe(false);
+    expect(editsOwnTaskList('bash', { command: `rm ${own}` }, 'add-login', inside)).toBe(false);
+    expect(editsOwnTaskList('edit', { path: own }, null, inside)).toBe(false);
+  });
+
+  it('says what is refused in each mode, and tells the agent not to do less because of it', () => {
+    const auto = approvalGuidance({ ...DEFAULT_POLICY, mode: 'auto' }, ['/repo']);
+    expect(auto).toContain('/repo');
+    expect(auto).toContain('Refused unless the user asked for that very action');
+    expect(approvalGuidance({ ...DEFAULT_POLICY, mode: 'all' }, [])).toContain('Everything runs without asking.');
+    for (const mode of ['ask', 'safe', 'auto', 'all'] as const) {
+      const text = approvalGuidance({ ...DEFAULT_POLICY, mode }, []);
+      expect(text).toContain('do the full job');
+      expect(text).toContain('Always refused:');
+    }
   });
 });

@@ -110,7 +110,7 @@ describe('POST /api/scopes/:id/file-refs', () => {
     const server = new ApiServer('token', new EventHub());
     registerFileRefsRoute(server, {
       scopes: { get: (id: string) => (id === 'sc1' ? { id: 'sc1', path: root, openspec: { root } } : null) } as never,
-      detector: { rootOf: () => root } as never,
+      detector: { rootOf: () => root, changeRoot: () => root, fileRoot: (scope: { path: string }) => scope.path } as never,
       repos: { resolve: async () => ({ repos: [] }), pickedRoots: () => [{ name: 'repo', scopeId: null, dir: repo }] } as never,
       hasLinkedFile: (sessionId, wanted) => sessionId === 's1' && wanted === 'files/summary.md',
     });

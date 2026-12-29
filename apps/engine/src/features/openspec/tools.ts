@@ -7,6 +7,7 @@ import { reportText } from './report.js';
 import { parseRelatedPr, relatedPrKey, relatedPrsText, type RelatedPrTracker } from './related-prs.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
+import { PULL_REQUESTS_OFF } from './runner.js';
 import { parseRemote, originOf, repoTargetKey, repoTargetName, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
@@ -93,6 +94,8 @@ export function openspecBridge(deps: {
   changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
+  /** Every change of the scope, the ones in their own checkout included (default: the scope's folder only). */
+  changes?: (scope: Scope, root: string) => ReturnType<typeof listChanges>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
   repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets' | 'manualDeploys'>;
   /** When a change's K8s env cluster links were last set (the deploy facts). */
@@ -113,15 +116,20 @@ export function openspecBridge(deps: {
   };
 }): OpenSpecBridge {
   const stageList = () => visibleStages(deps.stages?.() ?? undefined);
-  const where = () => {
+  /** The scope and the OpenSpec root; with a change, the root that holds that change (its own checkout, homes.ts). */
+  const where = (change?: string | null) => {
     const scope = deps.scope();
-    const root = scope?.openspec?.root;
-    if (!scope || !root) throw new Error('this folder is no longer an OpenSpec root');
+    const shared = scope?.openspec?.root;
+    if (!scope || !shared) throw new Error('this folder is no longer an OpenSpec root');
+    const root = change ? deps.runner.rootOf(scope, shared, change) : shared;
     return { scope, root, schema: readSchema(root) };
   };
   /** Where the next steps read the change's repos, report and K8s links from. */
   const stepSources = () => ({ runner: deps.runner, report: deps.report, repos: deps.repos, clusterLinks: deps.clusterLinks });
-  const active = async (root: string) => (await listChanges(root, readSchema(root))).changes;
+  const active = async (root: string) => {
+    const scope = deps.scope();
+    return (await (scope && deps.changes ? deps.changes(scope, root) : listChanges(root, readSchema(root)))).changes;
+  };
   const unknownChange = async (root: string, change: string) => {
     const names = (await active(root)).map((item) => item.id).sort((a, b) => a.localeCompare(b));
     return `No change named "${change}". Active changes: ${names.join(', ') || 'none'}.`;
@@ -133,7 +141,7 @@ export function openspecBridge(deps: {
 
     ...(deps.change ? {
       async nextSteps() {
-        const { scope, root, schema } = where();
+        const { scope, root, schema } = where(deps.change);
         const change = deps.change!;
         const stage = deps.stage ?? null;
         const detail = await deps.runner.detail(scope, root, schema, change);
@@ -147,8 +155,8 @@ export function openspecBridge(deps: {
 
     async status({ change }) {
       try {
-        const { scope, root, schema } = where();
         const wanted = change ?? deps.change;
+        const { scope, root, schema } = where(wanted === '*' ? null : wanted);
         if (!wanted || wanted === '*') {
           return storeDigest({
             label: scope.openspec?.storeId ? `store "${scope.openspec.storeId}"` : `folder ${scope.label}`,
@@ -211,6 +219,10 @@ export function openspecBridge(deps: {
           + (warning ? `Heads-up: ${warning} Tell the user in your next message. ` : '')
           + 'End your turn now: when it finishes, its last message arrives as the next message.';
       } catch (error) {
+        if ((error as { code?: string }).code === PULL_REQUESTS_OFF) {
+          return 'Not started: this workspace is not allowed to open pull requests yet. Ask the user with request_capability (kind "cli", name "gh", state "read-write", '
+            + 'reason: to open this change\'s pull requests) and start Open PR again after they allow it.';
+        }
         return `Not started: ${error instanceof Error ? error.message : String(error)}`;
       } finally {
         if (!started) deps.turns.release(deps.sessionId);
@@ -258,8 +270,8 @@ export function openspecBridge(deps: {
         async repos(input) {
           try {
             const toolRepos = deps.repos!;
-            const { scope, root } = where();
             const wanted = (input.change ?? deps.change ?? '').trim();
+            const { scope, root } = where(wanted);
             if (!wanted) return 'Say which change: pass `change` (openspec_status with change "*" lists them).';
             const entry = findChange(root, wanted);
             if (!entry) return `No change named "${wanted}".`;
@@ -321,8 +333,8 @@ export function openspecBridge(deps: {
     const related = deps.related!;
     const verb = action === 'add' ? 'added' : 'removed';
     try {
-      const { scope, root } = where();
       const wanted = (input.change ?? deps.change ?? '').trim();
+      const { scope, root } = where(wanted);
       if (!wanted) return 'Not changed: say which change with `change` (openspec_status with change "*" lists them).';
       const entry = findChange(root, wanted);
       if (!entry) return `Not changed: ${await unknownChange(root, wanted)}`;
@@ -360,7 +372,7 @@ export function openspecBridge(deps: {
 function logTools(
   log: NonNullable<Parameters<typeof openspecBridge>[0]['log']>,
   context: {
-    where: () => { scope: Scope; root: string };
+    where: (change?: string | null) => { scope: Scope; root: string };
     change: string | null;
     sessionId: string;
     unknownChange: (root: string, change: string) => Promise<string>;
@@ -368,8 +380,8 @@ function logTools(
 ): Pick<OpenSpecBridge, 'recordDecision' | 'recordCorrection'> {
   /** The change a call is about, or the text to return instead. */
   const target = async (wanted: string | undefined): Promise<{ scope: Scope; change: string } | string> => {
-    const { scope, root } = context.where();
     const change = wanted ?? context.change;
+    const { scope, root } = context.where(change);
     if (!change) return 'Not recorded: say which change with `change` (openspec_status with change "*" lists them).';
     const entry = findChange(root, change);
     if (!entry) return `Not recorded: ${await context.unknownChange(root, change)}`;

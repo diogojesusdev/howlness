@@ -216,7 +216,7 @@ export function registerNextStepsRoute(server: ApiServer, deps: { scopes: ScopeS
   server.get('/api/scopes/:id/openspec/changes/:change/next-steps', async ({ params, url }): Promise<ChangeNextSteps> => {
     const scope = deps.scopes.get(params.id!);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = deps.detector.changeRoot(scope, params.change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     const stage = url.searchParams.get('stage')?.trim() || null;
     const { detail: _detail, checks: _checks, ...answer } = await changeNextSteps(deps.sources, scope, root, params.change!, { stage, readRepos: url.searchParams.get('repos') !== '0' });

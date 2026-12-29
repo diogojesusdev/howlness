@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { OpenSpecCliInfo, OpenSpecInfo } from '@howlness/protocol';
-import { countActiveChanges } from './changes.js';
+import type { OpenSpecCliInfo, OpenSpecInfo, OpenSpecSchemaInfo } from '@howlness/protocol';
+import { countActiveChanges, listChanges } from './changes.js';
+import type { ChangeHomes } from './homes.js';
 import { configSchemaName, storeIdOf } from './schema.js';
 
 /**
@@ -85,6 +86,8 @@ interface CacheEntry {
 }
 
 export interface DetectorOptions {
+  /** Where the changes with their own checkout are (homes.ts); absent, every change is in the scope's folder. */
+  homes?: ChangeHomes;
   /** Called once per burst of file events under a root's `openspec/`. */
   onChange: (scopeId: string, change: string | null) => void;
   cli?: () => OpenSpecCliInfo | null;
@@ -99,9 +102,11 @@ export interface DetectorOptions {
 export class OpenSpecDetector {
   #cache = new Map<string, CacheEntry>();
   #watches = new Map<string, Watch>();
-  #options: Required<Omit<DetectorOptions, 'cli'>> & { cli: () => OpenSpecCliInfo | null };
+  #options: Required<Omit<DetectorOptions, 'cli' | 'homes'>> & { cli: () => OpenSpecCliInfo | null };
+  readonly #homes: ChangeHomes | null;
 
   constructor(options: DetectorOptions) {
+    this.#homes = options.homes ?? null;
     this.#options = {
       cli: options.cli ?? (() => null),
       onChange: options.onChange,
@@ -119,17 +124,34 @@ export class OpenSpecDetector {
     const stale = !entry || entry.path !== scope.path || (!entry.info && now - entry.at > this.#options.missTtlMs);
     if (stale) {
       const found = findRoot(scope.path);
-      entry = { path: scope.path, at: now, info: found ? { ...found, activeChanges: countActiveChanges(found.root) } : null };
+      entry = { path: scope.path, at: now, info: found ? { ...found, activeChanges: this.#homes?.names(scope, found.root).active.length ?? countActiveChanges(found.root) } : null };
       this.#cache.set(scope.id, entry);
-      if (entry.info) this.#ensureWatch(scope.id, entry.info.root);
-      else this.#dropWatch(scope.id);
+      if (entry.info) this.#watchAll(scope, entry.info.root);
+      else this.#dropWatches(scope.id);
     }
     return entry!.info ? { ...entry!.info, cli: this.#options.cli() } : null;
+  }
+
+  /** The OpenSpec root that holds this change: its own checkout, else the scope's folder. Null when the scope is no root. */
+  changeRoot(scope: { id: string; path: string }, change: unknown): string | null {
+    const root = this.rootOf(scope);
+    return root && this.#homes ? this.#homes.rootOf(scope, root, change) : root;
+  }
+
+  /** The folder a file of the scope is read from: a change's files are in its own checkout when it has one. */
+  fileRoot(scope: { id: string; path: string }, file: string): string {
+    const change = /^(?:\.\/)?openspec[\\/]+(changes[\\/].+)$/.exec(file)?.[1];
+    return (change ? this.changeRoot(scope, changeOfPath(change)) : null) ?? scope.path;
   }
 
   /** The root of a scope known to be an OpenSpec root, without re-detecting. */
   rootOf(scope: { id: string; path: string }): string | null {
     return this.info(scope)?.root ?? null;
+  }
+
+  /** Every change of the scope, wherever its files are. */
+  listChanges(scope: { id: string; path: string }, root: string, schema: OpenSpecSchemaInfo): ReturnType<typeof listChanges> {
+    return this.#homes ? this.#homes.listChanges(scope, root, schema) : listChanges(root, schema);
   }
 
   invalidate(scopeId: string): void {
@@ -138,7 +160,19 @@ export class OpenSpecDetector {
 
   remove(scopeId: string): void {
     this.#cache.delete(scopeId);
-    this.#dropWatch(scopeId);
+    this.#dropWatches(scopeId);
+  }
+
+  /** One watch for the scope's folder and one for each open change's own checkout. */
+  #watchAll(scope: { id: string; path: string }, root: string): void {
+    const wanted = new Map([[scope.id, root]]);
+    for (const home of this.#homes?.list(scope) ?? []) if (!home.archived) wanted.set(`${scope.id}\n${home.change}`, home.root);
+    for (const key of [...this.#watches.keys()]) if (key.startsWith(`${scope.id}\n`) && !wanted.has(key)) this.#dropWatch(key);
+    for (const [key, dir] of wanted) this.#ensureWatch(key, scope.id, dir);
+  }
+
+  #dropWatches(scopeId: string): void {
+    for (const key of [...this.#watches.keys()]) if (key === scopeId || key.startsWith(`${scopeId}\n`)) this.#dropWatch(key);
   }
 
   watching(scopeId: string): 'watch' | 'poll' | null {
@@ -150,17 +184,17 @@ export class OpenSpecDetector {
     this.#cache.clear();
   }
 
-  #dropWatch(scopeId: string): void {
-    const watch = this.#watches.get(scopeId);
+  #dropWatch(key: string): void {
+    const watch = this.#watches.get(key);
     if (!watch) return;
     watch.close();
-    this.#watches.delete(scopeId);
+    this.#watches.delete(key);
   }
 
-  #ensureWatch(scopeId: string, root: string): void {
-    const existing = this.#watches.get(scopeId);
+  #ensureWatch(key: string, scopeId: string, root: string): void {
+    const existing = this.#watches.get(key);
     if (existing?.root === root) return;
-    if (existing) this.#dropWatch(scopeId);
+    if (existing) this.#dropWatch(key);
     const dir = path.join(root, 'openspec');
     let timer: ReturnType<typeof setTimeout> | null = null;
     const pending = new Set<string>();
@@ -224,7 +258,7 @@ export class OpenSpecDetector {
         // A watch that dies (network drive, folder removed) falls back to polling.
         watcher.on('error', () => {
           watcher.close();
-          if (!closed && this.#watches.get(scopeId) === watch) {
+          if (!closed && this.#watches.get(key) === watch) {
             poll();
             fire(null);
           }
@@ -235,7 +269,7 @@ export class OpenSpecDetector {
     } else {
       poll();
     }
-    this.#watches.set(scopeId, watch);
+    this.#watches.set(key, watch);
   }
 }
 

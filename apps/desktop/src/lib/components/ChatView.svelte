@@ -1979,7 +1979,8 @@ const kindLabel = $derived(session && !lead && !stage
               onSubmit={(values) => store.answerSecrets(item.request.id, values)}
               onDismiss={async () => { await store.abort(); }} />
           {:else if item.kind === 'approval'}
-            <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
+            <ApprovalCard approval={item.approval} root={toolRoot} onDecide={(decision) => decide(item.approval.id, decision)}
+              onExplain={(why) => store.sendMessage(why, [], [], canSteer ? 'steer' : 'queue')} />
           {:else if item.kind === 'approach-run'}
             <ApproachRunCard {item} />
           {:else if item.kind === 'next'}

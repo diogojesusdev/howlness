@@ -22,15 +22,16 @@ export function registerRelatedPrRoutes(server: ApiServer, deps: {
   openPrs: (host: string, repo: string) => Promise<PullRequest[]>;
   notify: (scopeId: string, change: string | null) => void;
 }): void {
-  const rootOf = (id: string): { scope: Scope; root: string } => {
+  /** The scope and the OpenSpec root; with a change, the root that holds that change (its own checkout, homes.ts). */
+  const rootOf = (id: string, change?: unknown): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = change === undefined ? scope.openspec?.root ?? deps.detector.rootOf(scope) : deps.detector.changeRoot(scope, change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     return { scope, root };
   };
   const changeOf = (id: string, change: string | undefined, write: boolean) => {
-    const { scope, root } = rootOf(id);
+    const { scope, root } = rootOf(id, change);
     const entry = findChange(root, change ?? '');
     if (!entry) throw new HttpError(404, 'Change not found.');
     if (write && entry.archived) throw new HttpError(409, 'The change is archived.');
@@ -47,7 +48,7 @@ export function registerRelatedPrRoutes(server: ApiServer, deps: {
     const key = `${scope.id}\n${name}`;
     const hit = cache.get(key);
     if (!fresh && hit && Date.now() - hit.at < CANDIDATES_TTL_MS) return hit.value;
-    const { root } = rootOf(scope.id);
+    const { root } = rootOf(scope.id, name);
     const value = await findCandidates(name, await contextOf(scope, root, name), tracked, { openPrs: deps.openPrs });
     cache.set(key, { at: Date.now(), value });
     return value;
@@ -90,7 +91,7 @@ export function registerRelatedPrRoutes(server: ApiServer, deps: {
       return { ...found, candidates: found.candidates.filter((item) => !taken.has(relatedPrKey(item))) };
     })
     .get(`${BASE}/related-prs/open`, async ({ params, url }): Promise<{ prs: PullRequest[]; hints: Record<number, RelatedPrReason[]> }> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, url.searchParams.get('change') ?? undefined);
       const host = url.searchParams.get('host')?.trim() ?? '';
       const repo = url.searchParams.get('repo')?.trim() ?? '';
       if (!host || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new HttpError(400, 'Pass host and repo (owner/name).');

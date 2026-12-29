@@ -52,7 +52,7 @@ export function registerReportRoute(server: ApiServer, deps: { scopes: ScopeStor
   server.get('/api/scopes/:id/openspec/changes/:change/report', async ({ params }): Promise<ChangeReport> => {
     const scope = deps.scopes.get(params.id!);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = deps.detector.changeRoot(scope, params.change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     return gatherReport(deps.sources, scope, root, params.change!);
   });

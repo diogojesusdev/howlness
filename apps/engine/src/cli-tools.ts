@@ -523,6 +523,9 @@ const SHELL_TOOLS = new Set(['bash', 'powershell']);
 /** What a refusal tells the agent to do instead of retrying another way. */
 const HOW_TO_ENABLE = 'Do not try to get around this (another tool, another spelling of the command). Tell the user what you need and why; they can change it in Settings → CLI tools, or for this workspace only in its Workspace settings.';
 
+/** The same refusal for the user: without the part that tells the agent how to behave. */
+export const denialForUser = (text: string): string => text.replace(HOW_TO_ENABLE, 'You can allow it in Settings → CLI tools.');
+
 /**
  * Why this shell call may not run under the user's CLI tool settings, or null when it may. `read-write` tools pass
  * through to the normal approval gate; a `disabled` tool is refused; a `read-only` tool is refused for any command

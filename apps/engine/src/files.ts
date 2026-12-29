@@ -241,10 +241,12 @@ export function readTextFile(root: string, relative: string): { content: string;
 }
 
 /** Hover reads come from added workspaces; a file outside them gets the guarded plain-text preview of `previewOutside`. */
-export function referencedFile(root: string, reference: string, scopes: Array<{ id: string; path: string }>) {
+export function referencedFile(root: string, reference: string, scopes: Array<{ id: string; path: string }>, own?: { id: string; path: string }) {
   if (!reference.trim()) throw new SafePathError('A file path is required.');
   const full = path.resolve(root, reference);
-  const candidates = [...scopes].sort((a, b) => b.path.length - a.path.length);
+  // `root` can be a change's own checkout of the scope's repo: a file there belongs to the scope, under the same path.
+  const elsewhere = own && path.resolve(own.path) !== path.resolve(root) ? [{ id: own.id, path: root }] : [];
+  const candidates = [...scopes, ...elsewhere].sort((a, b) => b.path.length - a.path.length);
   for (const scope of candidates) {
     try {
       safeJoin(scope.path, full);

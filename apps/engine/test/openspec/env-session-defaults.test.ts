@@ -82,7 +82,7 @@ beforeEach(() => {
   });
   registerEnvRoutes(server as never, {
     scopes: { get: () => scope } as never,
-    detector: { rootOf: () => root } as never,
+    detector: { rootOf: () => root, changeRoot: () => root, fileRoot: () => root } as never,
     repos: { resolve: async () => ({ change: 'harden-auth', branch: 'feature/harden-auth', repos: [], store: { current: 'main' } }) } as never,
     runner,
     envs: { status: async () => ({ services }) } as never,

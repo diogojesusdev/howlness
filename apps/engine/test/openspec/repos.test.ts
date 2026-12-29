@@ -318,7 +318,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     });
     registerRepoRoutes(server as never, {
       scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
-      detector: { rootOf: () => store } as never,
+      detector: { rootOf: () => store, changeRoot: () => store } as never,
       repos,
       notify: () => undefined,
     });
@@ -361,7 +361,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
       const workflows = [{ id: 5, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [] }];
       registerRepoRoutes(server as never, {
         scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
-        detector: { rootOf: () => store } as never,
+        detector: { rootOf: () => store, changeRoot: () => store } as never,
         repos,
         notify: () => undefined,
         workflows: async (host, repo, ref) => {
@@ -411,7 +411,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
       let asked = false;
       registerRepoRoutes(server as never, {
         scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
-        detector: { rootOf: () => store } as never,
+        detector: { rootOf: () => store, changeRoot: () => store } as never,
         repos,
         notify: () => undefined,
         workflows: async () => {

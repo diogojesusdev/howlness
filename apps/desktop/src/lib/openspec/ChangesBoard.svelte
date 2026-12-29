@@ -162,7 +162,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
               {#if row.session}
                 {@const session = row.session}
                 {#if canAnswerHere(row, store.sessionId)}
-                  <Button size="sm" quiet pressed={answering === session.id} aria-expanded={answering === session.id} title={`Answer ${row.name} here`} onclick={() => (answering = answering === session.id ? null : session.id)}>Answer</Button>
+                  <Button size="sm" quiet pressed={answering === session.id} aria-expanded={answering === session.id} title={`Answer ${row.name} here`} onclick={() => (answering = answering === session.id ? null : session.id)}>{session.awaitsApproval ? 'Review' : 'Answer'}</Button>
                 {/if}
                 <Button size="sm" quiet title={`Open the ${sessionLabel(session)} session of ${row.name}`} onclick={() => void store.openSession(scopeId, session.id)}>Open</Button>
               {/if}

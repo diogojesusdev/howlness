@@ -234,6 +234,8 @@ export interface ChangeSummary {
   /** Only when the schema has a review artifact and review.md exists. */
   review: ReviewVerdict | null;
   modifiedAt: string | null;
+  /** The OpenSpec root of the change's own checkout (ADR-0074); absent when it lives in the workspace's own folder. */
+  folder?: string;
   /**
    * What every session of the change spent: archived and deleted ones included (see `ChangeCost`). `credits` only when
    * any of them ran on Copilot. Absent when nothing was spent.

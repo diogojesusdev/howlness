@@ -25,6 +25,8 @@ const isFile = (file: string): boolean => {
 };
 
 export interface FileRefSources {
+  /** The folder a file of the scope is read from (a change's own checkout for its files); default the scope's folder. */
+  rootOf?: (file: string) => string;
   /** The workspace folder the link is resolved against (the scope, not a session worktree). */
   scopePath: string;
   /** The code repos a cited file may live in (the same roots the OpenSpec `code-file` route searches). */
@@ -53,7 +55,7 @@ export async function fileRefExists(requested: string, sources: FileRefSources):
   // An explicit absolute or `../` path points outside the workspace: it exists when the file does, sensitive name or not.
   if (OUTSIDE.test(wanted)) return isFile(path.resolve(sources.scopePath, wanted));
   try {
-    if (isFile(safeJoin(sources.scopePath, wanted))) return true;
+    if (isFile(safeJoin(sources.rootOf?.(wanted) ?? sources.scopePath, wanted))) return true;
   } catch {
     // outside the folder (a symlink leading out): try the rest of the chain
   }
@@ -87,7 +89,7 @@ export function registerFileRefsRoute(server: ApiServer, deps: {
     const change = typeof input.change === 'string' && input.change ? input.change : null;
     let gathered: Promise<CodeRoot[]> | null = null;
     const gather = async (): Promise<CodeRoot[]> => {
-      const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+      const root = change ? deps.detector.changeRoot(scope, change) : scope.openspec?.root ?? deps.detector.rootOf(scope);
       if (!root) return [];
       const out: CodeRoot[] = [];
       if (change) {
@@ -103,6 +105,7 @@ export function registerFileRefsRoute(server: ApiServer, deps: {
     return {
       existing: await resolveFileRefs(paths, {
         scopePath: scope.path,
+        rootOf: (file) => deps.detector.fileRoot(scope, file),
         codeRoots: () => (gathered ??= gather()),
         ...(sessionId ? { linkedExists: (path: string) => deps.hasLinkedFile(sessionId, path) } : {}),
       }),

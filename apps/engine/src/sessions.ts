@@ -97,7 +97,7 @@ import {
   AUTO_APPROVE_SECOND_LOOK, AUTO_APPROVE_SECOND_LOOK_MS, AUTO_APPROVE_SYSTEM, AutoApproveTally, autoApproveTimeoutMs, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
   skipsClassifier, type AutoApproveCall, type AutoDecision, type AutoVerdict,
 } from './auto-approve.js';
-import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
+import { hostsIn, insideWritable, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
@@ -165,8 +165,8 @@ import type { BackgroundBridge } from './pi/tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
-import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset } from './policy.js';
+import { cliToolDenial, denialForUser } from './cli-tools.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -469,6 +469,8 @@ interface LiveSession {
   lastContext?: string;
   /** The last <multi_repo_workspace> block sent (ADR-0062), so an unchanged one is not repeated every turn. */
   lastWorkspace?: string;
+  /** What the agent was last told about approvals: sent again only when the mode or the folders change. */
+  lastApprovals?: string;
   /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
   /** Copilot needs the engine's MCP endpoint to call the finish check; PI supplies it as a local tool. */
@@ -648,7 +650,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'list_capabilities', 'request_capability',
   'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_workspace_master',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
-  'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
+  'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_repos', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'todo_tick', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
   // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.
@@ -2362,6 +2364,9 @@ export class SessionHost {
       } catch (error) {
         throw fail(error instanceof Error ? error.message : String(error), 409);
       }
+    } else if (input.openspec) {
+      // A change's own checkout: its branch is the change's, not the one of the workspace's folder.
+      branch = (await repoStatus(cwd).catch(() => null))?.branch ?? null;
     }
 
     // The persona is the Default one unless the caller names another; an old saved "default persona" is no longer read.
@@ -2969,7 +2974,7 @@ export class SessionHost {
           autoApprove: (call) => this.#autoApprove(record, call),
           classify: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? 'allow' // The initiating client enforces its own tool authority and approvals.
-            : classify(toolName, input, permissionPolicy(), sessionAllowed, this.#canJudge(record)),
+            : this.#classify(record, toolName, input, sessionAllowed),
           taintReason: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? null
             : taintReason(toolName, input, taint, this.#taintContext(record)),
@@ -3115,7 +3120,7 @@ export class SessionHost {
       // Its MCP servers are its own processes: they close with it, the new session starts its own.
       await into.session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' }).catch(() => undefined);
       into.session?.dispose();
-      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined, lastWorkspace: undefined });
+      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined, lastWorkspace: undefined, lastApprovals: undefined });
     }
     liveRef.current = live;
 
@@ -4190,6 +4195,7 @@ export class SessionHost {
     record.copilotGreeted = false;
     live.lastContext = undefined;
     live.lastWorkspace = undefined;
+    live.lastApprovals = undefined;
     this.#compacted(record, 'manual');
     this.#publishSummary(record);
   }
@@ -4885,6 +4891,15 @@ export class SessionHost {
     if (workspace && workspace !== live.lastWorkspace) {
       prompt = `${workspace}\n\n${prompt}`;
       live.lastWorkspace = workspace;
+    }
+    // Hidden runs have nobody to ask and their own short prompts.
+    if (!record.hookRun) {
+      const context = this.#taintContext(record);
+      const approvals = approvalGuidance(this.#policyFor(record), [...new Set([context.cwd, ...context.writableDirs])]);
+      if (approvals !== live.lastApprovals) {
+        prompt = `<approvals>\n${approvals}\n</approvals>\n\n${prompt}`;
+        live.lastApprovals = approvals;
+      }
     }
     if (record.backend === 'copilot' && !record.copilotGreeted) {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
@@ -6550,6 +6565,7 @@ export class SessionHost {
       case 'compaction': {
         record.copilotGreeted = false;
         live.lastContext = undefined;
+        live.lastApprovals = undefined;
         live.lastWorkspace = undefined;
         return;
       }
@@ -6680,6 +6696,15 @@ export class SessionHost {
     return policyFor(this.#settings.get().approvalPolicy, record.approvals);
   }
 
+  /** The policy's answer for one call of a session; ticking its own change's tasks never asks outside "Always ask". */
+  #classify(record: SessionRecord, toolName: string, input: Record<string, unknown>, sessionAllowed: Set<string>): PermissionDecision {
+    const policy = this.#policyFor(record);
+    const decision = classify(toolName, input, policy, sessionAllowed, this.#canJudge(record));
+    if (decision !== 'ask' || policy.mode === 'ask') return decision;
+    const { cwd, writableDirs } = this.#taintContext(record);
+    return editsOwnTaskList(toolName, input, record.openspec?.change, (file) => insideWritable(file, cwd, writableDirs)) ? 'allow' : 'ask';
+  }
+
   /** Where a tainted session may write without asking: its folder, its worktree and the folders it was given. */
   #taintContext(record: SessionRecord): { cwd: string; writableDirs: string[] } {
     return { cwd: record.cwd, writableDirs: [...(record.worktree ? [record.worktree] : []), ...this.#writableDirs.flatMap((of) => of(record))] };
@@ -6770,9 +6795,9 @@ export class SessionHost {
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
       const text = denial;
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${text}`);
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${denialForUser(text)}`);
       this.#queueRefusalNote(live, toolName, args, text);
-      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
+      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denialForUser(text) });
       return 'deny';
     }
     const hooked = ownTool ? {} : await this.#hooksBeforeTool(live, toolName, args);
@@ -6791,7 +6816,7 @@ export class SessionHost {
     const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);
     const taint = taintAsks(policy.mode) ? taintReason(taintTool, args, live.taint, this.#taintContext(live.record)) : null;
     if (ownTool && !taint && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
-    const classified = classify(toolName, args, policy, live.sessionAllowed, this.#canJudge(live.record));
+    const classified = this.#classify(live.record, toolName, args, live.sessionAllowed);
     // A denied call stays denied: untrusted content or a hook can only make an allowed one ask.
     const decision = classified === 'deny' ? 'deny' : taint || hooked.ask ? 'ask' : classified;
     if (decision === 'allow' || (decision === 'ask' && hooked.allow && !hooked.ask && !taint && !heldForJudgement(toolName, args, policy))) {

@@ -194,7 +194,7 @@ describe('the agent tools', () => {
   });
 
   const bridge = () => openspecBridge({
-    runner: {} as unknown as StageRunner,
+    runner: { rootOf: (_scope: unknown, root: string) => root } as unknown as StageRunner,
     turns: new TurnTracker(),
     scope: () => scope,
     sessionId: 'applier',

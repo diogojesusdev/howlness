@@ -292,9 +292,9 @@ async function inspectChange(root: string, schema: OpenSpecSchemaInfo, entry: Ch
 }
 
 /** Active changes (newest edit first) and archived ones (newest archive first). */
-export async function listChanges(root: string, schema: OpenSpecSchemaInfo): Promise<{ changes: ChangeSummary[]; archived: ChangeSummary[] }> {
-  const active = await Promise.all(changeEntries(root, false).map((entry) => inspectChange(root, schema, entry)));
-  const archived = await Promise.all(changeEntries(root, true).map((entry) => inspectChange(root, schema, entry)));
+export async function listChanges(root: string, schema: OpenSpecSchemaInfo, keep: (name: string) => boolean = () => true): Promise<{ changes: ChangeSummary[]; archived: ChangeSummary[] }> {
+  const active = await Promise.all(changeEntries(root, false).filter((entry) => keep(entry.name)).map((entry) => inspectChange(root, schema, entry)));
+  const archived = await Promise.all(changeEntries(root, true).filter((entry) => keep(entry.name)).map((entry) => inspectChange(root, schema, entry)));
   return {
     changes: active.map((item) => item.summary).sort((a, b) => (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? '') || a.id.localeCompare(b.id)),
     archived: archived.map((item) => item.summary).sort((a, b) => b.id.localeCompare(a.id)),

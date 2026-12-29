@@ -11,8 +11,8 @@ describe('answering from All changes', () => {
     expect(canAnswerHere(asking(), 's')).toBe(false);
   });
 
-  it('leaves a tool approval and a failed session to their own chat', () => {
-    expect(canAnswerHere(asking({ awaitsApproval: true }), null)).toBe(false);
+  it('offers it for a permission too, and leaves a failed session to its own chat', () => {
+    expect(canAnswerHere(asking({ hasQuestions: false, awaitsApproval: true }), null)).toBe(true);
     expect(canAnswerHere(asking({ hasQuestions: false }), null)).toBe(false);
   });
 

@@ -475,7 +475,7 @@ export class TargetRepos {
   /** The repos of a change that deploy on push (by target key): the store's own folder for a plain OpenSpec root. */
   deployTargets(scope: Scope, root: string, change: string): RepoTarget[] {
     const modes = this.#deps.settings.deployModes();
-    const picked = scope.openspec?.storeId ? this.selected(scope, change) : [{ kind: 'folder' as const, path: root }];
+    const picked = scope.openspec?.storeId ? this.selected(scope, change) : [{ kind: 'folder' as const, path: scope.path }];
     return picked.filter((target) => modes[repoTargetKey(target)] === 'push');
   }
 
@@ -586,13 +586,14 @@ export class TargetRepos {
   }
 
   #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
-    const self = target.kind === 'folder' && samePath(target.path, root);
+    // The workspace's folder and the change's own checkout of it (homes.ts) are the same repo.
+    const self = target.kind === 'folder' && (samePath(target.path, root) || samePath(target.path, scope.path));
     const known = self ? scope : scopeOfTarget(target, this.#deps.scopes());
     return { target, name: known?.label || repoTargetName(target), self, source: 'change', scope: known, note: null, suggest: known ? null : target };
   }
 
   #selfPlan(scope: Scope, root: string): PlannedTarget {
-    return { target: { kind: 'folder', path: root }, name: scope.label || path.basename(root), self: true, source: 'self', scope, note: null, suggest: null };
+    return { target: { kind: 'folder', path: scope.path }, name: scope.label || path.basename(scope.path), self: true, source: 'self', scope, note: null, suggest: null };
   }
 
   async #row(planned: PlannedTarget, branch: string, change: string, root: string, prs: boolean): Promise<TargetRepo> {

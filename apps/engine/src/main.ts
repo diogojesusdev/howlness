@@ -3,6 +3,7 @@ import { HEADLESS, HeadlessTurns } from './headless.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Scope } from '@howlness/protocol';
 import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
@@ -113,6 +114,9 @@ async function main(): Promise<void> {
   setSecretStore(secrets);
   secrets.applyEnv();
   const scopes = new ScopeStore();
+  /** Where a file of a scope is read: an OpenSpec change's files can be in its own checkout (features/openspec/homes.ts). */
+  let changeFileRoot: ((scope: Scope, file: string) => string) | null = null;
+  const fileRoot = (scope: Scope, file: string): string => changeFileRoot?.(scope, file) ?? scope.path;
   // Every repo or folder has an agent memory (5.1): one small file per scope,
   // shared by its sessions and shown to each of them when it opens.
   const memory = new ScopeMemory();
@@ -863,12 +867,14 @@ async function main(): Promise<void> {
     .get('/api/scopes/:id/file', ({ params, url }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      return readTextFile(scope.path, url.searchParams.get('path') ?? '');
+      const file = url.searchParams.get('path') ?? '';
+      return readTextFile(fileRoot(scope, file), file);
     })
     .get('/api/scopes/:id/referenced-file', ({ params, url }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      return referencedFile(scope.path, url.searchParams.get('path') ?? '', scopes.list());
+      const file = url.searchParams.get('path') ?? '';
+      return referencedFile(fileRoot(scope, file), file, scopes.list(), scope);
     })
     // The Terminal tab: interactive shells in the scope folder. Output and keystrokes go over /terminals/:id.
     .get('/api/terminals/profiles', () => terminals.profiles())
@@ -914,7 +920,7 @@ async function main(): Promise<void> {
       if (typeof input.path !== 'string' || typeof input.content !== 'string') throw new HttpError(400, 'path and content must be strings');
       // Without an etag the write is unconditional, as it always was; with one, a file changed since is refused (409).
       const etag = typeof input.etag === 'string' ? input.etag : undefined;
-      return { ok: true, ...writeTextFile(scope.path, input.path, input.content, { etag, force: input.force === true }) };
+      return { ok: true, ...writeTextFile(fileRoot(scope, input.path), input.path, input.content, { etag, force: input.force === true }) };
     })
     .get('/api/scopes/:id/changes', async ({ params, url }) => {
       const scope = scopes.get(params.id);
@@ -936,7 +942,7 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       const file = url.searchParams.get('path') ?? '';
       if (!file || file.startsWith('/') || file.split(/[\\/]/).includes('..')) throw new HttpError(400, 'path must be inside the folder');
-      return fileDiff(scope.path, file, url.searchParams.get('mode') === 'base' ? 'base' : 'head');
+      return fileDiff(fileRoot(scope, file), file, url.searchParams.get('mode') === 'base' ? 'base' : 'head');
     })
 
     // My Notes: the user's own document. Only this UI writes it; a session can
@@ -1367,7 +1373,7 @@ async function main(): Promise<void> {
   registerSourceControl(server, { scopes, sessions, hosts });
   registerWorkspaceEnvRoutes(server, { scopes, envs, runs });
 
-  registerOpenSpec(server, {
+  const openspec = registerOpenSpec(server, {
     scopes,
     hub,
     settings,
@@ -1385,6 +1391,7 @@ async function main(): Promise<void> {
     prStanding: (host, repo, number, fresh) => hosts.prStanding(host, repo, number, fresh),
     openPrs: (host, repo) => hosts.openPrs(host, repo),
   });
+  changeFileRoot = openspec.fileRoot;
 
   // Agentic hooks: the user's ~/.howlness/customize/agentic-hooks, run at the triggers sessions fire.
   const hooks = HEADLESS ? undefined : registerHooks(server, { hub, sessions, scopes, memory });

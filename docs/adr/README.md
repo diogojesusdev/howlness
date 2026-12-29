@@ -95,6 +95,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Superseded by ADR-0037 | 2026-12-22 |
 | [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Superseded by ADR-0035 | 2026-12-22 |
 | [0034](0034-all-changes-starts-steps-directly.md) | All changes starts next steps directly, one or several at once | Accepted | 2026-12-22 |
+| [0074](0074-each-change-has-its-own-specs-checkout.md) | Each change has its own checkout of the specs repo, from Propose on | Accepted | 2026-12-29 |
+| [0076](0076-agents-manage-the-code-repos-of-a-change.md) | Agents manage the code repos of a change, and Open PR asks for its permission first | Accepted | 2026-12-29 |
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted | 2026-12-22 |
@@ -118,6 +120,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted (superseded in part by ADR-0069) | 2026-12-28 |
 | [0069](0069-auto-approval-second-look.md) | Auto blocks only after a second look, skips plainly read-only commands, and lets the user's own words clear most rules | Accepted | 2026-12-28 |
 | [0072](0072-approvals-see-copilot-files-and-change-worktrees.md) | Approvals see every file a call names, patches included, and trust the worktrees made for a change | Accepted | 2026-12-28 |
+| [0075](0075-agents-know-the-approval-rules-beforehand.md) | Agents are told the approval rules beforehand, and a card says what will happen | Accepted | 2026-12-29 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |

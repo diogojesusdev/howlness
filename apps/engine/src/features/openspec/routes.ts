@@ -4,7 +4,7 @@ import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
 import { listSkills } from '../../skills.js';
-import { findChange, listChanges, listSpecs, readDelta, readSpec, tickTask, writeArtifact } from './changes.js';
+import { findChange, listSpecs, readDelta, readSpec, tickTask, writeArtifact } from './changes.js';
 import { quickArchive } from './archive.js';
 import type { OpenSpecCli } from './cli.js';
 import type { OpenSpecDetector } from './detect.js';
@@ -73,10 +73,11 @@ function stageInput(body: unknown): StageStartInput {
 
 /** The `/api/scopes/:id/openspec/*` routes. Every route 404s when the scope is not an OpenSpec root. */
 export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
-  const rootOf = (id: string): { scope: Scope; root: string } => {
+  /** The scope and the OpenSpec root; with a change, the root that holds that change (its own checkout, homes.ts). */
+  const rootOf = (id: string, change?: unknown): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
     if (!scope) throw new HttpError(404, 'scope not found');
-    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    const root = change === undefined ? scope.openspec?.root ?? deps.detector.rootOf(scope) : deps.detector.changeRoot(scope, change);
     if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
     return { scope, root };
   };
@@ -133,7 +134,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .get(BASE, async ({ params }): Promise<OpenSpecOverview> => {
       const { scope, root } = rootOf(params.id!);
       const schema = readSchema(root);
-      const [lists, specs, cli] = await Promise.all([listChanges(root, schema), listSpecs(root), cliInfo(deps.cli)]);
+      const [lists, specs, cli] = await Promise.all([deps.detector.listChanges(scope, root, schema), listSpecs(root), cliInfo(deps.cli)]);
       const info = deps.detector.info(scope)!;
       await deps.runner.reconcileChangeMasters(scope, root, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
       deps.repos.prune(scope, new Set([...lists.changes.map((change) => change.name), ...lists.archived.map((change) => change.name)]));
@@ -146,21 +147,21 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       return deps.runner.detail(scope, root, readSchema(root), params.change);
     })
     .get(`${BASE}/changes/:change/tasks/:task`, async ({ params }): Promise<TaskRefInfo> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const detail = await deps.runner.detail(scope, root, readSchema(root), params.change);
       const list = detail.taskList;
       const item = list ? findTask(list.items, params.task!) : null;
       if (!list || !item) throw new HttpError(404, `${detail.name} has no task ${params.task}.`);
-      const relative = path.relative(scope.path, path.join(root, ...list.path.split('/'))).replace(/\\/g, '/');
+      const relative = path.relative(scope.path, path.join(rootOf(params.id!).root, ...list.path.split('/'))).replace(/\\/g, '/');
       const inside = relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
       return { change: detail.name, id: params.task!, text: item.text, done: item.done, section: item.section, line: item.line, path: list.path, filePath: inside ? relative : null };
     })
     .get(`${BASE}/changes/:change/delta`, async ({ params, url }) => {
-      const { root } = rootOf(params.id!);
+      const { root } = rootOf(params.id!, params.change);
       return readDelta(root, params.change, url.searchParams.get('path'));
     })
     .get(`${BASE}/specs/:capability`, async ({ params }) => {
@@ -168,9 +169,9 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return readSpec(root, params.capability);
     })
     .put(`${BASE}/file`, async ({ params, body }) => {
-      const { root } = rootOf(params.id!);
+      const { scope } = rootOf(params.id!);
       const input = jsonBody<{ path?: unknown; text?: unknown; etag?: unknown; force?: unknown }>(body);
-      const saved = await writeArtifact(root, input.path, { text: input.text, etag: input.etag, force: input.force === true });
+      const saved = await writeArtifact(deps.detector.fileRoot(scope, String(input.path ?? '')), input.path, { text: input.text, etag: input.etag, force: input.force === true });
       const change = /^openspec\/changes\/(?:archive\/)?([^/]+)\//.exec(saved.path)?.[1] ?? null;
       deps.onWrite(params.id!, change === 'archive' ? null : change);
       return saved;
@@ -183,40 +184,40 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return created;
     })
     .post(`${BASE}/changes/:change/stages/:stage/preview`, async ({ params, body }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       return deps.runner.preview(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
     })
     .post(`${BASE}/changes/:change/stages/:stage`, async ({ params, body }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const session = await deps.runner.start(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
       return { session };
     })
     .post(`${BASE}/changes/:change/change-master`, async ({ params, body }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const opened = await deps.runner.changeMaster(scope, root, readSchema(root), params.change, { prompt: objectBody(body).prompt });
       if (opened.created) deps.notify(params.id!, opened.session.openspec?.change ?? null);
       return opened;
     })
     .get(`${BASE}/changes/:change/checks`, async ({ params }): Promise<ChecksReport> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       return deps.runner.checks(scope, root, readSchema(root), params.change);
     })
     .post(`${BASE}/changes/:change/checks`, async ({ params, body }): Promise<ChecksRunResult> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const raw = objectBody(body);
       const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names });
       if (result.started.length) deps.notify(params.id!, result.started[0]!.openspec?.change ?? null);
       return result;
     })
     .post(`${BASE}/changes/:change/tasks/:line`, async ({ params, body }) => {
-      const { root } = rootOf(params.id!);
+      const { root } = rootOf(params.id!, params.change);
       const raw = objectBody(body);
       const result = await tickTask(root, readSchema(root), params.change, params.line, { done: raw.done, etag: raw.etag });
       deps.onWrite(params.id!, params.change ?? null);
       return result;
     })
     .post(`${BASE}/changes/:change/review-override`, async ({ params, body }) => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const entry = findChange(root, params.change);
       if (!entry) throw new HttpError(404, `No change named ${params.change}`);
       const scopeSettings = deps.state.setReviewOverride(scope.id, entry.name, objectBody(body).on !== false);
@@ -261,11 +262,11 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return globalStageSettings(backend);
     })
     .get(`${BASE}/changes/:change/log`, async ({ params }): Promise<ChangeLog> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       return deps.changeLog(scope, root, params.change);
     })
     .post(`${BASE}/changes/:change/archive`, async ({ params }): Promise<QuickArchiveResult> => {
-      const { scope, root } = rootOf(params.id!);
+      const { scope, root } = rootOf(params.id!, params.change);
       const result = await quickArchive({ runner: deps.runner, cli: deps.cli }, scope, root, readSchema(root), params.change);
       if (result.ok) deps.onWrite(params.id!, null);
       deps.notify(params.id!, result.change);
@@ -291,9 +292,9 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return deps.versions.updateCli(root, objectBody(body).confirm === true);
     })
     .post(`${BASE}/validate`, async ({ params, body }) => {
-      const { root } = rootOf(params.id!);
       const input = (body && typeof body === 'object' ? body : {}) as { change?: unknown };
       const asked = typeof input.change === 'string' && input.change.trim() ? input.change.trim() : null;
+      const { root } = rootOf(params.id!, asked ?? undefined);
       if (asked === null) return deps.cli.validate(root, null);
       // Resolve the change as the workspace names it: an active change by id, an archived one by its plain name or its
       // dated folder id. The CLI validates it under its plain name, so the report names the change the user picked and

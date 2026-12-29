@@ -348,7 +348,7 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await startSession(page, '[tool] run something', 'Allow reads');
   const approval = page.locator('.hl-approval');
   await expect(approval).toBeVisible({ timeout: 30_000 });
-  await expect(approval).toContainText('bash');
+  await expect(approval).toContainText('echo');
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await waitForAssistant(page, 'tool call finished');
   await page.locator('.hl-chapter-head').click();

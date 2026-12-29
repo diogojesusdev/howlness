@@ -7,13 +7,25 @@ import type { OpenSpecInfo, OpenSpecSessionTag } from '@howlness/protocol';
  * through `SessionHost.addPromptContributor` (see index.ts).
  */
 
-export function openspecGuidance(info: OpenSpecInfo, tag: OpenSpecSessionTag): string {
+/** Where a change's sessions work: `root` is its own checkout when `shared` (the workspace's folder) is set. */
+export interface ChangePlace extends OpenSpecInfo {
+  shared?: string;
+}
+
+/** What to commit where, for the sessions that may commit. */
+const commitRule = (info: ChangePlace, change: string): string => (info.shared
+  ? `This change has its own checkout of the specs repo: ${info.root}, on the change's own branch. Work and commit only there and do not switch its branch. The workspace's folder ${info.shared} is for reading: other changes are planned from it. `
+  : 'This folder is shared by every change of the workspace. ')
+  + `When you commit specs, add openspec/changes/${change}/ (and the main specs you synced) by path, never \`git add -A\` or \`git add .\`: files of another change must not end up in your commit.`;
+
+export function openspecGuidance(info: ChangePlace, tag: OpenSpecSessionTag): string {
   const folder = `openspec/changes/${tag.change}/`;
   return [
     `This session works on the OpenSpec change "${tag.change}"${tag.stage ? ` (stage: ${tag.stage})` : ''}`
       + ` in ${info.storeId ? `the planning store "${info.storeId}"` : 'this folder'}, rooted at ${info.root}.`,
     `The change lives in ${folder}; the main specs in openspec/specs/. The workflow schema is ${info.schema ?? 'the default one (spec-driven)'}: write its artifacts in the order the schema declares.`,
     `Do not rename or move ${folder}: only the Archive stage moves it to openspec/changes/archive/.`,
+    commitRule(info, tag.change),
     'When review.md exists, keep its `VERDICT:` and `CHANGES_APPLIED:` lines true: the app reads them to decide when Apply can start.',
     'Tick a task in tasks.md (`- [x]`) only when it is done and verified; the app shows the checklist to the user.',
     info.storeId
@@ -96,7 +108,7 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
  * `workspaceMasterInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */
-export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean; archived?: boolean; ask?: boolean } = { tools: true }): string {
+export function changeMasterInstruction(info: ChangePlace, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean; archived?: boolean; ask?: boolean } = { tools: true }): string {
   const askLine = options.ask === false ? 'ask them in your reply' : 'use ask_user';
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const archived = options.archived === true;
@@ -113,6 +125,10 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
       ? 'Your own work is read-only: reading the change, the specs and the repository state, and answering the user. This change is archived, so nothing in it changes any more; never edit files, never commit, push or open a pull request. Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, ${askLine}.'
       : 'Your own work is read-only: reading the change, the specs and the repository state, and answering the user. You never edit files, never commit, push or open a pull request, and never do the work yourself as a fallback: anything that changes something goes to the stage session that does it, runbooks and env.json included (the Local env and K8s env stages are theirs). '
         + 'Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, ${askLine}.',
+    archived ? '' : `WHERE THE WORK HAPPENS: ${info.shared
+      ? `this change has its own checkout of the specs repo, ${info.root}, on its own branch, and your session and every stage session of the change start in it. The workspace's folder ${info.shared} does not have these files until the pull request is merged, so read the change here, not there.`
+      : 'this change lives in the workspace\'s own folder, which other changes may share, so a stage commits only its own files.'} `
+      + 'The code is never edited there: each code repo of the change has a worktree of its own on the change\'s branch, made when a code stage starts, and openspec_status names each path. So this change can run next to others: do not wait for another change, and do not ask a stage to switch branches, stash or copy files between folders. Use those paths in the notes you give a stage.',
     options.jira
       ? `This session has the Jira MCP tools (mcp-atlassian): read the Jira issue behind a key the user gives, or behind one the change is named after, with jira_get_issue before you decide what needs doing, and read a linked Confluence page with confluence_get_page. Read only: write to Jira or Confluence when the user asks.`
       : '',

@@ -6,7 +6,7 @@
  */
 import { store } from '../store.svelte';
 import { api } from '../api';
-import type { SessionSummary } from '@howlness/protocol';
+import { postStage } from './stageStart';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import type { BoardRow } from './board';
@@ -32,7 +32,7 @@ const startable = $derived(rows.filter(canStart));
 const what = $derived(startable.map((row) => `${row.name}: ${row.next!.text}`).join('\n'));
 
 const startApi: BoardStartApi = {
-  stage: async (change, stage) => (await api.post<{ session: SessionSummary }>(`/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}`, {})).session,
+  stage: (change, stage) => postStage(api, scopeId, change, stage, {}),
   checks: (change, names) => runChecks(scopeId, change, names),
 };
 
