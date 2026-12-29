@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
 import { chapterRows, toChapters, type Chapter, type ThreadEntry } from './chapters';
+import { groupNotifications } from './notifications';
+import { withoutInternalTurns } from './internalTurns';
+import { emptyPlanState, planAfter, planBeforeUsers, planStep } from './planState';
 import { groupTimeline } from './processGroups';
 
 let n = 0;
@@ -96,5 +99,66 @@ describe('toChapters', () => {
   it('handles a live Copilot turn: one note per call', () => {
     const entries = run([user(), say('I’m running the cart check first to capture the failure.'), tool('bash', { command: 'node x', description: 'Run the cart check' }), say('I’m fixing the cart total.'), tool('edit', { patch: '' }), say('Fixed `src/cart.mjs`.')]);
     expect(chapters(entries).map((chapter) => chapter.title)).toEqual(['Running the cart check first to capture the failure', 'Fixing the cart total']);
+  });
+});
+
+describe('chapter titles and the plan', () => {
+  const todos = (...steps: Array<[string, 'pending' | 'in_progress' | 'completed']>) => tool('todo_write', { todos: steps.map(([content, status]) => ({ content, status })) });
+  const tick = (args: object) => tool('todo_tick', args);
+  const notice = (): TimelineItem => user({ from: 'app', sender: { sessionId: 's2', title: 'Aggregator' }, text: 'howlness: the session finished' });
+  /** What ChatView does: fold the notification and internal turns, but read the plan from everything. */
+  const thread = (items: TimelineItem[], withPlans = true) => {
+    const shown = withoutInternalTurns(groupNotifications(items).items);
+    return chapters(toChapters(groupTimeline(shown, false, true), '', withPlans ? planBeforeUsers(items) : undefined)).map((chapter) => chapter.title);
+  };
+  const plain = chapters(run([user(), tool('grep', { pattern: 'market' }), tool(), say('Yes.')]))[0].title;
+  const followUp = (): TimelineItem[] => [user({ text: 'is that possible?' }), tool('grep', { pattern: 'market' }), tool(), say('Yes.')];
+
+  it('does not title a later question with a step a folded notification turn finished', () => {
+    const items = [user(), say("I'll push the aggregator changes."), todos(['Commit and push aggregator changes', 'in_progress']), tool('bash'), notice(), tick({ step: 1, status: 'completed' }), tool('set_goal', { objective: 'Push', status: 'done' }), say('Pushed it.'), ...followUp()];
+    expect(thread(items, false).at(-1)).toBe('Commit and push aggregator changes');
+    expect(thread(items).at(-1)).toBe(plain);
+    expect(thread(items)[0]).toBe('Push the aggregator changes');
+  });
+
+  it('does the same for a hidden internal turn', () => {
+    const items = [user(), say("I'll fix the cart."), todos(['Fix the cart', 'in_progress']), tool('edit'), say('Done.'), user({ from: 'internal', text: '' }), todos(['Fix the cart', 'completed']), ...followUp()];
+    expect(thread(items, false).at(-1)).toBe('Fix the cart');
+    expect(thread(items).at(-1)).toBe(plain);
+  });
+
+  it('does not repeat a step an earlier turn already titled, until the plan moves to it again', () => {
+    const first = [user(), todos(['Find the bug', 'in_progress'], ['Fix it', 'pending']), tool(), say('Found it.')];
+    expect(thread([...first, ...followUp()])).toEqual(['Find the bug', plain]);
+    expect(thread([...first, user(), tick({ step: 2, status: 'in_progress' }), tool(), say('ok')])).toEqual(['Find the bug', 'Fix it']);
+    expect(thread([...first, user(), tick({ step: 2, status: 'in_progress' }), tool(), tick({ step: 1, status: 'in_progress' }), tool(), say('ok')])).toEqual(['Find the bug', 'Fix it', 'Find the bug']);
+  });
+
+  it('titles with the steps a set_goal call carries, and not once it is done or cleared', () => {
+    const goal = (extra: object) => tool('set_goal', { objective: 'Ship the fix', ...extra });
+    const steps = { todos: [{ content: 'Write the fix', status: 'in_progress' }, { content: 'Run checks', status: 'pending' }] };
+    expect(thread([user(), goal(steps), tool(), say('ok')])).toEqual(['Write the fix']);
+    expect(thread([user(), goal(steps), tool(), say('ok'), user(), goal({ status: 'done' }), tool(), say('ok'), ...followUp()]).at(-1)).toBe(plain);
+    expect(thread([user(), goal(steps), tool(), say('ok'), user(), tool('set_goal', { objective: '' }), ...followUp()]).at(-1)).toBe(plain);
+    // New steps written after the goal ended are the plan again.
+    expect(thread([user(), goal({ ...steps, status: 'done' }), user(), todos(['Next job', 'in_progress']), tool(), say('ok')])).toEqual(['Next job']);
+  });
+
+  it('follows the engine: a step in progress takes the marker, a finished one passes it on, a refused call changes nothing', () => {
+    const state = (...calls: TimelineItem[]) => calls.reduce((current, call) => planAfter(current, call as Extract<TimelineItem, { kind: 'tool' }>), emptyPlanState());
+    const list = todos(['A', 'in_progress'], ['B', 'pending'], ['C', 'pending']);
+    const moved = state(list, tick({ step: 3, status: 'in_progress' }));
+    expect(moved.todos.map((todo) => todo.status)).toEqual(['pending', 'pending', 'in_progress']);
+    expect(planStep(state(list, tick({ step: 1, status: 'completed' })))).toBe('B');
+    expect(planStep(state(list, tick({ content: 'A', status: 'completed' }), tick({ step: 2, status: 'completed' })))).toBe('C');
+    expect(planStep(state(list, tick({ step: 1, status: 'completed', advance: false })))).toBe('');
+    expect(planStep(state(list, tick({ step: 1, status: 'completed' }), tick({ step: 2, status: 'completed' }), tick({ step: 3, status: 'completed' })))).toBe('');
+    // An unknown step, a missing status, a failed call and an unreadable list leave the plan as it was.
+    expect(state(list, tick({ step: 9, status: 'completed' }))).toEqual(state(list));
+    expect(state(list, tick({ step: 1 }))).toEqual(state(list));
+    expect(state(list, tool('todo_tick', { step: 1, status: 'completed' }, false))).toEqual(state(list));
+    expect(state(list, tool('todo_write', {}))).toEqual(state(list));
+    // Only the first step in progress of a written list stays so.
+    expect(state(todos(['A', 'in_progress'], ['B', 'in_progress'])).todos.map((todo) => todo.status)).toEqual(['in_progress', 'pending']);
   });
 });

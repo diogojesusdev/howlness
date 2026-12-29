@@ -4,7 +4,7 @@ import { readNote, withoutDecisions, type AgentNote, type Decision } from './age
 import { isBookkeeping, runMs, type TimelineEntry } from './processGroups';
 import { talkKind } from './sessionTalk';
 import { stepsSummary } from './stepText';
-import { todoLines, type TodoLine } from './toolText';
+import { emptyPlanState, planAfter, planStep, planToolOf, type PlanState } from './planState';
 
 /**
  * The session log as chapters (ADR-0067): the steps between two of the agent's notes are one chapter, titled with what
@@ -74,19 +74,6 @@ function noteOf(item: Note): AgentNote {
   return note;
 }
 
-const planTool = (item: ToolItem): 'todo_write' | 'todo_tick' | null => /(todo_write|todo_tick)$/.exec(item.name)?.[1] as 'todo_write' | 'todo_tick' ?? null;
-
-/** The plan after a call to a plan tool. */
-function planAfter(todos: TodoLine[], item: ToolItem): TodoLine[] {
-  const tool = planTool(item);
-  if (tool === 'todo_write') return todoLines(item.args);
-  if (tool !== 'todo_tick') return todos;
-  const args = (item.args ?? {}) as { step?: unknown; content?: unknown; status?: unknown };
-  const status = args.status === 'in_progress' || args.status === 'pending' ? args.status : 'completed';
-  return todos.map((todo, index) => (args.step === index + 1 || (typeof args.content === 'string' && args.content.trim() === todo.content) ? { ...todo, status } : todo));
-}
-const planStep = (todos: TodoLine[]): string => todos.find((todo) => todo.status === 'in_progress')?.content ?? '';
-
 /** What a run without steps holds, for its one quiet line. */
 function asideTitle(items: readonly TimelineItem[]): string {
   const hooks = items.filter((item) => item.kind === 'hook').length;
@@ -96,12 +83,17 @@ function asideTitle(items: readonly TimelineItem[]): string {
 
 const at = (entry: TimelineEntry | undefined): TimelineItem | undefined => (entry?.kind === 'item' ? entry.item : entry?.items[0]);
 
-export function toChapters(entries: readonly TimelineEntry[], root = ''): ThreadEntry[] {
+/**
+ * `plans` is the plan before each user message, read from the whole timeline (`planBeforeUsers`): the entries are what
+ * the thread shows, and what it folds away (notification and internal turns) may have finished the plan.
+ */
+export function toChapters(entries: readonly TimelineEntry[], root = '', plans?: ReadonlyMap<string, PlanState>): ThreadEntry[] {
   const out: ThreadEntry[] = [];
-  let todos: TodoLine[] = [];
+  let plan = emptyPlanState();
   /** The newest finished chapter of the turn: the one the next note's finding is about. */
   let last: Chapter | Talk | null = null;
-  let planned = new Set<string>();
+  /** The plan steps a chapter was already titled with: a step is not the title of a later turn unless it became the step again. */
+  const planned = new Set<string>();
 
   const split = (entry: ProcessEntry, next: TimelineItem | undefined) => {
     let items = entry.items;
@@ -168,7 +160,7 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
     };
     let notes: Note[] = [];
     const open = (id: string): Chapter => {
-      const step = planStep(todos);
+      const step = planStep(plan);
       const title = step && !planned.has(step) ? step : '';
       if (title) planned.add(title);
       notes = [];
@@ -212,16 +204,21 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
         return;
       }
       if (item.kind === 'tool') {
-        if (planTool(item)) {
-          const before = planStep(todos);
-          todos = planAfter(todos, item);
-          const step = planStep(todos);
-          if (step && step !== before && hasSteps(current)) close(item);
+        if (planToolOf(item)) {
+          const before = planStep(plan);
+          plan = planAfter(plan, item);
+          const step = planStep(plan);
+          if (step && step !== before) {
+            // A step that became the one in progress again is the plan's news, even if an earlier chapter carried it.
+            planned.delete(step);
+            if (hasSteps(current)) close(item);
+          }
         }
         add(current ?? open(item.id), item);
-        if (current && !(current as Chapter).title && planStep(todos) && !planned.has(planStep(todos))) {
-          (current as Chapter).title = planStep(todos);
-          planned.add(planStep(todos));
+        const step = planStep(plan);
+        if (current && !(current as Chapter).title && step && !planned.has(step)) {
+          (current as Chapter).title = step;
+          planned.add(step);
         }
         return;
       }
@@ -238,7 +235,10 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
 
   entries.forEach((entry, index) => {
     if (entry.kind === 'item') {
-      if (entry.item.kind === 'user') { last = null; planned = new Set(); }
+      if (entry.item.kind === 'user') {
+        last = null;
+        plan = plans?.get(entry.item.id) ?? plan;
+      }
       out.push(entry);
       return;
     }

@@ -23,6 +23,7 @@ import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
 import { toChapters, type Chapter } from '../chapters';
+import { planBeforeUsers } from '../planState';
 import { groupTimeline } from '../processGroups';
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow, rememberTop, savedTop } from '../followState.svelte';
@@ -250,7 +251,9 @@ const askFor = (itemId: string): Question[] => askCards.askFor.get(itemId) ?? []
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
 // The work between a prompt and its answer, as titled chapters. A chapter opens and folds only by its own head.
-const entries = $derived(toChapters(groupTimeline(visibleTimeline, visibleTurnRunning, true), toolRoot));
+// The plan is read from the whole timeline: the turns the thread folds away may have ticked it off.
+const plans = $derived(planBeforeUsers(store.timeline));
+const entries = $derived(toChapters(groupTimeline(visibleTimeline, visibleTurnRunning, true), toolRoot, plans));
 /** What other sessions answered to the messages this one sent. */
 const answers = $derived(talkAnswers(store.timeline));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
