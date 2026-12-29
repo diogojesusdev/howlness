@@ -215,8 +215,8 @@ the thing being read get emphasis.
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
-- **An OpenSpec workspace opens on All changes; OpenSpec Overview beside it is the change graph** (ADR-0077, ADR-0037). A tab the
-  user explicitly picked stays selected for that workspace.
+- **An OpenSpec workspace opens on OpenSpec Overview, the change graph** (ADR-0098, ADR-0037). There is no list of all open
+  changes: people work on one change at a time. A tab the user explicitly picked stays selected for that workspace.
 - **An empty OpenSpec workspace asks one question.** No change and no session that ran: the Workspace Master's chat shows "What do
   you want to change?" over its composer, and the side panel, active-change label and other views wait (the views in More) until there is
   work (`openspec/firstStart.ts`).
@@ -233,15 +233,8 @@ the thing being read get emphasis.
 - **A stage name carries one plain sentence** wherever it can be started (`openspec/stageLines.ts`). A new built-in stage needs one.
 - **Optional tools do not warn.** A missing Jira address is marked only for a workspace that uses Jira.
 - **After the user's own Stop, Continue is the last thing in the chat** until they write something else.
-- **All changes says what needs you across changes.** The All changes tab lists every open
-  change once, grouped by who moves it next: Needs you (a question, a tool to allow, a failure), Working, Ready for the
-  next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
-  the change in OpenSpec Overview. The count of sessions waiting for the user is on this tab, since it is about all changes.
-  A question that arrives while the user reads this tab never switches the panel to another tab. Opening it reads fresh
-  progress without waiting for the OpenSpec CLI check. A live refresh keeps the rows visible with an “Updating…” label.
-- **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
-  prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
-  header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
+- **What waits for you in another change shows in the rail and in the top bar's Needs you** (ADR-0098). A question from
+  another change never opens the side panel or switches its tab.
 - **In an OpenSpec workspace the branch picker is the only way to switch the active change** (ADR-0082, which supersedes
   ADR-0021). The header reads name, `openspec` tag, branch picker, then a quiet, non-interactive label with the
   active change's title (bold, cut with an ellipsis before it crowds the tabs, step in faint text, name and step in
@@ -256,18 +249,10 @@ the thing being read get emphasis.
   in the top bar. Opening a session never switches the branch (ADR-0064); it only shows the change that session works on.
 - **Archived changes are not offered in the UI.** No picker, list or fallback shows an archived change as the active
   one; after the last open change of a branch is archived the views say "No open change". The engine, the CLI and
-  sessions still read and archive them.- **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
-  change's sessions at once, since the row can start again. Stop all, in the group's header line, asks first
-  (`confirmAction`) with the count of sessions and changes.
-- **A question can be answered from the list.** In All changes, Answer opens the chat's own question card under the row,
-  one at a time, with the same draft as in the session. A tool approval has only Open, because
-  whether to allow it depends on the work around it.
+  sessions still read and archive them.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot
   with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
   parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.
-- **One message can go to several changes.** Tell changes…, at the top of All changes, opens a box with a tick per
-  open change (the one on screen ticked) and sends to each one's Change Master, queued when it is working. Closing it
-  keeps the text, and a change that could not be told stays ticked with the reason.
 - **A step's trouble is visible before hover or click.** In OpenSpec Overview, missing, stale, failed or blocked work
   puts one compact mark above the step's dot — above its label on the trunk, where the label sits over the dot: code
   checks summarize the checks that need attention in Checks' own glyphs (○ not run, ↻ out of date, ✗ failed), and a
@@ -567,7 +552,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   Session artifacts what the open session published.
 - **The side panel appears only when it has something to show.** A folder workspace has no side panel (and no collapsed
   strip) until its open session publishes an artifact or a link opens one in the panel; its remembered open state and
-  picked tab apply when it appears. An OpenSpec workspace with work in it keeps the panel for All changes and OpenSpec Overview, with
+  picked tab apply when it appears. An OpenSpec workspace with work in it keeps the panel for OpenSpec Overview, with
   the Session artifacts tab only when the open session has something in it. Workspace artifacts stay in the Workspace
   artifacts view (ADR-0049).
 - **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.

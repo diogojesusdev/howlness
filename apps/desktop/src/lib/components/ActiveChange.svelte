@@ -28,7 +28,7 @@ const change = $derived(view.id ? changes?.find((item) => item.id === view.id) ?
     <span class="hz-active-title" data-tip={`${change.title}\n${change.name} · ${change.step}: ${change.label}`}>{change.title}</span>
     <span class="hz-active-step">{change.label}</span>
   {:else if view.kind === 'several'}
-    <span class="hz-active-state" data-tip="Open the change you want in All changes or the rail">{view.ids.length} open changes{view.branch ? ` on ${view.branch}` : ''}</span>
+    <span class="hz-active-state" data-tip="Pick the change you want in OpenSpec Overview or the rail">{view.ids.length} open changes{view.branch ? ` on ${view.branch}` : ''}</span>
   {:else}
     <span class="hz-active-state">No open change{view.branch ? ` on ${view.branch}` : ''}</span>
   {/if}

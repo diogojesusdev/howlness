@@ -1,8 +1,7 @@
 <script lang="ts">
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
- * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
- * carrying the count of sessions that wait for the user) and Session artifacts (when this session has something for it:
+ * same change drawn as a graph, the first tab and the default; ADR-0098), Session artifacts (when this session has something for it:
  * its own artifacts or one opened here from a link), Sub-agents (every sub-agent of this session, to follow, stop and write
  * to; ADR-0085) and Running (its background commands, ADR-0054) are
  * the tabs of it, so one body shows at a time and a collapsed
@@ -12,13 +11,11 @@
  * The panel exists only when there is something in it: no tab, no sidebar and no column (the chat takes the width
  * back; ADR-0049). Both bodies stay mounted (the inactive one is hidden), so switching tabs keeps the change overview
  * and the artifact reader as they were. Open state and the picked tab are remembered per workspace
- * (`lib/rightPanel.ts`); what the user asked to see is followed here: a publish that asks to be shown, a link to an artifact, a change that started waiting for an
- * answer.
+ * (`lib/rightPanel.ts`); what the user asked to see is followed here: a publish that asks to be shown, a link to an artifact.
  */
 import type { RepoArtifact } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
-import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
 import { workRows } from '../runningWork';
 import { sessionArtifactList } from '../sessionArtifacts';
@@ -30,7 +27,6 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
-import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import RunningWork from './RunningWork.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
@@ -91,13 +87,8 @@ let revealAgent = $state<{ key: string } | null>(null);
 const sideChat = $derived(sessionId ? store.sideSessions[sessionId] ?? null : null);
 const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, subagents: agents.length > 0, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
-const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex, store.sessionId));
-const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
 const unseen = $derived(unseenCount(list, seen));
 
-const needsBadge = $derived(needsTotal > 0
-  ? { text: String(needsTotal), title: `${needsTotal} session${needsTotal === 1 ? '' : 's'} wait for your answer`, tone: 'warn' }
-  : undefined);
 /** What the artifacts tab has for the user: how many are new, else how many there are. */
 const artifactsBadge = $derived(list.length > 0
   ? (unseen > 0
@@ -202,27 +193,6 @@ $effect(() => {
   show('artifacts');
 });
 
-// A change that just started waiting for the user is what this workspace is about: bring All changes forward. What
-// already waited when the workspace opened is not an event — it is on the tab's badge, and the panel keeps the open
-// state the user left it in. So the first look at a workspace (and a load before the session list has arrived) only
-// sets the baseline.
-let needingFor: string | null = null;
-let needing = new Set<string>();
-$effect(() => {
-  const id = scopeId;
-  if (!store.app) return;
-  const changes = [...needs.keys()];
-  const before = needing;
-  const first = id !== needingFor;
-  needingFor = id;
-  needing = new Set(changes);
-  if (first || !openspec) return;
-  if (!changes.some((change) => !before.has(change))) return;
-  // All changes shows it with the way to answer, and the Overview may be about another change: leave the reader there.
-  if (open && (active === 'changes' || active === 'graph')) return;
-  show('changes');
-});
-
 function seenNow(artifact: RepoArtifact): void {
   seen = markSeen(seen, artifact, store.repoArtifacts);
   writeSeen(currentScope, seen);
@@ -232,10 +202,9 @@ function seenNow(artifact: RepoArtifact): void {
 {#snippet maximize()}
   <IconButton quiet icon="maximize-2" label="Open the Workspace artifacts tab (everything this workspace's sessions published)" onclick={() => (store.scopeView = 'repoArtifacts')} />
 {/snippet}
-<!-- Collapsed, one strip says what the whole panel has for the user: what needs an answer, and what is new. -->
+<!-- Collapsed, one strip says what the whole panel has for the user: what is new, what runs and which sub-agent asks. -->
 {#snippet edge()}
   <span class="rp-edge">
-    {#if needsTotal > 0}<Chip variant="count" tone="warn" title={`${needsTotal} session${needsTotal === 1 ? '' : 's'} in this workspace wait for your answer`}>{needsTotal}</Chip>{/if}
     {#if list.length > 0}
       <span class="rp-count" title={`${list.length} artifact${list.length === 1 ? '' : 's'} published in this session${unseen ? `, ${unseen} new` : ''}`}>{list.length}</span>
       {#if unseen > 0}<span class="rp-dot" aria-label={`${unseen} new`}></span>{/if}
@@ -248,8 +217,6 @@ function seenNow(artifact: RepoArtifact): void {
 {#snippet body(tabId: string)}
   {#if tabId === 'graph'}
     <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
-  {:else if tabId === 'changes'}
-    <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
   {:else if tabId === 'side'}
     {#if store.sessionId}{#key store.sessionId}<SideChat parentId={store.sessionId} />{/key}{/if}
   {:else if tabId === 'subagents'}
@@ -265,7 +232,6 @@ function seenNow(artifact: RepoArtifact): void {
   <SideDock>
     <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
       tabs={[
-        ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
         ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),

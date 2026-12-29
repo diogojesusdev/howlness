@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChangeDetail } from '@howlness/protocol';
-import { openspecPanel, pickChange, showGraph, showOverview } from './change-picker';
+import { openspecPanel, pickChange, showGraph } from './change-picker';
 import { newSessionFromRail } from './rail-new';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -40,52 +40,6 @@ async function openScope(page: Page, name: string): Promise<void> {
   await scope.click();
   await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
-
-test('All changes opens with fresh rows and marks live refreshes', async ({ page }, testInfo) => {
-  const root = path.join(path.dirname(workspace), `board-fresh-store-${testInfo.retry}`);
-  fs.cpSync(fixture, root, { recursive: true });
-  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await openScope(page, path.basename(root));
-
-  const tab = page.getByRole('tab', { name: /^All changes/ });
-  const board = page.getByRole('tabpanel', { name: /^All changes/ });
-  const proposal = path.join(root, 'openspec', 'changes', 'add-dark-mode', 'proposal.md');
-  const original = fs.readFileSync(proposal, 'utf8');
-  const rename = (title: string) => fs.writeFileSync(proposal, original.replace(/^# .+$/m, `# ${title}`));
-  const overview = new RegExp(`/api/scopes/${scope.id}/openspec$`);
-  let pause: Promise<void> | undefined;
-  await page.route(overview, async (route) => { await pause; await route.continue(); });
-  async function whileOverviewWaits(act: () => Promise<void>) {
-    const gate = Promise.withResolvers<void>();
-    pause = gate.promise;
-    try {
-      await act();
-    } finally {
-      pause = undefined;
-      gate.resolve();
-    }
-  }
-
-  await expect(board.getByRole('button', { name: /Add a dark mode/ })).toBeVisible();
-  await showOverview(page);
-  await whileOverviewWaits(async () => {
-    rename('New title while away');
-    await tab.click();
-    await expect(board.getByText('Loading the changes…')).toBeVisible();
-    await expect(board.getByRole('button', { name: /Add a dark mode/ })).toHaveCount(0);
-  });
-  await expect(board.getByRole('button', { name: /New title while away/ })).toBeVisible();
-  await expect(board.getByRole('region', { name: 'Ready for the next step' })).toBeVisible();
-
-  await whileOverviewWaits(async () => {
-    rename('New title during a refresh');
-    await expect(board.getByText('Updating…')).toBeVisible();
-    await expect(board.getByRole('button', { name: /New title while away/ })).toBeVisible();
-  });
-  await expect(board.getByRole('button', { name: /New title during a refresh/ })).toBeVisible();
-  await expect(board.getByText('Updating…')).toHaveCount(0);
-});
 
 test('a check picked in Next steps starts a Checks session, not a stage prompt', async ({ page }, testInfo) => {
   const root = path.join(path.dirname(workspace), `next-check-store-${testInfo.retry}`);

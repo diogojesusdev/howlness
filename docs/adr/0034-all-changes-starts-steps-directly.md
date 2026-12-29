@@ -1,6 +1,6 @@
 # ADR-0034: All changes starts next steps directly, one or several at once
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0098
 - **Date:** 2026-12-22
 - **Sources:** the user's request of 2026-12-22: "trigger multiple things at once and then control them", "easily either
   fix it via simple few-click actions or delegate to a session in the change", with the choice of improvements left to the

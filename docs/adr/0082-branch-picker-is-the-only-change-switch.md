@@ -1,6 +1,6 @@
 # ADR-0082: In an OpenSpec workspace the branch picker is the only way to switch the active change
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0098)
 - **Date:** 2026-12-29
 - **Sources:** the user's request and choices in the session of 2026-12-29: the OpenSpec top bar "sharing all of
   those buttons is very confusing/cluttered"; "remove the openspec change selector in the UI. only show the branch

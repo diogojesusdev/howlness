@@ -37,6 +37,9 @@ the screens, gates, sessions and questions are real, what the agents write is no
 
 ## The improvements, compared
 
+> The All changes tab (improvements 5 to 9) was removed on 2026-12-29: see ADR-0098. The table is kept as the record of the
+> comparison.
+
 Clicks are counted from any session of the workspace; opening the All changes tab is one of them.
 
 | # | Improvement | Before | After |

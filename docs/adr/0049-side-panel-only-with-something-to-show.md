@@ -1,6 +1,6 @@
 # ADR-0049: The side panel appears only when it has something to show
 
-- **Status:** Accepted (superseded in part by ADR-0077)
+- **Status:** Accepted (superseded in part by ADR-0077 and ADR-0098)
 - **Date:** 2026-12-26
 - **Sources:** user report of 2026-12-26 ("The session artifacts tab seems to always show when i open a session. I don't like that!") and their choice to hide the empty panel until the session has something to show; commit `5f515187` gave the Session artifacts tab its unconditional place in every workspace; `61b14436` and `5e45edc7` are the earlier state.
 

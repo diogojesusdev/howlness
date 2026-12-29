@@ -16,8 +16,8 @@ const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\
 export const activeScope = (page: Page): Locator =>
   page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
 
-/** The OpenSpec Overview column of the Sessions tab: where the picked change shows (the progress column is hidden). */
-export const openspecPanel = (page: Page): Locator => page.getByRole('tabpanel', { name: 'OpenSpec Overview' });
+/** The OpenSpec Overview column of the Sessions tab, by its id: alone in the panel it has no tab to be named by. It is where the picked change shows (the progress column is hidden). */
+export const openspecPanel = (page: Page): Locator => page.locator('#right-panel-pane-graph');
 
 /** Every change group of the active workspace, in rail order ("Other", the untagged sessions, included). */
 export const changeGroups = (page: Page): Locator => activeScope(page).locator('.hz-change-main, .hz-group-head');
@@ -50,10 +50,12 @@ export async function showChangeGroups(page: Page): Promise<void> {
   await expect(changeGroups(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
-/** Brings the side panel's OpenSpec Overview tab forward: a workspace opens on All changes. */
+/** Brings the side panel's OpenSpec Overview tab forward, when another one was picked. */
 export async function showOverview(page: Page): Promise<void> {
+  await expect(openspecPanel(page)).toBeAttached();
   const tab = page.getByRole('tab', { name: /^OpenSpec Overview/ });
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  // It is the panel's only view until the session has artifacts, a side chat, sub-agents or commands: no tab row then.
+  if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
 }
 
 /** Waits for the change graph, which is all OpenSpec Overview shows (ADR-0037). */
@@ -68,8 +70,7 @@ export async function showGraph(page: Page): Promise<void> {
  * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
 export async function pickChange(page: Page, name: string): Promise<void> {
-  // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on All
-  // changes (ADR-0077); the picked change is drawn in the tab beside it.
+  // The column only exists in the Sessions tab, and that is where the pick shows.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
   await showChangeGroups(page);
   const group = changeGroup(page, name);

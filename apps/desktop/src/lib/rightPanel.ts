@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts' | 'side' | 'subagents' | 'running';
+export type PanelTab = 'openspec' | 'graph' | 'artifacts' | 'side' | 'subagents' | 'running';
 
 /** Which tabs a workspace and its open session give the panel. */
 export interface PanelLayout {
@@ -25,9 +25,8 @@ export interface PanelLayout {
 }
 
 /**
- * The tabs to show, in order: All changes first (an OpenSpec workspace: every open change and what it waits for), then
- * OpenSpec Overview (one change drawn as a branch per code repo), then the session artifacts when this session
- * has something for that tab, then Sub-agents when it has any, then Running when it has background commands (ADR-0085).
+ * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: one change drawn as a branch per code repo;
+ * ADR-0098), then the session artifacts when this session has something for that tab, then Sub-agents when it has any, then Running when it has background commands (ADR-0085).
  * A plain folder with none of it has no tabs, so the panel (and its column) is
  * not there at all and the chat takes the width (ADR-0049).
  *
@@ -35,7 +34,7 @@ export interface PanelLayout {
  * state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  const tabs: PanelTab[] = layout.openspec ? ['changes', 'graph'] : [];
+  const tabs: PanelTab[] = layout.openspec ? ['graph'] : [];
   if (layout.artifacts) tabs.push('artifacts');
   if (layout.side) tabs.push('side');
   if (layout.subagents) tabs.push('subagents');
@@ -43,7 +42,7 @@ export function panelTabs(layout: PanelLayout): PanelTab[] {
   return tabs;
 }
 
-/** The tab shown when this workspace has none picked: the first one there is, All changes in an OpenSpec workspace (ADR-0077). */
+/** The tab shown when this workspace has none picked: the first one there is, OpenSpec Overview in an OpenSpec workspace (ADR-0098). */
 export function defaultTab(tabs: PanelTab[]): PanelTab | null {
   return tabs[0] ?? null;
 }
@@ -66,7 +65,7 @@ export interface PanelState {
 }
 
 const PREFIX = 'howlness.rightPanel.v4.';
-/** Before All changes became the landing view: only whether the panel was open is taken over, the tab was the old default. */
+/** The key before v4: only whether the panel was open is taken over, the tab was the old default. */
 const V3_PREFIX = 'howlness.rightPanel.v3.';
 /** What the OpenSpec progress column alone used to keep: '1' collapsed, '0' open. */
 const LEGACY_PREFIX = 'howlness.openspec.panel.collapsed.v2.';
@@ -77,7 +76,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts' || value === 'side' || value === 'subagents' || value === 'running';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'artifacts' || value === 'side' || value === 'subagents' || value === 'running';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {

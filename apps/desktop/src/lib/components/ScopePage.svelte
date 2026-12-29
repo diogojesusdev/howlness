@@ -477,7 +477,7 @@ $effect(() => {
     {/if}
     {#if scope?.openspec && !firstStart && activeView}
       <!-- The change the OpenSpec views show: the branch's change, named here and switched only by the branch picker. A
-           new change starts from the rail's + menu and the All changes list, through the same flow. -->
+           new change starts from the rail's + menu. -->
       <ActiveChange view={activeView} changes={sourceOverview?.changes ?? null} switchingTo={progressView.switching[scope.id] ?? null} />
     {/if}
     <!-- The views people use all day are named; the rest are in More, where the one that is open shows as a tab too. A pane

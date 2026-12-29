@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { PrepareReposResult } from '../packages/protocol/src/index';
-import { changeGroup, openspecPanel, pickChange, showGraph, showOverview, startNewChange } from './change-picker';
+import { changeGroup, openspecPanel, pickChange, showGraph, startNewChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -211,9 +211,9 @@ test('the OpenSpec Overview column shows a store\'s change, its tasks, its delta
   await expect(filesTab(page)).toBeVisible();
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
-  // A store lands on All changes; the picked change is one tab away (ADR-0077).
-  await expect(page.getByRole('tab', { name: /^All changes/ })).toHaveAttribute('aria-selected', 'true');
-  await showOverview(page);
+  // A store lands on OpenSpec Overview, and there is no list of all changes beside it (ADR-0098).
+  await expect(openspecPanel(page)).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^All changes/ })).toHaveCount(0);
   // The progress tab is hidden: the Overview is the side panel's one OpenSpec tab.
   await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
@@ -266,7 +266,7 @@ function seedStagesStore(stagesDir: string): void {
   fs.writeFileSync(path.join(gated, 'review.md'), '# Review: gated-change\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
 }
 
-test('the rail gives every open change its own group, and "New change" in the rail's + menu hands the Workspace Master a prompt', async ({ page }) => {
+test('the rail gives every open change its own group, and "New change" in the rail\'s + menu hands the Workspace Master a prompt', async ({ page }) => {
   test.setTimeout(180_000);
   const stagesDir = path.join(path.dirname(workspace), `openspec-picker-${test.info().retry}`);
   seedStagesStore(stagesDir);
@@ -607,7 +607,7 @@ test('a store nobody worked in opens on one question, and the rest comes with th
   await expect(page.getByRole('heading', { name: 'What do you want to change?' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   await expect(views(page).getByRole('button', { name: 'Source control' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: /^All changes/ })).toHaveCount(0);
+  await expect(openspecPanel(page)).toHaveCount(0);
   // Nothing is out of reach: the other views wait in More.
   await views(page).getByRole('button', { name: /^More views/ }).click();
   await expect(page.getByRole('menuitem', { name: /^Source control/ })).toBeVisible();
@@ -616,6 +616,6 @@ test('a store nobody worked in opens on one question, and the rest comes with th
   const change = path.join(dir, 'openspec', 'changes', 'first-change');
   fs.mkdirSync(change, { recursive: true });
   fs.writeFileSync(path.join(change, 'proposal.md'), '# First change\n\n## Why\n\nTo begin.\n');
-  await expect(page.getByRole('tab', { name: /^All changes/ })).toBeVisible();
+  await expect(openspecPanel(page)).toBeVisible();
   await expect(views(page).getByRole('button', { name: 'Source control' })).toBeVisible();
 });

@@ -3,7 +3,7 @@ import type { ChangeSummary } from '@howlness/protocol';
 /**
  * The change a workspace shows (ADR-0082): the active change of the branch it is on. A branch holds one active change,
  * and picking a branch is how a user picks a change, so nothing else chooses between changes. In order:
- *  1. the picked change, while it is one of the open changes (the rail, the All changes list and a session's own change
+ *  1. the picked change, while it is one of the open changes (the rail and a session's own change
  *     pick this way; a change in its own checkout is a pick of its branch without a checkout);
  *  2. the one open change that is on the folder's branch (`change.branch`, else the folder's own branch);
  *  3. nothing: no open change on the branch ("none"), or more than one ("several": the user picks, nobody guesses).

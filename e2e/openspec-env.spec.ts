@@ -165,7 +165,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await openScope(page, 'openspec-env-store');
   // The OpenSpec Overview is the side panel's one OpenSpec tab (the progress column is hidden); it shows both
   // environments of a repo at once, where the progress column had a Local env / K8s env switch.
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('tabpanel', { name: 'OpenSpec Overview' });
+  const panel = page.locator('#right-panel-pane-graph');
   await pickChange(page, 'harden-auth');
   await expect(panel).toContainText('Harden authentication');
 

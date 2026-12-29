@@ -1,5 +1,5 @@
 import type { ChangeReport } from '@howlness/protocol';
-import type { BoardRow } from './board';
+import type { ChangeRow } from './changeRow';
 import type { GraphNext } from './changeGraph';
 import { askedHere } from './needs';
 
@@ -20,7 +20,7 @@ export interface ChangeNow {
 
 export const canStart = (step: GraphNext): boolean => !!(step.stage || step.runsChecks || step.running || step.prompt);
 
-export function changeNow(input: { row: BoardRow | null; steps: GraphNext[]; /** GitHub and the checks have answered. */ settled: boolean; report: ChangeReport | null; archived?: boolean; /** The session on screen: what waits or works there needs no button to get to it. */ openId?: string | null }): ChangeNow {
+export function changeNow(input: { row: ChangeRow | null; steps: GraphNext[]; /** GitHub and the checks have answered. */ settled: boolean; report: ChangeReport | null; archived?: boolean; /** The session on screen: what waits or works there needs no button to get to it. */ openId?: string | null }): ChangeNow {
   const { row, steps } = input;
   if (input.archived) return { line: '', tone: '', button: null, others: [] };
   const session = row?.session ?? null;

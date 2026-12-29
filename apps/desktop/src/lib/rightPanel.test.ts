@@ -21,15 +21,15 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are All changes first, OpenSpec Overview beside it and the session artifacts last, the artifacts only when this session has something for them; the progress tab is hidden', () => {
-    expect(panelTabs({ openspec: true, artifacts: true, running: false })).toEqual(['changes', 'graph', 'artifacts']);
-    expect(panelTabs({ openspec: true, artifacts: false, running: false })).toEqual(['changes', 'graph']);
+  it('are OpenSpec Overview first and the session artifacts after it, the artifacts only when this session has something for them; the progress tab is hidden', () => {
+    expect(panelTabs({ openspec: true, artifacts: true, running: false })).toEqual(['graph', 'artifacts']);
+    expect(panelTabs({ openspec: true, artifacts: false, running: false })).toEqual(['graph']);
     expect(panelTabs({ openspec: false, artifacts: true, running: false })).toEqual(['artifacts']);
-    expect(panelTabs({ openspec: true, artifacts: true, running: true })).toEqual(['changes', 'graph', 'artifacts', 'running']);
-    expect(panelTabs({ openspec: true, artifacts: true, side: true, running: true })).toEqual(['changes', 'graph', 'artifacts', 'side', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, running: true })).toEqual(['graph', 'artifacts', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, side: true, running: true })).toEqual(['graph', 'artifacts', 'side', 'running']);
     expect(panelTabs({ openspec: false, artifacts: false, side: true, running: false })).toEqual(['side']);
     expect(panelTabs({ openspec: false, artifacts: false, running: true })).toEqual(['running']);
-    expect(panelTabs({ openspec: true, artifacts: true, side: true, subagents: true, running: true })).toEqual(['changes', 'graph', 'artifacts', 'side', 'subagents', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, side: true, subagents: true, running: true })).toEqual(['graph', 'artifacts', 'side', 'subagents', 'running']);
     expect(panelTabs({ openspec: false, artifacts: false, subagents: true, running: false })).toEqual(['subagents']);
     expect(panelTabs({ openspec: false, artifacts: false, running: false })).toEqual([]);
   });
@@ -55,8 +55,10 @@ describe('the tabs of the side panel', () => {
     expect(resolveTab(['graph', 'openspec', 'artifacts'], 'missing' as never)).toBe('graph');
   });
 
-  it('show All changes for a workspace whose saved tab was the hidden progress column', () => {
-    expect(resolveTab(panelTabs({ openspec: true, artifacts: false, running: false }), 'openspec')).toBe('changes');
+  it('show OpenSpec Overview for a workspace whose saved tab is gone: the progress column, or All changes (ADR-0098)', () => {
+    expect(resolveTab(panelTabs({ openspec: true, artifacts: false, running: false }), 'openspec')).toBe('graph');
+    localStorage.setItem(panelKey('f-abc'), JSON.stringify({ open: true, tab: 'changes' }));
+    expect(readPanelState('f-abc')).toEqual({ open: true, tab: null });
     expect(resolveTab(['graph', 'artifacts'], 'openspec')).toBe('graph');
   });
 

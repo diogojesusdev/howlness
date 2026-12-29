@@ -29,7 +29,7 @@ import {
 import { changeCiInFlux, CI_FAST_POLL_MS, CI_SETTLED_POLL_MS, shouldRefreshOnReturn } from './ciPoll';
 import { changeLinks } from './changeLinks';
 import ChangeNone from './ChangeNone.svelte';
-import { boardRow } from './board';
+import { changeRow } from './changeRow';
 import { canStart, changeNow } from './changeNow';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
@@ -301,7 +301,7 @@ const nextStep = $derived(nextChoices[0] ?? null);
 /** The one line under the title and the one button, in the order `changeNow` keeps. */
 const now = $derived.by(() => {
   const summary = overview?.changes.find((item) => item.id === change) ?? null;
-  const row = summary ? boardRow(summary, detail, store.sessionIndex.all.filter((session) => session.scopeId === scopeId && store.sessionIndex.change(session) === summary.id)) : null;
+  const row = summary ? changeRow(summary, detail, store.sessionIndex.all.filter((session) => session.scopeId === scopeId && store.sessionIndex.change(session) === summary.id)) : null;
   return changeNow({ row, steps: nextChoices, settled: factsRead, report, archived: !!detail?.archived, openId: store.sessionId });
 });
 /** What the main button's stage does, in plain words. */

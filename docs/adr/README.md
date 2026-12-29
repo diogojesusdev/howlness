@@ -111,16 +111,17 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0031](0031-one-settings-page-with-a-scope.md) | One Settings page; the scope at its top picks every workspace or this one | Accepted | 2026-12-22 |
 | [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Superseded by ADR-0037 | 2026-12-22 |
 | [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Superseded by ADR-0035 | 2026-12-22 |
-| [0034](0034-all-changes-starts-steps-directly.md) | All changes starts next steps directly, one or several at once | Accepted | 2026-12-22 |
+| [0034](0034-all-changes-starts-steps-directly.md) | All changes starts next steps directly, one or several at once | Superseded by ADR-0098 | 2026-12-22 |
 | [0074](0074-each-change-has-its-own-specs-checkout.md) | Each change has its own checkout of the specs repo, from Propose on | Accepted | 2026-12-29 |
 | [0076](0076-agents-manage-the-code-repos-of-a-change.md) | Agents manage the code repos of a change, and Open PR asks for its permission first | Accepted | 2026-12-29 |
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted (superseded in part by ADR-0077) | 2026-12-22 |
 | [0060](0060-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
-| [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077) | 2026-12-26 |
-| [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0082) | 2026-12-29 |
-| [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted | 2026-12-29 |
+| [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077 and ADR-0098) | 2026-12-26 |
+| [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0082 and ADR-0098) | 2026-12-29 |
+| [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted (superseded in part by ADR-0098) | 2026-12-29 |
+| [0098](0098-no-all-changes-tab.md) | The side panel has no All changes tab; an OpenSpec workspace opens on OpenSpec Overview | Accepted | 2026-12-29 |
 | [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Superseded by ADR-0073 | 2026-12-28 |
 | [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Accepted | 2026-12-28 |
 | [0091](0091-quotes-in-one-strip-with-notes.md) | Every quote, from any surface, goes to one strip above the composer with its own optional note; a message can be quotes and notes only | Accepted | 2026-12-29 |
@@ -140,7 +141,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted (superseded in part by ADR-0069) | 2026-12-28 |
 | [0069](0069-auto-approval-second-look.md) | Auto blocks only after a second look, skips plainly read-only commands, and lets the user's own words clear most rules | Accepted (the list of calls that skip the check extended by ADR-0095) | 2026-12-28 |
 | [0072](0072-approvals-see-copilot-files-and-change-worktrees.md) | Approvals see every file a call names, patches included, and trust the worktrees made for a change | Accepted | 2026-12-28 |
-| [0075](0075-agents-know-the-approval-rules-beforehand.md) | Agents are told the approval rules beforehand, and a card says what will happen | Accepted | 2026-12-29 |
+| [0075](0075-agents-know-the-approval-rules-beforehand.md) | Agents are told the approval rules beforehand, and a card says what will happen | Accepted (superseded in part by ADR-0098) | 2026-12-29 |
 | [0095](0095-auto-skips-project-checks-and-explains-blocks.md) | Auto runs the project's own checks unasked, does not judge an allowed call twice, and a block names its rule and a safer way | Accepted | 2026-12-29 |
 ### Agentic hooks
 

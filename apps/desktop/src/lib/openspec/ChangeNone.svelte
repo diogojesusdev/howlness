@@ -38,6 +38,7 @@ const candidates = $derived(view.ids.map((id) => changes.find((change) => change
 
 <style>
   .cn-several { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cn-several .hl-none-line { padding: 0 8px; }
   .cn-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 4px 8px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .cn-row:hover { background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
   .cn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

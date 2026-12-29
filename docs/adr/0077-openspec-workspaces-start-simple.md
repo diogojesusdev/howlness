@@ -1,6 +1,6 @@
 # ADR-0077: An OpenSpec workspace opens on one question, then on All changes, with one next step per change
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0082 and ADR-0098)
 - **Date:** 2026-12-29
 - **Supersedes in part:** ADR-0037 (OpenSpec Overview as the first tab) and ADR-0049 (the panel is always there in an OpenSpec
   workspace)

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeReport, SessionSummary } from '@howlness/protocol';
-import type { BoardRow } from './board';
+import type { ChangeRow } from './changeRow';
 import type { GraphNext } from './changeGraph';
 import { changeNow } from './changeNow';
 
 const session = (over: Partial<SessionSummary> = {}) => ({ id: 's1', state: 'needs', ...over } as SessionSummary);
-const row = (over: Partial<BoardRow> = {}): BoardRow => ({ id: 'a', name: 'a', title: 'a', group: 'ready', line: 'Apply working', tone: '', tasks: '', session: null, live: [], next: null, ...over });
+const row = (over: Partial<ChangeRow> = {}): ChangeRow => ({ id: 'a', name: 'a', title: 'a', group: 'ready', line: 'Apply working', tone: '', tasks: '', session: null, live: [], next: null, ...over });
 const step = (label: string, over: Partial<GraphNext> = {}): GraphNext => ({ label, reason: `${label} is due.`, stage: label, runsChecks: false, ...over });
 const steps = [step('Run E2E Validation'), step('Run Code Review')];
 const now = (over: Partial<Parameters<typeof changeNow>[0]> = {}) => changeNow({ row: row(), steps, settled: true, report: null, ...over });

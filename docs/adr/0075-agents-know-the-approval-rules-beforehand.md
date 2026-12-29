@@ -1,6 +1,6 @@
 # ADR-0075: Agents are told the approval rules beforehand, and a card says what will happen
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0098)
 - **Date:** 2026-12-29
 - **Sources:** user request in conversation (2026-12-28); the OpenSpec walkthrough of 2026-12-28; ADR-0057, ADR-0069,
   ADR-0072; `apps/engine/src/policy.ts`, `auto-approve.ts`, `apps/desktop/src/lib/approvalText.ts`
