@@ -1133,7 +1133,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         text: string; attachments?: AttachmentRef[]; quotes?: unknown;
         /** queue (default while working), now (interrupt the turn), steer (join it) */
-        mode?: 'queue' | 'now' | 'steer';
+        mode?: 'queue' | 'now' | 'steer' | 'interrupt';
         /** The page's own id for this prompt, echoed on the queued item or timeline item that replaces its optimistic row. */
         clientId?: string;
       }>(body);

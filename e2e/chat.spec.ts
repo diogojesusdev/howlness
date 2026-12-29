@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { openPicker, openSettings, openView, promptSettings } from './tabs';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import type { ChatPayload, SessionPlan, TimelineItem } from '@howlness/protocol';
+import { messageQuote, type ChatPayload, type SentQuote, type SessionPlan, type TimelineItem } from '@howlness/protocol';
 import { newSessionFromRail } from './rail-new';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -833,9 +833,53 @@ test('draws the status block of a change from the live report', async ({ page })
   await expect(block).toContainText('CI failing: unit');
   await expect(block).toContainText('3 from alice');
   await expect(block).toContainText('2 unpushed commits');
-  await expect(block).toContainText('All good');
+  await expect(block).toContainText('Checks unavailable');
+  await expect(block.getByRole('radio', { name: 'Snapshot' })).toBeDisabled();
   await expect(block.locator('.hl-ref-pr')).toHaveCount(2);
-  await expect(block).toContainText('5/12 tasks');
+  await expect(block).toContainText('5 of 12 tasks done');
+
+  // On replay a stored snapshot is authoritative even when the endpoint has newer data.
+  await page.route('**/api/sessions/*/chat', async (route) => {
+    const response = await route.fetch();
+    const chat = await response.json() as ChatPayload;
+    const items = chat.items.map((item) => item.kind === 'assistant' && item.text.includes('howl-status')
+      ? { ...item, statusSnapshots: [{ ...report, tasks: { done: 2, total: 12 }, verification: 'Stale' }] }
+      : item);
+    await route.fulfill({ response, json: { ...chat, items } });
+  });
+  await page.reload();
+  await expect(block).toContainText('2 of 12 tasks done');
+  await expect(block).toContainText('Verification: Stale');
+  await block.getByRole('radio', { name: 'Latest' }).click();
+  await expect(block).toContainText('5 of 12 tasks done');
+  await block.getByRole('radio', { name: 'Snapshot' }).click();
+  await expect(block).toContainText('2 of 12 tasks done');
+});
+
+test('sends an annotated selection without main text', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Explain the quote handling.');
+  await waitForAssistant(page, 'mock provider');
+
+  await page.evaluate(() => {
+    const paragraph = [...document.querySelectorAll('.hl-prose p')].find((node) => node.textContent?.includes('Summary'));
+    if (!paragraph) throw new Error('no paragraph to quote');
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.querySelector('.ws-messages')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('.hl-qsel-bar').getByRole('button', { name: 'Add note' }).click();
+  const field = page.getByRole('textbox', { name: 'Your note on this quote' });
+  await field.fill('Why?');
+  await field.press('Shift+Enter');
+  await field.pressSequentially('Explain');
+  await field.press('Enter');
+  await expect(page.locator('.hl-quotes textarea')).toHaveValue('Why?\nExplain');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.hl-sent-quote')).toContainText('Explain');
 });
 
 test('quotes a selected passage into the next message', async ({ page }) => {
@@ -854,15 +898,17 @@ test('quotes a selected passage into the next message', async ({ page }) => {
     document.querySelector('.ws-messages')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
   await page.getByRole('button', { name: 'Quote', exact: true }).click();
-  // The selection becomes one chip at the caret, and the same chip is in the sent message.
-  const quoteChip = page.locator('.ws-composer [data-prompt-editor] .hl-pref[data-ref-kind="quote"]');
+  // Plain quotes and annotations share the same strip.
+  const quoteChip = page.locator('.ws-composer .hl-quote-go');
   await expect(quoteChip).toContainText('Summary');
 
+  // Quoting leaves the reader where they were: the box is clicked to write.
+  await page.locator('.ws-composer [data-prompt-editor]').click();
   await page.keyboard.type(' What does that mean?');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const bubble = page.locator('.ws-bubble').last();
   await expect(bubble).toContainText('What does that mean?');
-  await expect(bubble.locator('.hl-pref[data-ref-kind="quote"]')).toContainText('Summary');
+  await expect(bubble.locator('.hl-sent-quote')).toContainText('Summary');
 });
 
 for (const kind of ['markdown', 'text'] as const) {
@@ -897,7 +943,7 @@ for (const kind of ['markdown', 'text'] as const) {
       return selection.toString().trim();
     }, kind);
     const selected = await selectPassage();
-    const quote = reader.getByRole('button', { name: 'Quote selection', exact: true });
+    const quote = reader.getByRole('button', { name: 'Quote', exact: true });
     await expect(quote).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(quote).toHaveCount(0);
@@ -916,10 +962,10 @@ for (const kind of ['markdown', 'text'] as const) {
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Explain this passage.');
     const sending = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/sessions\/[^/]+\/message$/.test(request.url()));
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const payload = (await sending).postDataJSON() as { quotes: string[] };
+    const payload = (await sending).postDataJSON() as { quotes: SentQuote[] };
     expect(payload.quotes).toHaveLength(1);
-    expect(payload.quotes[0]).toContain(`, selection:\n\`\`\`\n${selected}\n\`\`\``);
-    expect(payload.quotes[0]).not.toContain('Unrelated footer');
+    expect(messageQuote(payload.quotes[0]!).text).toContain(`, selection:\n\`\`\`\n${selected}\n\`\`\``);
+    expect(messageQuote(payload.quotes[0]!).text).not.toContain('Unrelated footer');
     await waitForAssistant(page, 'mock provider');
 
     await views.getByRole('button', { name: /^Workspace artifacts/ }).click();
@@ -929,9 +975,9 @@ for (const kind of ['markdown', 'text'] as const) {
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Explain the whole artifact.');
     const wholeSending = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/sessions\/[^/]+\/message$/.test(request.url()));
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const wholePayload = (await wholeSending).postDataJSON() as { quotes: string[] };
-    expect(wholePayload.quotes[0]).toContain(content);
-    expect(wholePayload.quotes[0]).toContain('as it was when this message was sent');
+    const wholePayload = (await wholeSending).postDataJSON() as { quotes: SentQuote[] };
+    expect(messageQuote(wholePayload.quotes[0]!).text).toContain(content);
+    expect(messageQuote(wholePayload.quotes[0]!).text).toContain('as it was when this message was sent');
   });
 }
 
@@ -1148,7 +1194,7 @@ test('references files and numbered attachments inline in the prompt', async ({ 
   await expect(editor.locator('.hl-pref.is-broken')).toHaveCount(0);
 });
 
-test('quotes a message as one chip in the prompt and sends its text to the agent', async ({ page }) => {
+test('annotates a quoted message and sends its text to the agent', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Say hello first.');
   await waitForAssistant(page, 'mock provider');
@@ -1157,19 +1203,12 @@ test('quotes a message as one chip in the prompt and sends its text to the agent
   await editor.click();
   await page.keyboard.type('[echo] About ');
   await page.locator('.hl-msg-copilot .hl-msg-actions-bottom .hl-msg-quote').first().click();
-  const chip = editor.locator('.hl-pref[data-ref-kind="quote"]');
-  await expect(chip).toHaveCount(1);
-  await expect(chip).toContainText('agent');
-  // One chip, not the whole message pasted in as > lines.
-  await expect(editor).not.toContainText('> ');
-
-  // Hovering shows the quoted text; Backspace turns the chip back into its token text.
-  await chip.hover();
-  await expect(page.locator('.hl-pref-card.is-quote')).toContainText('You said');
-  await page.keyboard.type(' is that right?');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.hl-msg-copilot').last()).toContainText('[quote 1]', { timeout: 30_000 });
-  await expect(page.locator('.hl-msg-copilot').last()).toContainText('> You said');
+  await expect(page.locator('.hl-quotes')).toContainText('You said');
+  await page.locator('.hl-quotes').getByRole('button', { name: 'Add note' }).click();
+  await page.locator('.hl-quotes textarea').fill('Explain this');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.hl-sent-quote')).toContainText('Explain this');
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('note on quote 1', { timeout: 30_000 });
 });
 
 test('sets what sessions may do with each CLI tool', async ({ page }) => {

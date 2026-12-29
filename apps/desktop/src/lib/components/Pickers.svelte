@@ -72,7 +72,8 @@ function pickTitle(field: ConfigField, base: string): string {
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
 /** Copilot's `auto` picks the model and its effort itself, and a model without reasoning has no effort to choose. */
-const noEffort = $derived(model?.provider === 'copilot' && (model.id === 'auto' || model.reasoning === false));
+const fusion = $derived(model?.provider === 'copilot' && model.id === 'fusion');
+const noEffort = $derived(!fusion && model?.provider === 'copilot' && (model.id === 'auto' || model.reasoning === false));
 const mode = $derived(store.picks.mode || 'normal');
 const pickerBackend = $derived(store.activeSession?.backend ?? store.backend);
 const copilot = $derived(pickerBackend === 'copilot');
@@ -180,7 +181,7 @@ const approvalsLabel = $derived(approvalMode(approvals));
 /** The current value of each setting. */
 const current = $derived<Record<string, string>>({
   preset: preset?.name ?? 'Default',
-  model: model ? shortModel(model.id) : (store.picks.model ?? 'default'),
+  model: fusion ? 'Copilot Fusion' : model ? shortModel(model.id) : (store.picks.model ?? 'default'),
   effort: noEffort ? 'auto' : thinking,
   context: contextLabel,
   mode,
@@ -200,7 +201,7 @@ const rows = $derived<Row[]>([
     ? [{ id: 'preset', field: 'preset', icon: 'bot', label: 'Persona', value: current.preset!, about: 'The system prompt and tools the agent works with; a change applies from your next prompt' } satisfies Row] : []),
   { id: 'model', field: 'model', icon: 'cpu', label: 'Model', value: current.model!, about: 'The model this session runs on' },
   { id: 'thinking', field: 'effort', icon: 'gauge', label: 'Effort', value: current.effort!, off: noEffort,
-    about: noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : 'How long the model reasons before it answers' },
+    about: fusion ? 'Copilot Fusion tier for the next turn' : noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : 'How long the model reasons before it answers' },
   { id: 'context', field: 'context', icon: 'layers', label: 'Context', value: contextLabel, off: saving === 'context',
     about: copilot ? 'Choices supported by the Copilot CLI' : 'Token limit before the chat is compacted' },
   { id: 'mode', field: 'mode', icon: 'sliders', label: 'Mode', value: mode, about: 'How freely the agent works before asking you' },

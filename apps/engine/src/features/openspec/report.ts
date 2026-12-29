@@ -3,6 +3,7 @@ import type {
   ChangeRepos,
   ChangeReport,
   CheckState,
+  CodeChange,
   PrComments,
   ReportFlag,
   ReportRepo,
@@ -182,6 +183,10 @@ function repoBase(item: RepoInput, branch: string): Omit<ReportRepo, 'flags'> {
       ...(pr.conflict ? { conflict: true } : {}),
     } : null,
     failingChecks: failingNames(item.facts.checks),
+    failedCount: item.facts.checks ? failingNames(item.facts.checks).length : pr?.checks?.failing,
+    passingChecks: item.facts.checks ? item.facts.checks.filter((check) => check.state.toLowerCase() === 'success').length : pr?.checks?.passing,
+    ...(item.facts.comments?.complete === false && { commentsIncomplete: true }),
+    ...(item.facts.error && { coverageError: item.facts.error }),
     ...(notStarted ? { notStarted } : {}),
     pendingChecks: item.facts.checks
       ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length
@@ -194,7 +199,36 @@ function repoBase(item: RepoInput, branch: string): Omit<ReportRepo, 'flags'> {
   return base;
 }
 
+/** Git times for committed files, local edit times otherwise. Missing evidence cannot confirm a pass. */
+function verification(detail: ChangeDetail, at?: number, code?: CodeChange[]): ChangeReport['verification'] {
+  const verify = detail.documents?.find((doc) => doc.name === 'verify.md');
+  if (!verify) return 'Not run';
+  if (!at || !code?.length) return 'Unavailable';
+  if (code.some((place) => Date.parse(place.changedAt ?? '') > at)) return 'Stale';
+  if (code.some((place) => place.error || !Date.parse(place.changedAt ?? ''))) return 'Unavailable';
+  const decision = /^\s*DECISION:\s*(PASS|PASS_WITH_WARNINGS|FAIL)\s*$/im.exec(verify.text)?.[1]?.toUpperCase();
+  return decision === 'PASS' ? 'Passed' : decision === 'FAIL' ? 'Failed' : decision === 'PASS_WITH_WARNINGS' ? 'Passed with warnings' : 'Unavailable';
+}
+
+function codeReview(checks: CheckState[]): ChangeReport['codeReview'] {
+  const review = checks.find((check) => check.name.toLowerCase() === 'code review');
+  if (!review) return 'Unavailable';
+  if (review.running) return 'Running';
+  if (review.run.kind === 'never') return 'Not run';
+  if (review.run.kind === 'stale') return 'Stale';
+  switch (review.result?.status) {
+    case 'pass': return 'Complete';
+    case 'findings': return 'Findings';
+    case 'stopped': return 'Stopped';
+    case 'fail': case 'error': return 'Failed';
+    case 'unknown': return 'Unavailable';
+    default: return 'Complete'; // Legacy reviews tracked completion without a verdict.
+  }
+}
+
 export function buildReport(input: {
+  verifyAt?: number;
+  code?: CodeChange[];
   detail: ChangeDetail;
   checks: CheckState[];
   branch: string;
@@ -248,6 +282,8 @@ export function buildReport(input: {
 
   return {
     change: detail.name,
+    verification: verification(detail, input.verifyAt, input.code),
+    codeReview: codeReview(checks),
     title: detail.title,
     readAt: (input.now ?? new Date()).toISOString(),
     step: detail.step,

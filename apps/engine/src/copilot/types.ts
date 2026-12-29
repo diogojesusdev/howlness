@@ -1,3 +1,4 @@
+import type { FusionTier } from '@howlness/protocol';
 import type { ContextOption, ContextTier, ModelInfo } from '@howlness/protocol';
 
 /**
@@ -103,11 +104,12 @@ export function thinkingFromEffort(effort: string | null | undefined): string | 
 }
 
 /** The model and effort the CLI reports as current (what `auto` resolved to, or what the user set). */
-export function resolvedSelection(configOptions: CopilotConfigOption[]): { model: string | null; effort: string | null } {
+export function resolvedSelection(configOptions: CopilotConfigOption[], tier?: FusionTier): { model: string | null; effort: string | null } {
   const value = (id: string) => {
     const current = configOptions.find((option) => option.id === id)?.currentValue;
     return typeof current === 'string' && current ? current : null;
   };
+  if (tier && value('model') === 'auto') return { model: 'fusion', effort: tier };
   return { model: value('model'), effort: value('reasoning_effort') };
 }
 
@@ -235,12 +237,13 @@ export function mapModels(
   rawModels: unknown,
   configOptions: CopilotConfigOption[],
   efforts?: string[],
+  tier?: FusionTier,
 ): CopilotModelCatalog {
   const levels = efforts ?? effortsFromConfig(configOptions);
   const byId = new Map<string, ModelInfo>();
   const add = (id: unknown, name: unknown, description: unknown, meta: unknown) => {
     if (typeof id !== 'string' || !id.trim()) return;
-    const key = id.trim();
+    const key = tier && id.trim() === 'auto' ? 'fusion' : id.trim();
     const metaObject = meta && typeof meta === 'object' ? meta as Record<string, unknown> : {};
     const existing = byId.get(key);
     const usage = typeof metaObject.copilotUsage === 'string' ? metaObject.copilotUsage : null;
@@ -248,11 +251,11 @@ export function mapModels(
     const info: ModelInfo = {
       provider: 'copilot',
       id: key,
-      name: typeof name === 'string' && name.trim() ? name.trim() : key,
+      name: key === 'fusion' ? 'Copilot Fusion' : typeof name === 'string' && name.trim() ? name.trim() : key,
       contextWindow: existing?.contextWindow ?? null,
       maxTokens: null,
-      reasoning: key === 'auto' ? false : levels.length > 0,
-      thinkingLevels: key === 'auto' ? ['off'] : [...levels],
+      reasoning: key === 'fusion' || (key !== 'auto' && levels.length > 0),
+      thinkingLevels: key === 'fusion' ? ['standard', 'high', 'max'] : key === 'auto' ? ['off'] : [...levels],
       pricing: null,
       copilotUsage: usage ?? existing?.copilotUsage ?? null,
       copilotPriceCategory: priceCategory ?? existing?.copilotPriceCategory ?? null,
@@ -275,7 +278,7 @@ export function mapModels(
   const currentModelId = typeof catalog.currentModelId === 'string' && catalog.currentModelId
     ? catalog.currentModelId
     : (typeof modelOption?.currentValue === 'string' ? modelOption.currentValue : null);
-  return { currentModelId, models: [...byId.values()].filter((model) => model.id) };
+  return { currentModelId: tier && currentModelId === 'auto' ? 'fusion' : currentModelId, models: [...byId.values()].filter((model) => model.id) };
 }
 
 /** Reasoning efforts the CLI advertises for the current model (empty when it has none). */
@@ -287,12 +290,20 @@ export function effortsFromConfig(configOptions: CopilotConfigOption[]): string[
 
 /** Does this CLI version surface `ask_user` as ACP elicitation? (>= 1.0.115) */
 export function versionSupportsQuestions(version: string | null): boolean {
+  return versionAtLeast(version, 1_000_115);
+}
+
+export function versionSupportsFusionTier(version: string | null): boolean {
+  return versionAtLeast(version, 1_000_124);
+}
+
+function versionAtLeast(version: string | null, minimum: number): boolean {
   if (!version) return false;
   const match = version.match(/(\d+)\.(\d+)\.(\d+)/);
   if (!match) return false;
   const [, major, minor, patch] = match;
   const value = Number(major) * 1_000_000 + Number(minor) * 1_000 + Number(patch);
-  return value >= 1_000_115;
+  return value >= minimum;
 }
 
 /** One field of an elicitation form, shown as its own question card. */

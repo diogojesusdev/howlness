@@ -118,3 +118,30 @@ describe('change report', () => {
     expect(changeDigest({ detail, checks: [], code: [], report: `x${'y'.repeat(3000)}` })).toMatch(/y…\n?/);
   });
 });
+
+describe('status snapshots', () => {
+  const verifyAt = Date.parse('2026-12-28T00:00:00Z');
+  function verified(text: string, changedAt: string | null) {
+    return buildReport({
+      detail: { ...detail, documents: [{ name: 'verify.md', path: 'verify.md', text, editable: false, etag: '' }] },
+      branch: 'change/x', repos: [], verifyAt, code: [{ name: 'app', changedAt, error: null, what: null }],
+      checks: [{ name: 'Code review', icon: null, enabled: true, run: { kind: 'never' }, running: null, waitText: null }],
+    });
+  }
+
+  it('only confirms a canonical pass when every code date is known and current', () => {
+    expect(verified('DECISION: PASS', '2026-12-27')).toMatchObject({ verification: 'Passed', codeReview: 'Not run' });
+    expect(verified('DECISION: PASS', '2026-12-29').verification).toBe('Stale');
+    expect(verified('DECISION: PASS', null).verification).toBe('Unavailable');
+    expect(verified('Tests passed', '2026-12-27').verification).toBe('Unavailable');
+    expect(verified('DECISION: FAIL', '2026-12-27').verification).toBe('Failed');
+  });
+
+  it('keeps missing check data distinct from a passing check and flags truncated comments', () => {
+    const data = comments([]);
+    data.complete = false;
+    const report = build([repo(), repo({ facts: facts({ comments: data, checks: [{ name: 'lint', state: 'SUCCESS' }] }) })]);
+    expect(report.repos[0]?.passingChecks).toBeUndefined();
+    expect(report.repos[1]).toMatchObject({ passingChecks: 1, commentsIncomplete: true });
+  });
+});

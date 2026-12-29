@@ -14,6 +14,7 @@ import {
   toolArgs,
   usageFromPrompt,
   versionSupportsQuestions,
+  versionSupportsFusionTier,
   windowOf,
 } from '../src/copilot/types.js';
 
@@ -276,5 +277,18 @@ describe('planTodos', () => {
       { content: 'Test it', status: 'pending' },
     ]);
     expect(planTodos({ sessionUpdate: 'plan' })).toBeNull();
+  });
+});
+
+it('gates Fusion at CLI 1.0.124 and collapses both Auto entries into a tier selector', () => {
+  expect(versionSupportsFusionTier(null)).toBe(false);
+  expect(versionSupportsFusionTier('1.0.123')).toBe(false);
+  expect(versionSupportsFusionTier('1.0.124')).toBe(true);
+  expect(versionSupportsFusionTier('1.0.130-15')).toBe(true);
+  const raw = { currentModelId: 'auto', availableModels: [{ modelId: 'auto' }, { modelId: 'auto' }] };
+  expect(mapModels(raw, []).models).toMatchObject([{ id: 'auto', reasoning: false }]);
+  expect(mapModels(raw, [], [], 'high')).toMatchObject({
+    currentModelId: 'fusion',
+    models: [{ id: 'fusion', name: 'Copilot Fusion', reasoning: true, thinkingLevels: ['standard', 'high', 'max'] }],
   });
 });

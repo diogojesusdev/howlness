@@ -254,10 +254,11 @@ export function registerOpenSpec(
   };
 
   // Every session in an OpenSpec root gets openspec_status and openspec_run_stage.
-  const dropTools = deps.sessions.addToolHostContributor(({ record, scope }) => {
+  const dropTools = deps.sessions.addToolHostContributor(({ record, scope, saveStatus }) => {
     if (!scope?.openspec) return null;
     return {
       openspec: openspecBridge({
+        saveStatus,
         runner,
         turns,
         scope: () => deps.scopes.get(record.scopeId),

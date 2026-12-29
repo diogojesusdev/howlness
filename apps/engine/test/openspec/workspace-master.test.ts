@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { Scope, SessionSummary } from '@howlness/protocol';
+import { buildReport } from '../../src/features/openspec/report.js';
+import type { ChangeReport, Scope, SessionSummary } from '@howlness/protocol';
 import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src/pi/tools.js';
 import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
 import { APP_MESSAGE_PREFIX, changeMasterInstruction, openspecGuidance, openspecStoreNote, workspaceMasterInstruction } from '../../src/features/openspec/prompt.js';
@@ -159,6 +160,21 @@ describe.concurrent('the openspec_status digest', () => {
     expect(text).toMatch(/Its Change Master said.*"Written and tested; two pull requests are open\."/);
     expect(text).toMatch(/ {2}Next: /);
     expect(await master.status({ change: 'harden-auth' })).toContain('Waiting for the user: Apply\'s sub-agent');
+  });
+
+  it('saves the same dated facts the single-change tool returned, never a workspace overview', async () => {
+    const { scope, root, runner, schema } = setup();
+    const detail = await runner.detail(scope, root, schema(), 'harden-auth');
+    const report = buildReport({ detail, branch: 'change/harden-auth', repos: [], checks: [] });
+    const saved: ChangeReport[] = [];
+    const tools = openspecBridge({
+      runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'wm', change: 'harden-auth',
+      report: async () => report, saveStatus: (value) => saved.push(value),
+    });
+    await tools.status({ change: '*' });
+    expect(saved).toEqual([]);
+    expect(await tools.status({})).toContain(report.headline.text);
+    expect(saved).toEqual([report]);
   });
 
   it('answers through the bridge for the tagged change, "*" and an unknown change', async () => {

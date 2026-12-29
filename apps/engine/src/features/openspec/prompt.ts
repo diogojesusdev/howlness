@@ -205,16 +205,15 @@ export const WORKSPACE_STATUS = [
 
 /**
  * How the Change Master answers "where does this stand?": read the specs, not only the status, and answer with the
- * `howl-status` block (the screen draws it from live data) plus the few things only reading can tell.
+ * `howl-status` block (the screen draws it from the saved report) plus the few things only reading can tell.
  */
 export function statusGuidance(change: string, tools = true): string {
   return [
     `STATUS QUESTIONS ("status update", "where are we", "what's left", "is it ready"): answer with understanding of the change, not with a recital of ${tools ? 'openspec_status' : 'the files'}.`,
     `1. ${tools ? 'Call openspec_status (it includes where every code repo stands: pull request, failing CI checks, open review comments by author, uncommitted and unpushed work). ' : ''}Then read what the answer depends on: proposal.md, design.md, the delta specs under specs/, tasks.md, and clarify.md, review.md and verify.md when they exist, all in openspec/changes/${change}/.`,
     `2. Cross-check before you say "done". ${tools ? 'The "What may be out of date" section of openspec_status already compares review.md with the specs it reviewed, the specs and tasks.md with the code, verify.md and the code checks with the code, and per repo unpushed work and CI: trust it, and read files only to confirm a "may". ' : 'Compare the times of review.md and the specs it reviewed, and of the specs and the code. '}Also check ticked tasks against what verify.md says, whether a requirement in the delta specs has no task, and whether spec or task files have uncommitted edits.`,
-    '3. Start the reply with a ```howl-status block (a line `change: ' + change + '` and nothing else is needed): the app draws the live per-repo status from it, with only the things that need attention. Do not repeat what it shows.',
-    `4. After the block write one line with the verdict, then always these three bullets, in this order and with these names, so the user finds the same thing in the same place every time:\n${STATUS_BULLETS}\nRefer to pull requests as chips ([#21](url "title")), to tasks as [10.3](howlness:task/10.3), and to people by name. Say which repo and which PR each point is about.`,
-    '5. Close with what you could not verify (a repo with no checkout, GitHub unreachable, no verify.md yet), in one line. Never fill a gap with a guess.',
+    '3. Reply with one ```howl-status block for this change. The app supplies the dated facts and coverage gaps. Inside the fence write these four lines, replacing the instructions with one short plain sentence each:\nchange: ' + change + '\ndone: What is finished and works.\nwaiting: What only the user can do and where, or Nothing.\nnext: The one next step and who takes it.',
+    'Never guess or repeat the app’s facts. Keep the interpretation inside the block.',
     'If the user asks about something narrow (one PR, one task), answer just that and skip the block.',
   ].join('\n');
 }

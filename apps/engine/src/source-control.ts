@@ -61,6 +61,7 @@ export interface GqlPullRequest {
   url?: string | null;
   state?: string | null;
   author?: GqlAuthor | null;
+  reviews?: { pageInfo?: PageInfo; nodes?: ((GqlComment & { state: string }) | null)[] };
   reviewThreads?: { pageInfo?: PageInfo; nodes?: (GqlThread | null)[] };
   comments?: { pageInfo?: PageInfo; nodes?: (GqlComment | null)[] };
 }
@@ -71,16 +72,21 @@ const THREADS = (after: boolean) => `reviewThreads(first: 100${after ? ', after:
   nodes { id isResolved isOutdated path line originalLine comments(first: 100) { totalCount nodes { ${COMMENT_FIELDS} diffHunk } } } }`;
 const GENERAL = (after: boolean) => `comments(first: 100${after ? ', after: $after' : ''}) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} } }`;
 
+const REVIEWS = (after: boolean) => `reviews(first: 100${after ? ', after: $after' : ''}) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} state } }`;
+
 export const PR_COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     number title url state author { login }
     ${THREADS(false)}
     ${GENERAL(false)}
+    ${REVIEWS(false)}
   } }
 }`;
 const MORE_THREADS = `query($owner: String!, $name: String!, $number: Int!, $after: String!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${THREADS(true)} } } }`;
+const MORE_REVIEWS = `query($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${REVIEWS(true)} } } }`;
 const MORE_GENERAL = `query($owner: String!, $name: String!, $number: Int!, $after: String!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${GENERAL(true)} } } }`;
 
@@ -106,7 +112,7 @@ function readPrComments(host: string, repo: string, number: number, fresh = fals
   return request;
 }
 
-/** Every page of threads and general comments (up to five each); `complete` is false when more were left. */
+/** Every page of threads, reviews and general comments (up to five each); `complete` is false when more were left. */
 export async function fetchPrComments(graphql: Graphql, repo: string, number: number): Promise<{ viewer: string | null; pr: GqlPullRequest; complete: boolean } | null> {
   const [owner, name] = repo.split('/');
   const vars = { owner, name, number };
@@ -115,8 +121,9 @@ export async function fetchPrComments(graphql: Graphql, repo: string, number: nu
   if (!pr) return null;
   const threads = [...(pr.reviewThreads?.nodes ?? [])];
   const comments = [...(pr.comments?.nodes ?? [])];
+  const reviews = [...(pr.reviews?.nodes ?? [])];
   let complete = true;
-  const more = async <K extends 'reviewThreads' | 'comments'>(info: PageInfo | undefined, query: string, key: K, out: unknown[]) => {
+  const more = async <K extends 'reviewThreads' | 'comments' | 'reviews'>(info: PageInfo | undefined, query: string, key: K, out: unknown[]) => {
     let page = info;
     for (let pages = 1; page?.hasNextPage; pages += 1) {
       if (pages >= MAX_PAGES) {
@@ -131,10 +138,11 @@ export async function fetchPrComments(graphql: Graphql, repo: string, number: nu
   };
   await more(pr.reviewThreads?.pageInfo, MORE_THREADS, 'reviewThreads', threads);
   await more(pr.comments?.pageInfo, MORE_GENERAL, 'comments', comments);
+  await more(pr.reviews?.pageInfo, MORE_REVIEWS, 'reviews', reviews);
   if (threads.some((thread) => (thread?.comments?.totalCount ?? 0) > (thread?.comments?.nodes?.length ?? 0))) complete = false;
   return {
     viewer: first.viewer?.login ?? null,
-    pr: { ...pr, reviewThreads: { nodes: threads }, comments: { nodes: comments } },
+    pr: { ...pr, reviewThreads: { nodes: threads }, comments: { nodes: comments }, reviews: { nodes: reviews } },
     complete,
   };
 }
@@ -159,7 +167,7 @@ function handledBy(resolved: boolean, messages: PrCommentMessage[], prAuthor: st
   return null;
 }
 
-/** One item per inline thread and per non-empty general comment, oldest first, numbered #1, #2… */
+/** One item per inline thread and per non-empty general comment or submitted review body, oldest first, numbered #1, #2… */
 export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
   const prAuthor = pr.author?.login ?? null;
   const items: Omit<PrCommentItem, 'n'>[] = [];
@@ -188,7 +196,11 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
       handledBy: handledBy(!!thread.isResolved, messages, prAuthor),
     });
   }
-  for (const comment of pr.comments?.nodes ?? []) {
+  // A review summary lives in the conversation. Replies are issue comments, never thread replies.
+  // Dismissal retires the feedback but keeps its text and link available under Handled.
+  for (const comment of [...(pr.comments?.nodes ?? []), ...(pr.reviews?.nodes ?? [])]) {
+    const state = comment && 'state' in comment ? comment.state : undefined;
+    if (state === 'PENDING') continue;
     if (!comment || !String(comment.body ?? '').trim()) continue;
     const message = messageOf(comment);
     items.push({
@@ -207,7 +219,7 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
       url: comment.url ?? null,
       diffHunk: '',
       messages: [message],
-      handledBy: handledBy(false, [message], prAuthor),
+      handledBy: state === 'DISMISSED' ? 'dismissed' : handledBy(false, [message], prAuthor),
     });
   }
   const time = (value: string | null) => (value ? Date.parse(value) || 0 : 0);

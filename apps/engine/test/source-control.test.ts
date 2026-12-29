@@ -189,3 +189,33 @@ describe('the pull request of a session\'s branch', () => {
     await expect(sessionPr(deps, 'nope')).rejects.toThrow('session not found');
   });
 });
+
+describe('submitted review summaries', () => {
+  const review = (state: string, body = 'Feedback', author = 'reviewer') =>
+    ({ ...comment(state, 1, author, body, '2026-12-29'), state });
+
+  it('keeps only written, submitted feedback and retires dismissed or own reviews', () => {
+    const items = prCommentItems({ number: 5, author: user('me'), reviews: { nodes: [
+      review('COMMENTED'), review('CHANGES_REQUESTED'), review('APPROVED'), review('DISMISSED'),
+      review('APPROVED', '  '), review('PENDING'), review('COMMENTED', ''), review('COMMENTED', 'Mine', 'me'),
+    ] } });
+    expect(items.map(i => [i.id, i.handledBy])).toEqual([
+      ['APPROVED', null], ['CHANGES_REQUESTED', null], ['COMMENTED', null], ['COMMENTED', 'own'], ['DISMISSED', 'dismissed'],
+    ]);
+    expect(items.every(i => i.kind === 'general' && i.messages.length === 1)).toBe(true);
+  });
+
+  it('paginates reviews independently and reports an incomplete last page', async () => {
+    let calls = 0;
+    const result = await fetchPrComments(async <T>(query: string, vars: Record<string, unknown>) => {
+      expect(query).toContain('reviews(first: 100');
+      if (calls) expect(vars.after).toBe(String(calls));
+      calls++;
+      return { repository: { pullRequest: { number: 5, reviews: {
+        nodes: [review('COMMENTED')], pageInfo: { hasNextPage: true, endCursor: String(calls) },
+      } } } } as T;
+    }, 'org/repo', 5);
+    expect(result?.complete).toBe(false);
+    expect(result?.pr.reviews?.nodes).toHaveLength(5);
+  });
+});

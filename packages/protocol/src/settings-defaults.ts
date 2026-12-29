@@ -272,3 +272,15 @@ export function stageDefaultsFor(settings: GlobalSettingsSource | null | undefin
 export function hasBackendDefaults(settings: DefaultsSource | null | undefined, backend: BackendId): boolean {
   return !!settings?.defaults && own(settings.defaults, backend);
 }
+
+/** ACP accepts Fusion tiers at launch. Carry an ordinary reasoning choice across model switches. */
+export type FusionTier = 'standard' | 'high' | 'max';
+export function fusionTier(level?: string | null): FusionTier {
+  if (level === 'max') return 'max';
+  return level && ['off', 'none', 'minimal', 'low', 'medium', 'standard'].includes(level) ? 'standard' : 'high';
+}
+
+export function modelThinking(reference: string | null | undefined, level: string): string {
+  if (reference === 'copilot/fusion') return fusionTier(level);
+  return level === 'standard' ? 'medium' : level;
+}

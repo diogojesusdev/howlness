@@ -24,3 +24,13 @@ export function midTaskPrompt(id: string, text: string, canPlan: boolean): strin
 export function midTaskId(text: string): string | null {
   return OPENING.exec(text)?.[1] ?? null;
 }
+
+/** ACP continuation is a new turn. Never replay a possibly side-effecting request as a fresh instruction. */
+export function continuationNote(previous: string): string {
+  return [
+    'The user interrupted this session. Give the new user message and its notes priority over the earlier request.',
+    'Inspect completed work, running commands and external side effects before continuing. Do not repeat completed actions.',
+    'Continue only the remaining work compatible with the new instructions. Earlier request for context only:',
+    previous.trim().split(/\r\n?|\n/).map(line => '> ' + line).join('\n') || '> See the preceding turn and its attachments.',
+  ].join('\n');
+}

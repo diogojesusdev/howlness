@@ -28,6 +28,7 @@ let {
   placeholder = 'Message the agent… type / to reference files, branches, attachments and more',
   busy = false,
   canSteer = false,
+  canInterrupt = false,
   draft,
   /** The repo or folder the prompt is for, and the session when it exists: references are looked up there. */
   scopeId = null,
@@ -43,12 +44,13 @@ let {
   busy?: boolean;
   /** A message sent while busy joins the running turn (Enter); Ctrl+Enter keeps it for after. False: it always waits. */
   canSteer?: boolean;
+  canInterrupt?: boolean;
   draft: InputDraft;
   scopeId?: string | null;
   sessionId?: string | null;
   controls?: Snippet;
   meta?: Snippet;
-  onSend: (text: string, attachments: AttachmentRef[], quotes: MessageQuote[], mode?: 'queue' | 'steer') => Promise<void> | void;
+  onSend: (text: string, attachments: AttachmentRef[], quotes: MessageQuote[], mode?: 'queue' | 'steer' | 'interrupt') => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
 
@@ -96,7 +98,7 @@ let notSecret = $state<string | null>(null);
 
 // A likely secret in the text is not sent until it is stored by name or the user
 // says it is not one. The value never reaches the engine through this box.
-const found = $derived(findSecret(draft.text));
+const found = $derived(findSecret([draft.text, ...draft.quotes.map((quote) => quote.note ?? '')].join('\n')));
 const leak = $derived(found && found.value !== notSecret ? found : null);
 
 /**
@@ -156,7 +158,7 @@ async function upload(list: FileList | File[] | null, point?: { x: number; y: nu
   }
 }
 
-async function submit(later = false) {
+async function submit(later = false, interrupt = false) {
   const current = draft;
   const value = current.text.trim();
   const sent = { text: current.text, attachments: [...current.attachments], quotes: $state.snapshot(current.quotes) as MessageQuote[] };
@@ -169,7 +171,7 @@ async function submit(later = false) {
   // until the agent reads it.
   current.clear();
   try {
-    await onSend(value, sent.attachments, sendableQuotes(sent.quotes), canSteer && !later ? 'steer' : 'queue');
+    await onSend(value, sent.attachments, sendableQuotes(sent.quotes), interrupt ? 'interrupt' : canSteer && !later ? 'steer' : 'queue');
   } catch {
     // The sender displays the failure; give the prompt back whole, unless the reader already typed the next one.
     if (!current.text.trim() && current.attachments.length === 0 && current.quotes.length === 0) {
@@ -197,6 +199,7 @@ function stored(name: string) {
   const secret = leak;
   if (!secret) return;
   draft.text = draft.text.split(secret.value).join(`$${name}`);
+  draft.quotes = draft.quotes.map((quote) => (quote.note ? { ...quote, note: quote.note.split(secret.value).join(`$${name}`) } : quote));
   notSecret = secret.value;
   editor?.focus();
 }
@@ -263,6 +266,12 @@ function stored(name: string) {
         <SecretsButton disabled={sending} />
       </div>
       <div class="hl-composer-actions">
+        {#if busy && canInterrupt && (draft.text.trim() || draft.quotes.length || draft.attachments.length)}
+          <Button size="sm" disabled={sending || stopping || draft.uploading || !!leak}
+            title="Stop this Copilot turn and continue with your new instructions" onclick={() => void submit(false, true)}>
+            Interrupt and continue
+          </Button>
+        {/if}
         {#if busy && onStop}
           <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
             {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
@@ -300,7 +309,7 @@ function stored(name: string) {
   .hl-composer-meta { grid-area: meta; justify-self: end; align-self: start; min-width: 0; max-width: 100%; }
   .hl-composer-end { grid-area: end; justify-self: end; display: flex; align-items: flex-end; gap: 6px; flex: none; min-width: 0; }
   .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
-  .hl-composer-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .hl-composer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
   /* Too narrow for a meta column beside the editor: move the meta back above the buttons and let the pickers span
      both rows, so the editor gets the full width again and its placeholder never runs under the controls. */
   @container (max-width: 560px) {

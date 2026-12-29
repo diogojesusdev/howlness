@@ -61,7 +61,9 @@ export function pickAllowedModel(input: {
   fallback?: string | null;
 }): PickedModel {
   const { settings, backend, catalog } = input;
-  const wanted = input.wanted ?? null;
+  let wanted = input.wanted ?? null;
+  if (backend === 'copilot' && wanted === 'copilot/auto' && catalog.includes('copilot/fusion')) wanted = 'copilot/fusion';
+  if (backend === 'copilot' && wanted === 'copilot/fusion' && catalog.includes('copilot/auto')) wanted = 'copilot/auto';
   /** An empty catalogue (not loaded yet) judges nothing: it accepts whatever the caller named. */
   const offered = (reference: string | null | undefined): reference is string =>
     !!reference && (catalog.length === 0 || catalog.includes(reference));

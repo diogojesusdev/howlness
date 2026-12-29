@@ -9,6 +9,13 @@ const catalog = [
 const settings = { defaultModel: null, lastUsed: { openrouter: { model: 'openrouter/openai/gpt-5', thinking: 'low' } } };
 
 describe('resolveModel', () => {
+  it('prefers Copilot Fusion, retaining explicit choices and migrating Auto ahead of other defaults', () => {
+    const catalog = [{ provider: 'copilot', id: 'claude-sonnet-5.5' }, { provider: 'copilot', id: 'fusion' }];
+    const input = { backend: 'copilot' as const, catalog };
+    expect(resolveModel(input)).toBe('copilot/fusion');
+    expect(resolveModel({ ...input, explicit: 'copilot/claude-sonnet-5.5' })).toBe('copilot/claude-sonnet-5.5');
+    expect(resolveModel({ ...input, explicit: 'copilot/auto', session: 'copilot/claude-sonnet-5.5' })).toBe('copilot/fusion');
+  });
   it('prefers an explicit pick over everything', () => {
     expect(resolveModel({ explicit: 'openrouter/google/gemini-3', session: 'openrouter/openai/gpt-5', settings, backend: 'openrouter', catalog })).toBe('openrouter/google/gemini-3');
   });

@@ -835,6 +835,11 @@ export interface ReportFlag {
 
 /** How one code repo of a change stands: its pull request, its comments and the local work not on GitHub yet. */
 export interface ReportRepo {
+  /** Absent on older engines. No checks reported is not a pass. */
+  passingChecks?: number;
+  failedCount?: number;
+  commentsIncomplete?: boolean;
+  coverageError?: string;
   name: string;
   self: boolean;
   host: string | null;
@@ -882,6 +887,10 @@ export interface ReportSpecs extends Omit<ReportRepo, 'flags'> {
 
 /** GET …/openspec/changes/:change/report: the status of a change in a shape the `howl-status` block draws. */
 export interface ChangeReport {
+  /** A partial read, e.g. when GitHub timed out before the reply. */
+  coverageGap?: string;
+  verification?: 'Not run' | 'Unavailable' | 'Passed' | 'Passed with warnings' | 'Failed' | 'Stale';
+  codeReview?: 'Not run' | 'Unavailable' | 'Running' | 'Complete' | 'Findings' | 'Stopped' | 'Failed' | 'Stale';
   change: string;
   title: string;
   readAt: string;
@@ -1722,7 +1731,7 @@ export interface PrCommentItem {
   diffHunk: string;
   messages: PrCommentMessage[];
   /** Why it counts as handled on GitHub (resolved, or the PR author wrote last), or null while it is open. */
-  handledBy: 'resolved' | 'author-reply' | 'own' | null;
+  handledBy: 'dismissed' | 'resolved' | 'author-reply' | 'own' | null;
 }
 
 export interface PrComments {
@@ -2894,6 +2903,8 @@ export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: SentQuote[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; /** It joined a running turn: the agent's first reply after it answers it, even when more work follows. */ midTask?: boolean; }
   | {
       kind: 'assistant';
+      /** Engine facts from this turn's openspec_status reads, preserved with the reply. */
+      statusSnapshots?: ChangeReport[];
       id: string;
       at: string;
       text: string;
@@ -3216,7 +3227,7 @@ export type EngineEvent =
     }
   | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
-  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; durationMs?: number; }
+  | { type: 'message.end'; statusSnapshots?: ChangeReport[]; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; durationMs?: number; }
   | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }

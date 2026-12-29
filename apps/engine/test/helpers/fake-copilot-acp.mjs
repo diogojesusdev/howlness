@@ -15,6 +15,13 @@
  * Anything else answers with a fixed sentence.
  */
 import process from 'node:process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const tier = process.argv.includes('--fusion-tier') ? process.argv[process.argv.indexOf('--fusion-tier') + 1] : null;
+if (tier && (process.argv[process.argv.indexOf('--model') + 1] !== 'fusion' || !['standard', 'high', 'max'].includes(tier))) process.exit(1);
+const history = (id) => tier && process.env.HOWLNESS_DATA_DIR && /^fake-session-\d+-\d+$/.test(id)
+  ? path.join(process.env.HOWLNESS_DATA_DIR, id + '.json') : null;
 
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -30,8 +37,9 @@ const MODELS = {
     { modelId: 'fake-fast', name: 'Fake Fast', description: 'Cheap fake model', _meta: { copilotUsage: '0.33x', copilotPriceCategory: 'low', copilotEnablement: 'enabled' } },
     { modelId: 'fake-think', name: 'Fake Think', description: 'Reasoning fake model', _meta: { copilotUsage: '1x', copilotPriceCategory: 'medium', copilotEnablement: 'enabled' } },
   ],
-  currentModelId: 'fake-fast',
+  currentModelId: tier ? 'auto' : 'fake-fast',
 };
+if (tier) MODELS.availableModels.push({ modelId: 'auto', name: 'Auto' }, { modelId: 'auto', name: 'Auto' });
 
 function configOptions(session) {
   return [
@@ -47,7 +55,7 @@ function configOptions(session) {
         _meta: model._meta,
       })),
     },
-    {
+    ...(session.model === 'auto' ? [] : [{
       type: 'select',
       id: 'reasoning_effort',
       name: 'Reasoning Effort',
@@ -58,7 +66,7 @@ function configOptions(session) {
         { value: 'medium', name: 'medium' },
         { value: 'high', name: 'high' },
       ],
-    },
+    }]),
     {
       type: 'select',
       id: 'contextTier',
@@ -403,7 +411,7 @@ async function runPrompt(session, promptId, text) {
   }
 
   if (text.includes('[model]')) {
-    await answer(`model=${session.model} effort=${session.effort} context=${session.contextTier}`);
+    await answer(`model=${session.model} effort=${session.effort} context=${session.contextTier}${tier ? ' tier=' + tier + ' id=' + session.id : ''}`);
     finish('end_turn');
     return;
   }
@@ -448,7 +456,7 @@ function handleRequest(message) {
 
   if (method === 'session/new') {
     const session = {
-      id: `fake-session-${nextSession++}`,
+      id: `fake-session-${tier ? process.pid + '-' : ''}${nextSession++}`,
       model: MODELS.currentModelId,
       effort: 'medium',
       contextTier: 'default',
@@ -466,6 +474,8 @@ function handleRequest(message) {
 
   if (method === 'session/load') {
     const sessionId = String(params.sessionId ?? '');
+    const saved = history(sessionId);
+    if (saved && fs.existsSync(saved)) sessions.set(sessionId, { ...JSON.parse(fs.readFileSync(saved, 'utf8')), mcpServers: params.mcpServers });
     if (!sessions.has(sessionId)) {
       respondError(id, -32002, 'Resource not found: session');
       return true;
@@ -480,6 +490,10 @@ function handleRequest(message) {
     const session = sessionState(String(params.sessionId ?? ''));
     const configId = String(params.configId ?? '');
     const value = String(params.value ?? '');
+    if ((configId === 'model' && value === 'fusion') || (configId === 'reasoning_effort' && session.model === 'auto')) {
+      respondError(id, -32602, 'Unsupported Fusion configuration');
+      return true;
+    }
     if (configId === 'model') session.model = value;
     else if (configId === 'reasoning_effort') session.effort = value;
     else if (configId === 'contextTier' && ['default', 'long_context'].includes(value)) session.contextTier = value;
@@ -495,6 +509,8 @@ function handleRequest(message) {
 
   if (method === 'session/prompt') {
     const session = sessionState(String(params.sessionId ?? ''));
+    const saved = history(session.id);
+    if (saved) fs.writeFileSync(saved, JSON.stringify({ ...session, mcpServers: [] }));
     if (session.current) {
       respond(session.current, { stopReason: 'cancelled', usage: { inputTokens: 1, outputTokens: 0 } });
       session.current = null;

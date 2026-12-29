@@ -734,7 +734,7 @@ async function decide(approvalId: string, decision: 'allow_once' | 'allow_sessio
   }
 }
 
-async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: MessageQuote[] = [], mode: 'queue' | 'steer' = 'queue') {
+async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: MessageQuote[] = [], mode: 'queue' | 'steer' | 'interrupt' = 'queue') {
   if (draft) {
     // A first message of quotes only is named after its first note, or the passage itself.
     const title = plainPrompt(text) || quotes[0]?.note || (quotes[0] ? quoteLabel(quotes[0].text).label : '');
@@ -760,8 +760,10 @@ function focusComposer() {
   });
 }
 
-function editAndResend(item: { text: string }) {
-  messageDraft(store.sessionId, store.scopeId).text = item.text;
+function editAndResend(item: { text: string; quotes?: SentQuote[] }) {
+  const target = messageDraft(store.sessionId, store.scopeId);
+  target.text = item.text;
+  if (item.quotes?.length) target.quotes = item.quotes.map(messageQuote);
   focusComposer();
 }
 
@@ -2033,7 +2035,7 @@ const kindLabel = $derived(session && !lead && !stage
                 <div class="ws-faint small hl-original-label"><Icon name="eye" size={11} /> What the agent wrote, before {(item.rewrittenBy ?? ['a hook']).join(', ')} rewrote it</div>
                 <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} tail={replyTail(item)} agentLinks />
               {:else}
-                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} tail={replyTail(item)} agentLinks />
+                <RichMessage snapshots={item.statusSnapshots} text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} tail={replyTail(item)} agentLinks />
               {/if}
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
                 {@render replyActions('top')}
@@ -2307,7 +2309,7 @@ const kindLabel = $derived(session && !lead && !stage
                 <Icon name="grip" size={12} />
               </button>
               <span class="hl-queue-body">
-                <span class="hl-queue-text" title={item.text}><PromptText text={item.text} attachments={item.attachments ?? []} /></span>
+                <span class="hl-queue-text" title={item.text}><PromptText text={item.text || (item.quotes ?? []).map((quote) => messageQuote(quote).note || messageQuote(quote).text).join(' · ')} attachments={item.attachments ?? []} /></span>
                 <!-- The prompt keeps the pictures it was queued with: the same chips the transcript draws for a sent one,
                      so a screenshot waiting for the turn to end is recognisable at a glance (the inline #n stays in the text). -->
                 {#if item.attachments?.length}
@@ -2370,7 +2372,7 @@ const kindLabel = $derived(session && !lead && !stage
       {/if}
       {#if draft}<StageDraftMarker />{/if}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
-        <Composer bind:this={composerBox} busy={running && !draft} {canSteer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
+        <Composer bind:this={composerBox} busy={running && !draft} canInterrupt={session?.backend === 'copilot'} {canSteer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
           placeholder={firstStart && lead === 'workspace-master' ? 'For example: let people reset their password by email' : draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
           controls={composerControls} meta={metricsBar}

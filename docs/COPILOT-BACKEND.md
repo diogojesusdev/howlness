@@ -52,10 +52,17 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
                               └─ policy.ts   ACP permission request → our approval policy
 ```
 
-- **One ACP server per engine process**, spawned lazily on the first Copilot session or status check.
-  Sessions are independent (`session/new`/`session/load`/`session/close`), so this is cheap and keeps the
-  engine's state model simple. Server-level flags (`--available-tools`, `--excluded-tools`, `--effort`)
-  are avoided; per-session model/effort go through `session/set_config_option` instead.
+- **One lazy ACP server per Fusion tier** ([ADR-0092](adr/0092-copilot-fusion.md)). With CLI 1.0.124 or
+  newer the default is Copilot Fusion High. High also runs the catalog probe and new sessions using specific
+  models. Standard and Max start only when selected. The Effort picker selects the tier. Existing choices of low
+  or medium become standard and xhigh becomes high. The previous Auto preference follows Fusion, including in
+  the allowed models list. Older CLIs keep Auto and use one server without Fusion flags.
+- ACP still calls Fusion `auto` and offers no tier setting ([copilot-cli#5354](https://github.com/github/copilot-cli/issues/5354)).
+  Launch with `--model fusion --fusion-tier <standard|high|max>`. The app uses `copilot/fusion`, sends `auto`
+  through `session/set_config_option` and reads the tier from the server selection. Switching tier closes
+  the wire session, then uses `session/new` before the first prompt or `session/load` once the CLI has history.
+  A running turn finishes on its current tier. Message details use the actual models and efforts from
+  `session.usage_record` when available. Named models keep their own `reasoning_effort` choices.
 - **Nothing PI is replaced.** The app-owned layer in `SessionHost` (timeline, questions, approvals,
   queue, retries, scopes, worktrees, skills history, plan) is reused. Only the agent loop is swapped.
 - **Session records carry `backend`** and `copilotSessionId`, so a session resumes on the backend that
@@ -159,7 +166,7 @@ export interface BackendCapabilities {
 - `CopilotHost` constructed once, `GET /api/copilot/status` (probe + refresh), `/api/models` and
   `AppState.models` are backend-aware, `POST /api/settings` re-probes when the backend/path changes.
 - `DEFAULT_SETTINGS.backend = 'openrouter'`; settings merge keeps old files valid.
-- Graceful shutdown closes the ACP server.
+- Graceful shutdown closes all active ACP servers.
 
 ### 5.4 Tests
 

@@ -266,7 +266,7 @@ export class HeadlessTurns {
       .get('/v1/api/sessions/:id/skills', ({ params }) => sessions.skills(summary(params.id!).id))
       .get('/v1/api/sessions/:id/usage', ({ params }) => sessions.usage(summary(params.id!).id))
       .post('/v1/api/sessions/:id/message', async ({ params, body }) => {
-        const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer'; clientId?: string; quotes?: unknown; attachments?: unknown[] }>(body);
+        const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer' | 'interrupt'; clientId?: string; quotes?: unknown; attachments?: unknown[] }>(body);
         const quotes = readQuotes(input.quotes);
         if (!quotes) throw new HttpError(400, 'Invalid quotes.');
         const files = stored(input.attachments);
@@ -335,7 +335,7 @@ export class HeadlessTurns {
           attachments?: unknown; quotes?: unknown; clientId?: string }>(body);
         if (input.bootId !== BOOT_ID) throw new HttpError(409, "Howlness restarted. Reopen the session before sending another turn.");
         if (typeof input.id !== 'string' || !/^[a-f0-9]{64}$/.test(input.id)
-          || typeof input.text !== 'string' || (!input.text.trim() && !(Array.isArray(input.attachments) && input.attachments.length)) || input.text.length > 100_000
+          || typeof input.text !== 'string' || (!input.text.trim() && !readQuotes(input.quotes)?.length && !(Array.isArray(input.attachments) && input.attachments.length)) || input.text.length > 100_000
           || (input.profile !== 'phone' && input.profile !== 'desktop' && input.profile !== 'live')) {
           throw new HttpError(400, 'Invalid turn request.');
         }

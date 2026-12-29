@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ContextTier, CopilotStatus, ModelInfo } from '@howlness/protocol';
+import { fusionTier, type FusionTier, type ContextTier, type CopilotStatus, type ModelInfo } from '@howlness/protocol';
 import { buildCommand, pickBinary, resolveExecutable } from '../command.js';
 import { exec, type ExecOptions, type ExecResult } from '../exec.js';
 import { ensureDir } from '../store.js';
@@ -14,19 +14,18 @@ import { CopilotSession, CopilotSessionGoneError } from './session.js';
 import {
   FALLBACK_EFFORTS,
   contextSizesFromConfig,
+  effortsFromConfig,
   permissionPreview,
   versionSupportsQuestions,
+  versionSupportsFusionTier,
   type CopilotElicitationRequest,
   type CopilotEvent,
   type CopilotPermissionRequest,
 } from './types.js';
 
-/**
- * The model a new Copilot session starts on when nothing is stored: Sonnet 5.5 when the catalog lists it (the built-in
- * choice the pickers show), else the model the CLI itself is on, else the first one that is not `auto`. The CLI's own
- * current model is often `auto`, which a session the app starts for the user must not fall into.
- */
+/** Prefer Fusion when available, retaining the older CLI fallback order. */
 export function defaultCopilotModel(models: ReadonlyArray<{ id: string }>, cliCurrent: string | null): string | null {
+  if (models.some((model) => model.id === 'fusion')) return 'copilot/fusion';
   const preferred = models.find((model) => /sonnet-5[.-]5(?!\d)/i.test(model.id));
   if (preferred) return `copilot/${preferred.id}`;
   if (cliCurrent) return `copilot/${cliCurrent}`;
@@ -147,11 +146,11 @@ export function mcpOverrideServers(text: string, skip: ReadonlySet<string> = new
 
 export class CopilotHost {
   #settings: SettingsStore;
-  #client: AcpClient | null = null;
-  #starting: Promise<AcpClient> | null = null;
+  #clients = new Map<FusionTier, { client: AcpClient; key: string; override: string; tier?: FusionTier }>();
+  #starting = new Map<FusionTier, Promise<AcpClient>>();
+  #buffered = new WeakMap<AcpClient, Map<string, Record<string, unknown>[]>>();
   #sessions = new Map<string, CopilotSession>();
   #sessionExits = new Map<string, (error: Error) => void>();
-  #buffered = new Map<string, Record<string, unknown>[]>();
   #status: CopilotStatus | null = null;
   #statusAt = 0;
   #statusListeners: Array<(status: CopilotStatus) => void> = [];
@@ -161,15 +160,13 @@ export class CopilotHost {
   /** Context tier sizes read from the CLI per model id; `{}` is a model with no tier choice. */
   #sizes = new Map<string, Partial<Record<ContextTier, number>>>();
   #sizesVersion: string | null = null;
+  #efforts = new Map<string, string[]>();
   #defaultModelId: string | null = null;
   #resolved: ResolvedCommand | null = null;
   /** What `#resolved` and the running process were chosen for (the configured path and the env override). */
   #resolvedKey = '';
-  #clientKey = '';
   #pathProblem: string | null = null;
   #commands: Array<{ name: string; description?: string }> = [];
-  /** The override file the running process was started with ('' for none). */
-  #clientOverride = '';
   #restarting: Promise<void> | null = null;
   #gateway: McpGateway | null = null;
 
@@ -238,14 +235,11 @@ export class CopilotHost {
   findModel(reference: string | null | undefined): ModelInfo | null {
     if (!reference) return null;
     const id = reference.startsWith('copilot/') ? reference.slice('copilot/'.length) : reference;
-    return this.#models.find((model) => model.id === id) ?? null;
+    return this.#models.find((model) => model.id === id)
+      ?? this.#models.find((model) => (id === 'auto' && model.id === 'fusion') || (id === 'fusion' && model.id === 'auto'))
+      ?? null;
   }
 
-  /**
-   * The reference a new session starts on when the user has no preference: Sonnet 5.5 when the catalog lists it (the
-   * same built-in choice the pickers show), else the model the CLI itself is on. The CLI's own current model is
-   * often `auto`, which a session the app starts for the user must not fall into.
-   */
   defaultModelReference(): string | null {
     return defaultCopilotModel(this.#models, this.#defaultModelId);
   }
@@ -262,12 +256,18 @@ export class CopilotHost {
     if (!resolved) {
       throw new Error('GitHub Copilot CLI not found. Install it (`winget install GitHub.Copilot`), or set its path in Settings.');
     }
-    const client = await this.#ensureClient();
+    if (!this.#status) await this.status();
+    const model = this.findModel(request.model)?.id ?? request.model?.replace(/^copilot\//, '') ?? null;
+    const tier = versionSupportsFusionTier(this.#status?.version ?? null)
+      ? model === 'fusion' ? fusionTier(request.thinking) : 'high'
+      : undefined;
+    const client = await this.#ensureClient(tier);
     const session = await CopilotSession.open({
       client,
+      fusionTier: tier,
       cwd: request.cwd,
       sessionId: request.sessionId ?? null,
-      model: request.model ?? null,
+      model,
       effort: request.thinking ?? null,
       contextTier: request.contextTier ?? null,
       mcpServers: request.mcpServers,
@@ -278,9 +278,9 @@ export class CopilotHost {
     this.#sessions.set(session.id, session);
     this.#sessionExits.set(session.id, request.onExit ?? (() => undefined));
     this.#commands = session.commands();
-    const buffered = this.#buffered.get(session.id);
+    const buffered = this.#buffered.get(client)?.get(session.id);
     if (buffered) {
-      this.#buffered.delete(session.id);
+      this.#buffered.get(client)?.delete(session.id);
       session.ingestBuffered(buffered);
     }
     return session;
@@ -305,7 +305,7 @@ export class CopilotHost {
     const session = this.#sessions.get(sessionId);
     this.#sessions.delete(sessionId);
     this.#sessionExits.delete(sessionId);
-    this.#buffered.delete(sessionId);
+    if (session) this.#buffered.get(session.client)?.delete(sessionId);
     if (session) await session.close();
   }
 
@@ -324,39 +324,44 @@ export class CopilotHost {
     this.#sessions.clear();
     this.#sessionExits.clear();
     await Promise.allSettled(sessions.map((session) => session.close()));
-    const client = this.#client;
-    this.#client = null;
+    await Promise.allSettled(this.#starting.values());
+    const clients = [...this.#clients.values()];
+    this.#clients.clear();
     this.#gateway?.dispose();
-    if (client) await client.close();
+    await Promise.allSettled(clients.map(({ client }) => client.close()));
   }
 
   // ---------- process ----------
 
-  async #ensureClient(): Promise<AcpClient> {
-    const running = this.#client && !this.#client.closed ? this.#client : null;
-    if (running) {
-      // The CLI path changed in Settings: start the new one, unless a turn is still running on this one.
-      if (this.#clientKey === this.#pathKey() || [...this.#sessions.values()].some((session) => session.running)) return running;
-      this.#client = null;
-      this.#onServerExit(new CopilotRestartError('because the CLI path changed'));
-      await running.close();
+  async #ensureClient(tier?: FusionTier): Promise<AcpClient> {
+    const slot = tier ?? 'high';
+    const key = this.#pathKey();
+    const running = this.#clients.get(slot);
+    if (running && !running.client.closed && running.key === key && running.tier === tier) return running.client;
+    const pending = this.#starting.get(slot);
+    if (pending) {
+      await pending;
+      return this.#ensureClient(tier);
     }
-    if (this.#starting) return this.#starting;
-    this.#starting = (async () => {
+    const starting = (async () => {
+      if (running && !running.client.closed) {
+        if ([...this.#sessions.values()].some((session) => session.client === running.client && session.running)) {
+          throw new Error('Wait for the running Copilot turn to finish before changing CLI versions.');
+        }
+        this.#onServerExit(running.client, new CopilotRestartError('because the CLI path or version changed'));
+        await running.client.close();
+      }
       const resolved = await this.#resolve();
       if (!resolved) throw new Error('GitHub Copilot CLI not found');
-      this.#clientKey = this.#pathKey();
-      if (resolved.fake) {
-        // tests spawn a script through stdin/stdout; the prompt text decides the scripted turn
-      }
       const launch = resolved.fake ? null : await this.#mcpLaunch();
-      this.#clientOverride = launch?.key ?? '';
-      const client = new AcpClient({
+      const args = launch ? [...resolved.args, ...launch.args, ...OWN_SUBAGENT_ARGS] : [...resolved.args];
+      if (tier) args.push('--model', 'fusion', '--fusion-tier', tier);
+      const client: AcpClient = new AcpClient({
         command: resolved.command,
-        args: launch ? [...resolved.args, ...launch.args, ...OWN_SUBAGENT_ARGS] : resolved.args,
-        onNotification: (params) => this.#onNotification(params),
-        onRequest: (method, params) => this.#onRequest(method, params),
-        onExit: (error) => this.#onServerExit(error),
+        args,
+        onNotification: (params) => this.#onNotification(client, params),
+        onRequest: (method, params) => this.#onRequest(client, method, params),
+        onExit: (error) => this.#onServerExit(client, error),
       });
       try {
         const init = await client.request<Record<string, unknown>>(
@@ -379,20 +384,21 @@ export class CopilotHost {
         await client.close();
         throw error;
       }
-      this.#client = client;
+      this.#clients.set(slot, { client, key, override: launch?.key ?? '', tier });
       this.gateway().launched(launch?.deferred ?? []);
       if (launch) this.#discoverLater();
       return client;
     })().finally(() => {
-      this.#starting = null;
+      this.#starting.delete(slot);
     });
-    return this.#starting;
+    this.#starting.set(slot, starting);
+    return starting;
   }
 
-  #onServerExit(error: Error): void {
-    this.#client = null;
-    this.#starting = null;
+  #onServerExit(client: AcpClient, error: Error): void {
+    for (const [slot, entry] of this.#clients) if (entry.client === client) this.#clients.delete(slot);
     for (const [sessionId, handler] of this.#sessionExits) {
+      if (this.#sessions.get(sessionId)?.client !== client) continue;
       this.#sessions.delete(sessionId);
       this.#sessionExits.delete(sessionId);
       try {
@@ -449,52 +455,55 @@ export class CopilotHost {
   async refreshMcpOverride(): Promise<void> {
     if (this.#restarting) return this.#restarting;
     this.#restarting = (async () => {
-      const client = this.#client;
-      if (!client || client.closed) return;
+      if (!this.#clients.size) return;
       const resolved = await this.#resolve();
       if (!resolved || resolved.fake) return;
       const next = await this.#mcpLaunch();
       this.#discoverLater();
-      if (next.key === this.#clientOverride) return;
+      if ([...this.#clients.values()].every((entry) => entry.override === next.key)) return;
       // Wait out running turns (a question to the user keeps a turn running); give up after an hour.
       for (let tries = 0; tries < 60 && [...this.#sessions.values()].some((session) => session.running); tries += 1) {
         await Promise.all([...this.#sessions.values()].map((session) => session.whenIdle(60_000)));
       }
-      if (this.#client !== client || [...this.#sessions.values()].some((session) => session.running)) return;
-      this.#client = null;
-      this.#onServerExit(new CopilotRestartError());
-      await client.close();
+      if ([...this.#sessions.values()].some((session) => session.running)) return;
+      const stale = [...this.#clients.values()].filter((entry) => entry.override !== next.key);
+      await Promise.all(stale.map(({ client }) => {
+        this.#onServerExit(client, new CopilotRestartError());
+        return client.close();
+      }));
     })().finally(() => {
       this.#restarting = null;
     });
     return this.#restarting;
   }
 
-  #onNotification(params: Record<string, unknown>): void {
+  #onNotification(client: AcpClient, params: Record<string, unknown>): void {
     const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
     if (!sessionId) return;
     const session = this.#sessions.get(sessionId);
-    if (session) {
+    if (session?.client === client) {
       session.ingest(params);
       return;
     }
-    const list = this.#buffered.get(sessionId) ?? [];
+    const buffer = this.#buffered.get(client) ?? new Map<string, Record<string, unknown>[]>();
+    this.#buffered.set(client, buffer);
+    const list = buffer.get(sessionId) ?? [];
     list.push(params);
     if (list.length > 400) list.shift();
-    this.#buffered.set(sessionId, list);
+    buffer.set(sessionId, list);
   }
 
-  async #onRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async #onRequest(client: AcpClient, method: string, params: Record<string, unknown>): Promise<unknown> {
     if (method === 'session/request_permission') {
       const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
       const session = this.#sessions.get(sessionId);
-      if (!session) return { outcome: { outcome: 'cancelled' } };
+      if (session?.client !== client) return { outcome: { outcome: 'cancelled' } };
       return session.handlePermission(params as unknown as CopilotPermissionRequest);
     }
     if (method === 'elicitation/create') {
       const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
       const session = this.#sessions.get(sessionId);
-      if (!session) return { action: 'decline' };
+      if (session?.client !== client) return { action: 'decline' };
       return session.handleElicitation(params as unknown as CopilotElicitationRequest);
     }
     // fs/terminal are deliberately not advertised, so nothing should call them.
@@ -531,11 +540,13 @@ export class CopilotHost {
       questions: versionSupportsQuestions(version),
     };
     try {
-      const client = await this.#ensureClient();
+      const tier = versionSupportsFusionTier(version) ? 'high' : undefined;
+      const client = await this.#ensureClient(tier);
       const cwd = path.join(paths.root(), 'copilot-probe');
       ensureDir(cwd);
       const probe = await CopilotSession.open({
         client,
+        fusionTier: tier,
         cwd,
         mcpServers: [],
         model: null,
@@ -548,10 +559,13 @@ export class CopilotHost {
       const probeSessionId = probe.id;
       const models = await this.#withContextSizes(probe, catalog.models, version);
       await probe.close();
+      this.#buffered.get(client)?.delete(probe.id);
       // The probe exists only to read the catalog/sign-in state; leave no
       // throwaway conversation in the user's Copilot history.
       removeSessionState(probeSessionId);
       this.#models = models;
+      if (models.some((model) => model.id === 'fusion')) this.#migrateAuto('copilot/auto', 'copilot/fusion');
+      else if (models.some((model) => model.id === 'auto')) this.#migrateAuto('copilot/fusion', 'copilot/auto');
       this.#defaultModelId = catalog.currentModelId
         ?? catalog.models.find((model) => model.id !== 'auto')?.id
         ?? catalog.models[0]?.id
@@ -583,6 +597,7 @@ export class CopilotHost {
     if (this.#sizesVersion !== version) {
       this.#sizes.clear();
       this.#sizesVersion = version;
+      this.#efforts.clear();
     }
     for (const model of models) {
       if (this.#sizes.has(model.id)) continue;
@@ -591,12 +606,32 @@ export class CopilotHost {
       } catch {
         break;
       }
-      if (probe.currentModelId() === model.id) this.#sizes.set(model.id, contextSizesFromConfig(probe.configOptions()));
+      if (probe.currentModelId() === model.id) {
+        this.#sizes.set(model.id, contextSizesFromConfig(probe.configOptions()));
+        if (probe.fusionTier && model.id !== 'fusion') this.#efforts.set(model.id, effortsFromConfig(probe.configOptions()));
+      }
     }
     return models.map((model) => {
       const sizes = this.#sizes.get(model.id);
+      const levels = this.#efforts.get(model.id);
+      if (levels) model = { ...model, reasoning: levels.length > 0, thinkingLevels: levels };
       return sizes ? { ...model, contextWindow: sizes.default ?? model.contextWindow, contextSizes: sizes } : model;
     });
+  }
+
+  /** Keep defaults and allowlists usable across CLI upgrades and downgrades. */
+  #migrateAuto(from: string, to: string): void {
+    const settings = this.#settings.get();
+    const defaults = settings.defaults?.copilot;
+    const last = settings.lastUsed?.copilot;
+    const allowed = settings.allowedModels?.copilot;
+    const patch = {
+      ...(settings.defaultModel === from ? { defaultModel: to } : {}),
+      ...(defaults?.model === from ? { defaults: { copilot: { ...defaults, model: to } } } : {}),
+      ...(last?.model === from ? { lastUsed: { copilot: { ...last, model: to } } } : {}),
+      ...(allowed?.includes(from) ? { allowedModels: { copilot: [...new Set(allowed.map((ref) => ref === from ? to : ref))] } } : {}),
+    };
+    if (Object.keys(patch).length) this.#settings.save(patch);
   }
 
   #remember(status: CopilotStatus): CopilotStatus {

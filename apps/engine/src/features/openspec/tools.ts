@@ -4,7 +4,7 @@ import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
 import { recentReport } from './report-gather.js';
-import { reportText } from './report.js';
+import { buildReport, reportText } from './report.js';
 import { parseRelatedPr, relatedPrKey, relatedPrsText, type RelatedPrTracker } from './related-prs.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
@@ -120,6 +120,7 @@ export function openspecBridge(deps: {
   /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */
   related?: { tracker: Pick<RelatedPrTracker, 'read' | 'add' | 'remove' | 'list'>; notify: (change: string) => void };
   /** Where the change's code repos stand (pull requests, CI, comments, unpushed work), for the digest. */
+  saveStatus?: (report: ChangeReport) => void;
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
   /** The change log: `record_decision` and `record_correction` write it. */
   log?: {
@@ -208,14 +209,23 @@ export function openspecBridge(deps: {
         // All at once, each with its own limit: git, GitHub and the cluster are slow for reasons of their own, and the user
         // waits for the answer. A report read a moment ago is still true.
         const fresh = recentReport(scope.id, name, REPORT_FRESH_MS);
-        const [checks, log, env, report, related] = await Promise.all([
+        const [checks, log, env, result, related] = await Promise.all([
           deps.runner.checks(scope, root, schema, wanted),
           deps.changeLog?.(scope, root, name).catch(() => null) ?? null,
           inTime(deps.env?.(scope.id, name) ?? Promise.resolve(''), STATUS_WAIT_MS),
-          fresh ? reportText(fresh) : deps.report ? inTime(deps.report(scope, root, name).then(reportText, (error: unknown) => `Status of the code repos could not be read: ${oneLine(error instanceof Error ? error.message : error, 160)}`), STATUS_WAIT_MS)
-            .then((text) => text ?? 'Status of the code repos could not be read in time: GitHub or git is slow. Say so instead of guessing.') : '',
+          fresh ?? (deps.report ? inTime(deps.report(scope, root, name).catch((error: unknown) =>
+            'Status of the code repos could not be read: ' + oneLine(error instanceof Error ? error.message : error, 160)), STATUS_WAIT_MS) : ''),
           inTime(deps.related?.tracker.read(scope.id, name).then((value) => relatedPrsText(value.prs)) ?? Promise.resolve(''), STATUS_WAIT_MS),
         ]);
+        const snapshot = typeof result === 'string' ? null : result;
+        const report = typeof result === 'string' ? result : result ? reportText(result)
+          : 'Status of the code repos could not be read in time: GitHub or git is slow. Say so instead of guessing.';
+        // Preserve the facts we did read on a timeout. Never substitute a later GitHub read for this reply.
+        if (snapshot) deps.saveStatus?.(snapshot);
+        else if (deps.saveStatus) {
+          const partial = buildReport({ detail, checks: checks.checks, branch: '', repos: [] });
+          deps.saveStatus({ ...partial, coverageGap: report || 'Repository information unavailable' });
+        }
         const asks = deps.asks?.(scope.id, name) ?? [];
         // Ranked for the asking session's stage when it asks about its own change, else as the Change Master sees it.
         const stage = detail.name === deps.change ? deps.stage ?? null : null;

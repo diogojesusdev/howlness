@@ -1,6 +1,6 @@
 import { imageBlocks } from '../tool-images.js';
 import { failedResultText } from '../tool-failure.js';
-import type { ContextOption, ContextTier } from '@howlness/protocol';
+import type { ContextOption, ContextTier, FusionTier } from '@howlness/protocol';
 import type { AcpClient } from './acp.js';
 import {
   effortFromThinking,
@@ -31,6 +31,7 @@ import {
  */
 export interface CopilotSessionOptions {
   client: AcpClient;
+  fusionTier?: FusionTier;
   cwd: string;
   /** Resume this CLI session; omit to create a new one. */
   sessionId?: string | null;
@@ -67,6 +68,12 @@ const EFFORT_OPTION = 'reasoning_effort';
 export class CopilotSession {
   readonly id: string;
   readonly client: AcpClient;
+  readonly fusionTier?: FusionTier;
+  #hasHistory = false;
+
+  get hasHistory(): boolean {
+    return this.#hasHistory;
+  }
   #options: CopilotSessionOptions;
   #configOptions: CopilotConfigOption[] = [];
   #catalog: CopilotModelCatalog = { currentModelId: null, models: [] };
@@ -84,6 +91,8 @@ export class CopilotSession {
   private constructor(id: string, options: CopilotSessionOptions) {
     this.id = id;
     this.client = options.client;
+    this.fusionTier = options.fusionTier;
+    this.#hasHistory = !!options.sessionId;
     this.#options = options;
   }
 
@@ -128,9 +137,7 @@ export class CopilotSession {
   }
 
   currentModelId(): string | null {
-    const option = this.#configOptions.find((candidate) => candidate.id === MODEL_OPTION);
-    if (option && typeof option.currentValue === 'string' && option.currentValue) return option.currentValue;
-    return this.#catalog.currentModelId;
+    return resolvedSelection(this.#configOptions, this.fusionTier).model ?? this.#catalog.currentModelId;
   }
 
   catalog(): CopilotModelCatalog {
@@ -167,13 +174,13 @@ export class CopilotSession {
 
   /** Is the current model able to take a reasoning effort? `auto` never is: it picks the model, and the effort, itself. */
   supportsEffort(): boolean {
-    return this.currentModelId() !== 'auto' && this.#configOptions.some((option) => option.id === EFFORT_OPTION);
+    return this.currentModelId() === 'fusion' || (this.currentModelId() !== 'auto' && this.#configOptions.some((option) => option.id === EFFORT_OPTION));
   }
 
   async setModel(model: string): Promise<void> {
     const result = await this.client.request<Record<string, unknown>>(
       'session/set_config_option',
-      { sessionId: this.id, configId: MODEL_OPTION, value: model },
+      { sessionId: this.id, configId: MODEL_OPTION, value: this.fusionTier && model === 'fusion' ? 'auto' : model },
       30_000,
     );
     this.#ingestConfig(result);
@@ -210,6 +217,7 @@ export class CopilotSession {
     }
     if (this.#running) throw new Error('the Copilot session is already running a turn');
     this.#running = true;
+    this.#hasHistory = true;
     this.#segment = '';
     this.#responseStartedAt = Date.now();
     const prompt: Array<Record<string, unknown>> = [{ type: 'text', text }];
@@ -453,8 +461,8 @@ export class CopilotSession {
       }
     }
     const effort = effortFromThinking(thinking);
-    // `auto` has no effort to set: nothing to apply, and nothing to warn about.
-    if (!effort || this.currentModelId() === 'auto') return;
+    // Fusion takes its tier from the process. Legacy Auto has no effort setting.
+    if (!effort || this.currentModelId() === 'auto' || this.currentModelId() === 'fusion') return;
     const option = this.#configOptions.find((candidate) => candidate.id === EFFORT_OPTION);
     if (!option) {
       // Most models have no effort setting; the engine's default "medium" is not a
@@ -482,7 +490,7 @@ export class CopilotSession {
     if (Array.isArray(result.configOptions)) this.#emit({ type: 'context.config', ...this.contextSelection() });
     if (Array.isArray(result.configOptions)) {
       // `auto` picks the model (and with it the effort) itself: tell the host what is really in use.
-      const resolved = resolvedSelection(this.#configOptions);
+      const resolved = resolvedSelection(this.#configOptions, this.fusionTier);
       if (resolved.model !== this.#resolvedModel || resolved.effort !== this.#resolvedEffort) {
         this.#resolvedModel = resolved.model;
         this.#resolvedEffort = resolved.effort;
@@ -491,9 +499,9 @@ export class CopilotSession {
     }
     const models = result.models;
     if (models && typeof models === 'object') {
-      this.#catalog = mapModels(models, this.#configOptions, effortsFromConfig(this.#configOptions));
+      this.#catalog = mapModels(models, this.#configOptions, effortsFromConfig(this.#configOptions), this.fusionTier);
     } else if (this.#catalog.models.length === 0) {
-      this.#catalog = mapModels(null, this.#configOptions, effortsFromConfig(this.#configOptions));
+      this.#catalog = mapModels(null, this.#configOptions, effortsFromConfig(this.#configOptions), this.fusionTier);
     }
   }
 

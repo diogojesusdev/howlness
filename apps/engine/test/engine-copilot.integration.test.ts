@@ -386,6 +386,20 @@ describe('engine with the Copilot backend (mock CLI)', () => {
       expect(current.sessions.find((item) => item.id === session.id)?.state).toBe('interrupted');
     }, 60_000);
 
+    it('interrupts once and continues with priority and side-effect guidance in the same session', async () => {
+      const session = await createSession('[slow] prepare the report');
+      const text = '[inspect-prompt] Only check the totals';
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text, mode: 'interrupt' });
+      const reply = await waitForItem(harness, session.id, item => item.kind === 'assistant' && !!item.text?.includes('PROMPT-END'));
+      expect(reply.text).toContain('prepare the report');
+      expect(reply.text).toContain('side effects');
+      expect(reply.text).toContain('priority');
+      expect(reply.text).toContain(text);
+      const chat = await copilotChat(session.id);
+      expect(chat.items.filter(i => i.kind === 'user' && i.text === text)).toHaveLength(1);
+      expect(chat.items.filter(i => i.kind === 'cancelled')).toHaveLength(1);
+    }, 60_000);
+
     it('queues a message while a Copilot turn runs, then drains it', async () => {
       const session = await createSession('[slow] first');
       await harness.waitFor(async () => {

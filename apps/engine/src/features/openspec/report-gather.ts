@@ -10,6 +10,7 @@ import type { PrCommentsService } from '../../source-control.js';
 import type { PrStanding } from '../../github.js';
 import type { TargetRepos } from './repos.js';
 import { buildReport, repoInputs, specsInput, type RepoFacts } from './report.js';
+import { readFileTimes } from './file-times.js';
 import { reportEvents } from './report-events.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { changeDetail } from './changes.js';
@@ -95,6 +96,8 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
     sources.runner.checks(scope, root, schema, files.name),
     sources.repos.resolve(scope, root, changeRef(root, files), { prs: true }),
   ]);
+  const verify = detail.documents.find((doc) => doc.name === 'verify.md');
+  const times = verify ? readFileTimes(root, [verify.path]).catch(() => null) : null;
   const storeName = path.basename(root);
   const empty = (): RepoFacts => ({ comments: null, error: null, checks: null, local: null, specChanged: 0 });
   const inputs = repoInputs(repos, storeName, empty);
@@ -156,7 +159,7 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
 
   const factsOf = (name: string) => facts.get(name)!;
   const report = buildReport({
-    detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, factsOf),
+    detail, checks: checks.checks, code: checks.code, verifyAt: verify ? (await times)?.[verify.path] : undefined, branch: repos.branch, repos: repoInputs(repos, storeName, factsOf),
     specs: specsInput(repos, storeName, factsOf),
   });
   rememberReport(scope.id, detail.name, report);

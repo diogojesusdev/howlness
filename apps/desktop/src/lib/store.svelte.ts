@@ -1,3 +1,4 @@
+import { modelThinking } from '@howlness/protocol';
 import { setClearedAt } from './clearedView.svelte';
 import type { SettingsPageId, WorkspaceSettingsId } from './settingsNav';
 import { confirmAction } from './ui/confirm.svelte';
@@ -577,6 +578,7 @@ export class Store {
     this.picks = {
       ...this.picks,
       model,
+      thinking: modelThinking(model, this.picks.thinking),
       ...resolveContext({ settings: this.app?.settings, backend: this.backend, contextWindow }),
     };
   }
@@ -849,6 +851,7 @@ export class Store {
               id: event.itemId ?? `m_${event.seq}`,
               at: event.at,
               text: event.text,
+              ...(event.statusSnapshots && { statusSnapshots: event.statusSnapshots }),
               model: event.settings?.model ?? this.session(event.sessionId)?.model ?? undefined,
               ...(event.settings ? { settings: event.settings } : {}),
               ...(event.usage ? { usage: event.usage } : {}),
@@ -1962,14 +1965,13 @@ export class Store {
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
-    // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
     // The Settings choice if there is one, else the model, effort and context size last used on this backend.
     const model = resolveModel({ settings, backend: this.backend, catalog: this.models });
     const contextWindow = this.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow ?? null;
     this.picks = {
       presetId: 'default',
       model,
-      thinking: resolveThinking({ settings, backend: this.backend }),
+      thinking: modelThinking(model, resolveThinking({ settings, backend: this.backend })),
       ...resolveContext({ settings, backend: this.backend, contextWindow }),
       mode: 'normal',
       skills: [],
@@ -2014,6 +2016,7 @@ export class Store {
     const id = this.sessionId;
     if (!id) {
       if (kind === 'model') {
+        if (typeof value === 'string') this.picks.thinking = modelThinking(value, this.picks.thinking);
         const next = this.models.find((item) => `${item.provider}/${item.id}` === value);
         if (this.picks.contextLimit && (!next?.contextWindow || this.picks.contextLimit > next.contextWindow)) {
           this.picks = { ...this.picks, contextLimit: null };
@@ -2051,7 +2054,7 @@ export class Store {
   /** The edited prompt is ready: counts what the rewind would remove and asks the user to confirm it. */
   askRewind(itemId: string, text: string, attachments: AttachmentRef[] = [], quotes: SentQuote[] = []): void {
     const from = this.timeline.findIndex((item) => item.id === itemId);
-    if (from < 0 || !text.trim()) return;
+    if (from < 0 || (!text.trim() && !quotes.length)) return;
     const after = this.timeline.slice(from);
     this.rewindPending = {
       itemId,
@@ -2316,7 +2319,7 @@ export class Store {
    * `mode` is what happens while a turn runs: `queue` waits for it to end, `steer` joins it at the agent's next step
    * (ADR-0053). Either way the prompt is a queue row until it is sent or read.
    */
-  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: SentQuote[] = [], mode: 'queue' | 'steer' = 'queue'): Promise<void> {
+  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: SentQuote[] = [], mode: 'queue' | 'steer' | 'interrupt' = 'queue'): Promise<void> {
     const id = this.sessionId;
     if (!id) throw new Error('No session selected.');
     const session = this.session(id);
@@ -2358,7 +2361,7 @@ export class Store {
     this.followRequest += 1;
     try {
       const sent = await this.expandQuotes(quotes);
-      const result = await this.api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId, ...(mode === 'steer' ? { mode } : {}) });
+      const result = await this.api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId, ...(mode !== 'queue' ? { mode } : {}) });
       if (!result?.queued) session.state = 'running';
     } catch (error) {
       // Nothing was sent: take the row back, and the composer gives the reader exactly their prompt again.

@@ -27,7 +27,7 @@ let { label, items, loadCode = null, triage = null, onClose }: {
 const sorted = $derived(sortComments(items));
 const allGroups = $derived([
   { key: 'open', title: 'Open', hint: 'not answered yet', list: sorted.filter((item) => !item.handledBy) },
-  { key: 'handled', title: triage ? 'Unresolved' : 'Handled', hint: triage ? 'answered, but not resolved on GitHub yet' : 'answered, but still unresolved', list: sorted.filter((item) => item.handledBy && !item.resolved) },
+  { key: 'handled', title: 'Handled', hint: 'answered, dismissed or written by the author', list: sorted.filter((item) => item.handledBy && !item.resolved) },
   { key: 'resolved', title: 'Resolved', hint: 'closed on GitHub', list: sorted.filter((item) => item.resolved) },
 ]);
 const groups = $derived(triage ? allGroups.filter((group) => group.key !== 'resolved') : allGroups);

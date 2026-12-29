@@ -1,58 +1,60 @@
 <script lang="ts">
-import Loading from '../../ui/Loading.svelte';
-  import { untrack } from 'svelte';
-import Button from '../../ui/Button.svelte';
-  import type { ChangeReport, ReportFlag, ReportRepo, ReportTone } from '@howlness/protocol';
-  import { api } from '../../api';
+  import type { ChangeReport, ReportRepo } from '@howlness/protocol';
+  import Loading from '../../ui/Loading.svelte';
+  import Button from '../../ui/Button.svelte';
+  import Segmented from '../../ui/Segmented.svelte';
   import { cachedChangeReport, rememberChangeReport } from '../../changeReportCache';
+  import { statusCard } from '../../statusCard';
+  import { api } from '../../api';
   import { chipHtml } from '../../chips';
   import { parseInternalHref } from '../../internalLinks';
   import { openInternal } from '../../openInternal';
   import type { RichBlock } from '../../rich';
   import { chatStore } from '../../store.svelte';
-const store = chatStore();
-  import type { IconName } from '../../icons';
+  const store = chatStore();
   import Icon from '../Icon.svelte';
   import Spinner from '../Spinner.svelte';
   import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
-  let { block, sessionId = null, tail = null }: { block: RichBlock; sessionId?: string | null; tail?: ReplyTail | null } = $props();
+  let { block, snapshots = [], sessionId = null, tail = null }: { block: RichBlock; snapshots?: ChangeReport[]; sessionId?: string | null; tail?: ReplyTail | null } = $props();
 
   const session = $derived(sessionId ? store.session(sessionId) : null);
   const scopeId = $derived(session?.scopeId ?? store.scopeId);
   const change = $derived(block.meta.change ?? store.changeOfSession(sessionId));
 
-  // Starts from the last report for this change so a remount shows it at once; the load below refreshes it in place.
-  let report = $state<ChangeReport | null>(untrack(() => cachedChangeReport(scopeId, change)));
+  const snapshot = $derived(snapshots.find((item) => item.change === change));
+  let view = $derived<'Snapshot' | 'Latest'>(snapshot ? 'Snapshot' : 'Latest');
+  let latest = $state<ChangeReport | null>(null);
+  const report = $derived(view === 'Snapshot' ? snapshot : latest);
+  const card = $derived(report && statusCard(report));
+  let refresh = $state(0);
   let loading = $state(false);
   let failed = $state<string | null>(null);
 
-  const ICONS: Record<ReportTone, IconName> = { bad: 'circle-x', warn: 'triangle-alert', info: 'circle-dot', ok: 'circle-check' };
-
-  async function load() {
+  $effect(() => {
+    void refresh;
+    if (view !== 'Latest') return;
+    latest = null;
     if (!scopeId || !change) {
-      failed = 'No change to report on: name one with "change: <id>".';
+      failed = 'No change to report on. Name one with "change: <id>".';
       return;
     }
-    const [forScope, forChange] = [scopeId, change];
-    report = cachedChangeReport(forScope, forChange);
+    const scope = scopeId;
+    const name = change;
+    if (!snapshot) latest = cachedChangeReport(scope, name);
+    let active = true;
     loading = true;
     failed = null;
-    try {
-      const fresh = await api.get<ChangeReport>(`/api/scopes/${encodeURIComponent(forScope)}/openspec/changes/${encodeURIComponent(forChange)}/report`);
-      rememberChangeReport(forScope, forChange, fresh);
-      if (forScope === scopeId && forChange === change) report = fresh;
-    } catch (error) {
-      if (forScope === scopeId && forChange === change) failed = error instanceof Error ? error.message : String(error);
-    } finally {
-      if (forScope === scopeId && forChange === change) loading = false;
-    }
-  }
-
-  $effect(() => {
-    void scopeId; void change;
-    void load();
+    void api.get<ChangeReport>('/api/scopes/' + encodeURIComponent(scopeId) + '/openspec/changes/' + encodeURIComponent(change) + '/report')
+      .then((value) => {
+        if (!active) return;
+        rememberChangeReport(scope, name, value);
+        latest = value;
+      })
+      .catch((error: unknown) => { if (active) failed = error instanceof Error ? error.message : String(error); })
+      .finally(() => { if (active) loading = false; });
+    return () => { active = false; };
   });
 
   const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
@@ -71,110 +73,94 @@ const store = chatStore();
     openInternal(target);
   }
 
-  const attention = $derived(report?.repos.filter((repo) => repo.flags.length > 0) ?? []);
-  const quiet = $derived(report?.repos.filter((repo) => repo.flags.length === 0) ?? []);
-  const percent = $derived(report?.tasks && report.tasks.total > 0 ? Math.round((report.tasks.done / report.tasks.total) * 100) : 0);
-  const flagTone = (flags: ReportFlag[]): ReportTone => flags.some((flag) => flag.tone === 'bad') ? 'bad' : flags.some((flag) => flag.tone === 'warn') ? 'warn' : flags.length ? 'info' : 'ok';
+  const labels = [['done', 'Done'], ['waiting', 'Waiting for you'], ['next', 'Next']] as const;
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="rich rich-status" data-testid="rich-status" onclick={onLink}>
   <div class="rich-head">
-    <span class="rich-head-ico"><Icon name="list-checks" size={13} /></span>
+    <Icon name="list-checks" size={13} />
     <span class="rich-title">{report?.title ?? change ?? 'Status'}</span>
-    {#if report}<span class="rich-chip">{report.label}</span>{/if}
-    <Button size="sm" class="rich-load" disabled={loading} onclick={load} title="Read the status again" aria-label="Refresh status">
-      {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
-    </Button>
+    {#if report}<time datetime={report.readAt}>{view} · {new Date(report.readAt).toLocaleString()}</time>{/if}
+    <Segmented size="sm" label="Status date" value={view} onchange={(next) => view = next}
+      options={[{ value: 'Snapshot', label: 'Snapshot', disabled: !snapshot, title: !snapshot ? 'No snapshot was saved with this reply' : undefined }, { value: 'Latest', label: 'Latest' }]} />
+    {#if view === 'Latest'}
+      <Button size="sm" class="rich-load" disabled={loading} onclick={() => refresh++} title="Read the status again" aria-label="Refresh status">
+        {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
+      </Button>
+    {/if}
     <RichTime {tail} />
   </div>
-
-  {#if failed && !report}
+  {#if failed && view === 'Latest'}
     <div class="rich-error">{failed}</div>
-  {:else if !report}
+  {:else if !report || !card}
     <Loading what="the status" />
   {:else}
-    <div class="st-headline {report.headline.tone}">
-      <Icon name={ICONS[report.headline.tone]} size={14} />
-      <span>{report.headline.text}</span>
-    </div>
-
-    {#if report.tasks}
-      <div class="st-tasks" title={`${report.tasks.done} of ${report.tasks.total} tasks done`}>
-        <div class="st-bar"><div class="st-bar-fill" style={`width:${percent}%`}></div></div>
-        <span class="st-count">{report.tasks.done}/{report.tasks.total} tasks</span>
-      </div>
-      {#if report.openSections.length}
-        <div class="st-sections">
-          {#each report.openSections as section (section.section)}
-            <span class="st-section">{section.section} <b>{section.done}/{section.total}</b></span>
-          {/each}
+    <div class="st-body">
+      {#if card.attention}
+        <div class="st-banner" class:bad={card.attention.tone === 'bad'}>
+          <Icon name={card.attention.tone === 'bad' ? 'circle-x' : 'triangle-alert'} size={14} />
+          <div><strong>Needs attention · {card.attention.text}</strong>
+            <div>{report.headline.tone === 'ok' ? report.label : report.headline.text}</div>
+          </div>
         </div>
       {/if}
-    {/if}
-
-    {#if report.flags.length}
-      <ul class="st-flags">
-        {#each report.flags as flag, index (index)}
-          <li class={flag.tone}><Icon name={ICONS[flag.tone]} size={12} /><span>{flag.text}</span></li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#each attention as repo (repo.name)}
-      <div class="st-repo {flagTone(repo.flags)}">
-        <div class="st-repo-head">
-          <Icon name="git-branch" size={12} />
-          <span class="st-repo-name">{repo.name}</span>
-          {#if repo.pr}{@html prChip(repo)}{/if}
-          {#if repo.pr}<span class="st-state">{repo.pr.draft ? 'draft' : repo.pr.state.toLowerCase()}</span>{/if}
-        </div>
-        <ul class="st-flags">
-          {#each repo.flags as flag, index (index)}
-            <li class={flag.tone}><Icon name={ICONS[flag.tone]} size={12} /><span>{flag.text}</span></li>
+      {#if report.tasks}
+        <div class="st-line"><strong>{report.tasks.done} of {report.tasks.total} tasks done</strong><span>{report.tasks.total - report.tasks.done} left</span></div>
+        <div class="st-bar"><div style:width={100 * report.tasks.done / (report.tasks.total || 1) + '%'}></div></div>
+      {:else}Task progress unavailable{/if}
+      <div class="st-line">
+        <span class="rich-chip">Verification: {report.verification ?? 'Unavailable'}</span>
+        <span class="rich-chip">Code review: {report.codeReview ?? 'Unavailable'}</span>
+      </div>
+      <strong>Pull requests</strong>
+      {#each card.rows as { repo, facts, details } (repo.name)}
+        <details>
+          <summary>
+            <b>{repo.self ? 'Specs · ' : ''}{repo.name}</b>
+            {#if repo.pr}
+              {#if repo.repo}{@html prChip(repo)}{:else}#{repo.pr.number}{/if}
+              {repo.pr.state === 'OPEN' ? repo.pr.draft ? 'Draft' : 'Open' : repo.pr.state === 'MERGED' ? 'Merged' : 'Closed'}
+            {/if}
+            <span>{facts}</span>
+          </summary>
+          {#each details as line (line)}<div>{line}</div>{/each}
+        </details>
+      {/each}
+      {#if labels.some(([key]) => block.meta[key])}
+        {#if view === 'Latest'}<span>Agent’s interpretation at reply time</span>{/if}
+        <dl>
+          {#each labels as [key, label] (key)}
+            <dt>{label}</dt><dd>{block.meta[key] ?? 'Not provided'}</dd>
           {/each}
-        </ul>
-      </div>
-    {/each}
-
-    {#if quiet.length}
-      <div class="st-quiet">
-        <Icon name="circle-check" size={12} />
-        <span>All good:</span>
-        {#each quiet as repo (repo.name)}
-          <span class="st-quiet-repo">{repo.name}{#if repo.pr}&nbsp;{@html prChip(repo)}{/if}</span>
-        {/each}
-      </div>
-    {/if}
+        </dl>
+      {/if}
+      {#if card.gaps.length || !snapshot}
+        <details>
+          <summary>What couldn't be checked</summary>
+          {#if !snapshot}<div>No snapshot was saved with this reply.</div>{/if}
+          {#each card.gaps as gap, i (i)}<div>{gap}</div>{/each}
+        </details>
+      {/if}
+    </div>
   {/if}
 </div>
 
 <style>
-  .rich-status { font-size: var(--type-hint); }
-  .st-note { padding: 8px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-  .st-headline { display: flex; align-items: center; gap: 6px; padding: 8px; font-weight: 600; }
-  .st-headline.bad, .st-flags li.bad { color: var(--error); }
-  .st-headline.warn, .st-flags li.warn { color: var(--warn); }
-  .st-headline.ok, .st-flags li.ok { color: var(--ok); }
-  .st-headline.info, .st-flags li.info { color: var(--muted); }
-  .st-tasks { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px; }
-  .st-bar { flex: 1; max-width: 220px; height: 5px; background: var(--border); }
-  .st-bar-fill { height: 100%; background: var(--ok); }
-  .st-count { font: var(--type-code) var(--mono); color: var(--muted); }
-  .st-sections { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 8px 6px; font: var(--type-hint) var(--sans); color: var(--muted); }
-  .st-sections b { color: var(--text); font-weight: 600; }
-  .st-flags { list-style: none; margin: 0; padding: 0 8px 6px; display: flex; flex-direction: column; gap: 3px; }
-  .st-flags li { display: flex; align-items: flex-start; gap: 6px; }
-  .st-flags li :global(svg) { margin-top: 2px; flex: none; }
-  .st-flags li span { color: var(--text); overflow-wrap: anywhere; }
-  .st-repo { margin: 4px 8px 8px; padding: 6px 8px; border: 1px solid var(--border); border-left-width: 3px; }
-  .st-repo.bad { border-left-color: var(--error); }
-  .st-repo.warn { border-left-color: var(--warn); }
-  .st-repo.info { border-left-color: var(--muted); }
-  .st-repo-head { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; }
-  .st-repo-name { font: 600 var(--type-code) var(--mono); }
-  .st-state { font: var(--type-hint) var(--sans); color: var(--faint); }
-  .st-repo .st-flags { padding: 0; }
-  .st-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 8px 8px; color: var(--ok); }
-  .st-quiet-repo { color: var(--muted); font: var(--type-hint) var(--sans); }
+  .rich-status { font-size: var(--type-hint); overflow-wrap: anywhere; }
+  .rich-head, .st-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  time, span { color: var(--muted); }
+  .st-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }
+  .st-banner { display: flex; align-items: baseline; gap: 6px; color: var(--warn); background: var(--fill); padding: 6px; }
+  .st-banner.bad { color: var(--error); }
+  .st-banner strong + div { color: var(--text); }
+  .st-bar { height: 4px; background: var(--border); }
+  .st-bar div { height: 100%; background: var(--ok); }
+  details { background: var(--fill); padding: 5px 8px; }
+  summary { cursor: pointer; }
+  summary span { margin-left: 6px; }
+  details > div { margin: 4px 0 0 14px; }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 4px 0; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
 </style>

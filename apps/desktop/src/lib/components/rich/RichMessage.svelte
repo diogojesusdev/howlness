@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChangeReport } from '@howlness/protocol';
   import { inlineSegments } from '../../rich';
   import type { ReplyTail } from '../../replyTime';
   import Markdown from '../Markdown.svelte';
@@ -10,7 +11,7 @@
   import RichApproach from './RichApproach.svelte';
   import RichTasks from './RichTasks.svelte';
 
-  let { text = '', sessionId = null, tail = null, agentLinks = false }: { text?: string; sessionId?: string | null; tail?: ReplyTail | null; agentLinks?: boolean } = $props();
+  let { text = '', snapshots = [], sessionId = null, tail = null, agentLinks = false }: { snapshots?: ChangeReport[]; text?: string; sessionId?: string | null; tail?: ReplyTail | null; agentLinks?: boolean } = $props();
   const segments = $derived(inlineSegments(text));
 </script>
 
@@ -31,6 +32,6 @@
   {:else if segment.block.kind === 'approach'}
     <RichApproach block={segment.block} tail={last ? tail : null} />
   {:else if segment.block.kind === 'status'}
-    <RichStatus block={segment.block} {sessionId} tail={last ? tail : null} />
+    <RichStatus {snapshots} block={segment.block} {sessionId} tail={last ? tail : null} />
   {/if}
 {/each}

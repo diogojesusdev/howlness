@@ -67,6 +67,9 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
 | [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
+| [0092](0092-copilot-fusion.md) | Default to Copilot Fusion High and pool ACP servers by tier | Accepted | 2026-12-29 |
+| [0093](0093-status-snapshots.md) | Chat status cards preserve the change report read for the reply | Accepted | 2026-12-29 |
+| [0094](0094-copilot-interrupt.md) | Offer an explicit interrupt and continue action for Copilot | Accepted | 2026-12-29 |
 | [0053](0053-enter-steers-the-running-turn.md) | Enter sends a message into the running turn; Ctrl+Enter queues it for after | Accepted | 2026-12-27 |
 | [0055](0055-no-cap-on-sessions-started-or-messaged.md) | No cap on how many sessions an agent starts or messages | Accepted |
 | [0061](0061-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |

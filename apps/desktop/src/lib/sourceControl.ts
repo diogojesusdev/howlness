@@ -206,6 +206,7 @@ export function sortComments(items: PrCommentItem[]): PrCommentItem[] {
 
 export const HANDLED_LABELS: Record<NonNullable<PrCommentItem['handledBy']>, string> = {
   resolved: 'resolved',
+  dismissed: 'Dismissed',
   'author-reply': 'you replied',
   own: 'your comment',
 };

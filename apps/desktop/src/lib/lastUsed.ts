@@ -17,7 +17,7 @@ function available(catalog: Catalog, value: string | null | undefined): value is
  * 2. the model of the session being continued (`session`),
  * 3. the Settings choice, if the user set one ("always start on"),
  * 4. the model last used on this backend,
- * 5. the built-in preference (Sonnet 5.5), then the first model listed.
+ * 5. the built-in preference (Copilot Fusion or Sonnet 5.5), then the first model listed.
  * A candidate missing from the catalog is skipped, so a retired model never leaves a picker empty or broken.
  */
 export function resolveModel(input: {
@@ -35,7 +35,11 @@ export function resolveModel(input: {
     backendDefaults(settings, backend).model,
     settings?.lastUsed?.[backend]?.model,
   ];
-  for (const candidate of candidates) if (available(catalog, candidate)) return candidate;
+  for (const candidate of candidates) {
+    if (backend === 'copilot' && catalog.length && candidate === 'copilot/auto' && available(catalog, 'copilot/fusion')) return 'copilot/fusion';
+    if (backend === 'copilot' && catalog.length && candidate === 'copilot/fusion' && available(catalog, 'copilot/auto')) return 'copilot/auto';
+    if (available(catalog, candidate)) return candidate;
+  }
   return preferredModel(catalog) ?? (catalog[0] ? ref(catalog[0]) : null);
 }
 

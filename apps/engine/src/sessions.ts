@@ -1,9 +1,11 @@
+import { fusionTier, modelThinking } from '@howlness/protocol';
 import fs from 'node:fs';
 import type { HeadlessTurns } from './headless.js';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
 import type {
   Approval,
+  ChangeReport,
   ApprovalDecision,
   ApprovalMode,
   ApprovalPolicy,
@@ -92,7 +94,7 @@ import { checkWorktreeBase } from './approach-worktrees.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
-import { midTaskId, midTaskPrompt } from './mid-task.js';
+import { continuationNote, midTaskId, midTaskPrompt } from './mid-task.js';
 import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/session-inbox.js';
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
@@ -487,6 +489,8 @@ interface LiveSession {
   holdQueue: boolean;
   /** Stop arrived while the turn was still being prepared (`starting`): do not send it. */
   cancelStart?: boolean;
+  /** Only a confirmed cancellation of this exact ACP turn permits the continuation. */
+  interrupting?: { cancelled: boolean; revoked: boolean };
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
   /** The last <multi_repo_workspace> block sent (ADR-0062), so an unchanged one is not repeated every turn. */
@@ -501,6 +505,7 @@ interface LiveSession {
   nextStepsRetried?: boolean;
   /** A visible, non-quiet answer was published in this turn (`#hasVisibleAnswer`). */
   answerPublished?: boolean;
+  statusReports?: Map<string, ChangeReport>;
   /** The turn already heard the correction for a quiet/empty final (see `#askForMissingAnswer`). */
   answerRetried?: boolean;
   /** The model ended a message of this turn with the quiet reply (NO_REPLY): it chose to say nothing. */
@@ -584,7 +589,7 @@ interface LiveSession {
   finalReplyId?: string;
 }
 
-const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'standard', 'high', 'xhigh', 'max']);
 
 /**
  * The effort to keep when a session moves to a model that offers fewer levels: the same one when it has it, else the
@@ -801,7 +806,7 @@ export type PromptContributor = (session: { record: SessionRecord; scope: Scope 
  * `openspec`, which brings the openspec_* tools). Runs when a session opens;
  * return null to add nothing. Later contributors win on the same key.
  */
-export type ToolHostContributor = (session: { record: SessionRecord; scope: Scope | null }) => ToolHostExtensions | null | undefined;
+export type ToolHostContributor = (session: { record: SessionRecord; scope: Scope | null; saveStatus?: (report: ChangeReport) => void }) => ToolHostExtensions | null | undefined;
 
 /** `deleted`: the session is gone; `cleared`: its history was cleared and its own cost and token totals reset. */
 export type RemoveReason = 'deleted' | 'cleared';
@@ -815,7 +820,7 @@ export type RemoveListener = (removed: SessionSummary, all: SessionSummary[], re
 /** What the contributors add for one session: later ones win on the same key; one that throws adds nothing. */
 export function collectToolHostExtensions(
   contributors: ToolHostContributor[],
-  session: { record: SessionRecord; scope: Scope | null },
+  session: Parameters<ToolHostContributor>[0],
 ): ToolHostExtensions {
   const out: ToolHostExtensions = {};
   for (const contributor of contributors) {
@@ -2049,7 +2054,13 @@ export class SessionHost {
 
   #contributedTools(record: SessionRecord): ToolHostExtensions {
     if (!this.#toolHostContributors.length) return {};
-    return collectToolHostExtensions(this.#toolHostContributors, { record, scope: this.#scopes.get(record.scopeId) });
+    return collectToolHostExtensions(this.#toolHostContributors, {
+      record, scope: this.#scopes.get(record.scopeId),
+      saveStatus: (report) => {
+        const live = this.#live.get(record.id);
+        if (live) (live.statusReports ??= new Map()).set(report.change, report);
+      },
+    });
   }
 
   // ---------- queries ----------
@@ -2349,7 +2360,7 @@ export class SessionHost {
       thinking: record.thinking,
     };
     const items = this.#timeline.list(sessionId);
-    const lastUser = [...items].reverse().find((item) => item.kind === 'user' && item.text !== '');
+    const lastUser = [...items].reverse().find((item) => item.kind === 'user' && (item.text !== '' || !!item.quotes?.length));
     return {
       items,
       metrics,
@@ -2503,8 +2514,9 @@ export class SessionHost {
     }
     const resolved = model as { provider?: string; id?: string; contextWindow?: number };
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
-    const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? ownDefaults.thinking ?? preset.thinking ?? 'medium';
-    const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
+    const fallbackThinking = modelId === 'copilot/fusion' ? 'high' : 'medium';
+    const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? ownDefaults.thinking ?? preset.thinking ?? fallbackThinking;
+    const thinking = modelThinking(modelId, THINKING.has(thinkingRaw) ? thinkingRaw : fallbackThinking);
     // Nothing picked for the context size: the Settings choice, else the one last used on this backend, like the model and effort.
     const remembered = settingsNow.lastUsed?.[backend];
     const preferred = contextOfSetting(ownDefaults.context, backend);
@@ -2597,16 +2609,17 @@ export class SessionHost {
     let settled: Promise<void> | undefined;
     // Quotes with notes are a first message on their own, even with no prompt text.
     if (input.prompt || input.quotes?.length) {
+      const prompt = input.prompt ?? '';
       if (record.openspec && this.#hooks?.any('openspec-before-step', record.scopeId)) {
         const step = record.openspec.stage ?? '';
-        const before = await this.#fireHooks(record, { trigger: 'openspec-before-step', step, change: record.openspec.change, prompt: input.prompt, text: input.prompt });
+        const before = await this.#fireHooks(record, { trigger: 'openspec-before-step', step, change: record.openspec.change, prompt, text: prompt });
         if (before.deny) {
           this.#timeline.append(record.id, { kind: 'error', id: timelineItemId('err'), at: nowIso(), text: `Not started: ${before.deny.reason}` });
           throw fail(`An agentic hook refused this OpenSpec step: ${before.deny.reason}`, 409);
         }
         this.#hookNotes(live, before.context);
       }
-      const numbered = this.numberAttachments(record.id, input.attachments ?? [], input.prompt);
+      const numbered = this.numberAttachments(record.id, input.attachments ?? [], prompt);
       // A prompt another session wrote (a Change Master starting a stage, say) is marked as that session's message even when
       // the caller did not say so, so the chat folds it like every other message between sessions.
       const launcher = !input.from && input.launchedBy ? this.#records.get(input.launchedBy) : undefined;
@@ -3404,7 +3417,7 @@ export class SessionHost {
     text: string,
     attachments: AttachmentRef[] = [],
     options: {
-      mode?: 'queue' | 'now' | 'steer';
+      mode?: 'queue' | 'now' | 'steer' | 'interrupt';
       steer?: boolean;
       from?: MessageOrigin;
       quotes?: SentQuote[];
@@ -3436,6 +3449,23 @@ export class SessionHost {
       if (record.recoveries) { record.recoveries = 0; this.#save(); }
     }
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
+    if (mode === 'interrupt') {
+      if (!live.copilot?.running || !live.running || live.interrupting || live.stopBy || live.silentPlanTurn) {
+        throw fail('There is no active Copilot turn to interrupt.', 409);
+      }
+      if (!text.trim() && !options.quotes?.length && !attachments.length) throw fail('Add instructions before interrupting.', 400);
+      const previous = [live.lastPrompt, quotesPrompt(live.lastQuotes)].filter(Boolean).join('\n');
+      const interrupt = live.interrupting = { cancelled: false, revoked: false };
+      try {
+        await this.abort(sessionId, 'user', true);
+        if (interrupt.revoked || !interrupt.cancelled || live.copilot.running || live.running || live.starting || this.#live.get(sessionId) !== live) {
+          throw fail('Copilot could not continue safely. Your message was not sent.', 409);
+        }
+        options.note = continuationNote(previous);
+      } finally {
+        live.interrupting = undefined;
+      }
+    }
     if (live.running || live.starting) {
       if (options.canStart) throw fail('This session already has an active turn.', 409);
       if (mode === 'steer' && live.running) {
@@ -3547,6 +3577,7 @@ export class SessionHost {
     live.lastText = '';
     live.nextStepsChecked = false;
     live.nextStepsRetried = false;
+    live.statusReports = undefined;
     live.answerPublished = false;
     live.answerRetried = false;
     live.quietFinal = false;
@@ -4842,11 +4873,11 @@ export class SessionHost {
     if (this.#live.get(sessionId)?.running) throw fail('the session is still working', 409);
     const newestFirst = [...this.#timeline.list(sessionId)].reverse();
     const lastTurn = newestFirst.find((item) => item.kind === 'user');
-    const lastUser = newestFirst.find((item) => item.kind === 'user' && item.text !== '');
+    const lastUser = newestFirst.find((item) => item.kind === 'user' && (item.text !== '' || !!item.quotes?.length));
     const text = lastUser && lastUser.kind === 'user' ? lastUser.text : this.#live.get(sessionId)?.lastPrompt;
-    if (!text) throw fail('there is nothing to retry yet', 409);
+    if (!text && !(lastUser?.kind === 'user' && lastUser.quotes?.length)) throw fail('there is nothing to retry yet', 409);
     // The same message again, with what was attached and quoted to it.
-    await this.message(sessionId, text, lastUser?.kind === 'user' ? lastUser.attachments ?? [] : [], {
+    await this.message(sessionId, text ?? '', lastUser?.kind === 'user' ? lastUser.attachments ?? [] : [], {
       quotes: lastUser?.kind === 'user' ? lastUser.quotes : undefined,
       // A lead's recovery is not the user writing again: it keeps the user's recovery allowance and says who did it.
       from: by ? 'app' : lastUser?.kind === 'user' ? lastUser.from : undefined,
@@ -5008,6 +5039,7 @@ export class SessionHost {
     // A model deferred from a previous turn takes effect now, before the prompt composes,
     // so the turn it was picked during finished on its own model.
     await this.#applyPendingModel(live);
+    await this.#applyFusionTier(live);
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
     await this.#applyMode(live);
@@ -5219,6 +5251,7 @@ export class SessionHost {
     live.hookSettling = false;
     live.nextStepsChecked = false;
     live.nextStepsRetried = false;
+    live.statusReports = undefined;
     live.answerPublished = false;
     live.answerRetried = false;
     live.quietFinal = false;
@@ -5264,6 +5297,11 @@ export class SessionHost {
     }
     try {
       const result = await session.prompt(prompt, images);
+      if (live.interrupting) {
+        live.interrupting.cancelled = result.stopReason === 'cancelled';
+        // abort owns settlement, including the cancelled row. Do not drain queued work.
+        return;
+      }
       if (!live.running) return;
       const blocked = this.#blockedTurn(live, result.stopReason === 'cancelled');
       if (blocked) {
@@ -5798,7 +5836,7 @@ export class SessionHost {
    * only to put the settings picked during it in force and continue the work at once. The session records which, so
    * the thread draws a deliberate interruption as exactly that and a turn the engine lost as itself.
    */
-  async abort(sessionId: string, by: 'user' | 'apply-now' = 'user'): Promise<void> {
+  async abort(sessionId: string, by: 'user' | 'apply-now' = 'user', continuing = false): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) return;
     const live = this.#live.get(sessionId);
@@ -5812,6 +5850,11 @@ export class SessionHost {
         this.#save();
       }
       this.#publishSummary(record);
+      return;
+    }
+    if (live.interrupting && !continuing) {
+      // Stop racing the ACP cancellation revokes the one continuation without cancelling twice.
+      live.interrupting.revoked = true;
       return;
     }
     live.stopBy = by;
@@ -5853,7 +5896,7 @@ export class SessionHost {
       await live.session!.abort().catch(() => undefined);
     }
     // The turn the user stopped stays in the thread as a cancelled message they can resend or delete.
-    if (wasRunning && prompt && !live.silentPlanTurn) {
+    if (wasRunning && (prompt || live.lastQuotes.length) && !live.silentPlanTurn) {
       this.#timeline.append(live.record.id, {
         kind: 'cancelled',
         id: timelineItemId('cx'),
@@ -5925,7 +5968,7 @@ export class SessionHost {
       if (record.backend === 'copilot') {
         const next = this.#copilot.findModel(reference);
         if (!next || !live.copilot) throw new Error(`Model not found: ${reference}`);
-        await live.copilot.setModel(next.id);
+        await this.#selectCopilotModel(live, next.id);
         record.contextWindow = next.contextWindow ?? record.contextWindow ?? null;
       } else {
         const model = this.#models.find(reference);
@@ -6170,7 +6213,7 @@ export class SessionHost {
     if (live.mode === mode) return;
     if (live.copilot) {
       try {
-        await this.#reopenCopilotForMode(live, mode);
+        await this.#reopenCopilot(live, mode);
       } catch (error) {
         record.mode = live.mode;
         this.#save();
@@ -6190,15 +6233,40 @@ export class SessionHost {
     }
   }
 
+  async #selectCopilotModel(live: LiveSession, id: string): Promise<void> {
+    const session = live.copilot;
+    if (!session) throw new Error('The Copilot session is not open.');
+    const { record } = live;
+    const model = 'copilot/' + id;
+    const thinking = modelThinking(model, record.thinking);
+    if (id === 'fusion' && session.fusionTier !== thinking) {
+      const prior = { model: record.model, thinking: record.thinking };
+      Object.assign(record, { model, thinking });
+      await this.#reopenCopilot(live, live.mode, prior);
+      return;
+    }
+    await session.setModel(id);
+    if (id === 'fusion') record.thinking = thinking;
+    else if (record.thinking === 'standard') record.thinking = 'medium';
+  }
+
+  async #applyFusionTier(live: LiveSession, previous?: string): Promise<void> {
+    const { copilot, record } = live;
+    if (!copilot?.fusionTier || record.model !== 'copilot/fusion' || copilot.fusionTier === record.thinking) return;
+    await this.#reopenCopilot(live, live.mode, { model: record.model, thinking: previous ?? copilot.fusionTier });
+  }
+
   /**
-   * Reopens a Copilot session for a mode switch: the CLI starts a new session on the same conversation so it asks the
+   * Reopens a Copilot session for a mode or Fusion tier switch: the CLI starts a new session on the same conversation so it asks the
    * engine's MCP endpoint for the tool list again (autopilot has no capability card). The greeting is repeated so the
    * instructions match the tools it now has.
    */
-  async #reopenCopilotForMode(live: LiveSession, mode: SessionMode): Promise<void> {
+  async #reopenCopilot(live: LiveSession, mode: SessionMode, prior?: { model: SessionRecord['model']; thinking: string }): Promise<void> {
     const record = live.record;
     const previousId = record.copilotSessionId ?? null;
     const old = live.copilot;
+    // The CLI has no state to load until the first prompt.
+    if (old?.hasHistory === false) record.copilotSessionId = null;
     if (old) await this.#copilot.closeSession(old.id).catch(() => undefined);
     // Events wait until the new session is bound, so none reaches the closed one.
     const liveRef: { current: LiveSession | null } = { current: null };
@@ -6209,13 +6277,14 @@ export class SessionHost {
     } catch (error) {
       // The old CLI session is closed already: open one with the mode it had, so the chat can go on.
       record.mode = live.mode;
+      if (prior) Object.assign(record, prior);
       const restoredEarly: CopilotEvent[] = [];
       const restored = await this.#connectCopilot(record, liveRef, this.#copilotModel(record.model), restoredEarly).catch(() => null);
       live.copilot = restored;
       if (restored) {
         liveRef.current = live;
         for (const event of restoredEarly.splice(0)) this.#onCopilotEvent(live, event);
-        if (previousId && restored.id !== previousId) {
+        if (old?.hasHistory !== false && previousId && restored.id !== previousId) {
           record.copilotGreeted = false;
           record.copilotRecap = true;
           record.copilotRecapReason = 'lost';
@@ -6234,12 +6303,12 @@ export class SessionHost {
     live.copilot = session;
     live.mode = mode;
     liveRef.current = live;
-    if (previousId && session.id !== previousId) {
+    if (old?.hasHistory !== false && previousId && session.id !== previousId) {
       record.copilotGreeted = false;
       record.copilotRecap = true;
       record.copilotRecapReason = 'lost';
       record.copilotCreditsBefore = record.credits ?? 0;
-    } else {
+    } else if (!prior) {
       // Same conversation, new mode: send the harness instructions for the tools it has now again.
       record.copilotGreeted = false;
     }
@@ -6605,6 +6674,10 @@ export class SessionHost {
   }
 
   #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>, final = false): void {
+    if (live.statusReports?.size && item.text.includes('howl-status')) {
+      item.statusSnapshots = [...live.statusReports.values()].filter((report) =>
+        item.text.includes(report.change) || report.change === live.record.openspec?.change);
+    }
     if (item.text.trim() && !isQuietReply(item.text)) live.answerPublished = true;
     const repeated = live.lastReply && item.text.trim() && repeatsReply(live.lastReply.text, item.text) ? live.lastReply : undefined;
     const existing = repeated ? this.#timeline.list(live.record.id).find((entry) => entry.id === repeated.id) : undefined;
@@ -6615,6 +6688,7 @@ export class SessionHost {
         const merged: TimelineItem = {
           ...existing,
           text: item.text,
+          ...(item.statusSnapshots && { statusSnapshots: item.statusSnapshots }),
           ...(item.original !== undefined ? { original: item.original, rewrittenBy: item.rewrittenBy } : {}),
         };
         this.#timeline.replace(live.record.id, merged);
@@ -6630,7 +6704,7 @@ export class SessionHost {
       live.lastReply = { id: item.id, text: item.text };
       if (final) live.finalReplyId = item.id;
     }
-    this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
+    this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, ...(item.statusSnapshots && { statusSnapshots: item.statusSnapshots }), settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
     if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
   }
 
@@ -6860,7 +6934,9 @@ export class SessionHost {
         // With `auto` (or after any change made inside the CLI) the model and effort in use are not the ones
         // we last stored. Keep the record on what the CLI reports so every picker shows the values in use.
         const model = event.model ? `copilot/${event.model}` : null;
-        const thinking = thinkingFromEffort(event.effort);
+        const thinking = model === 'copilot/fusion'
+          ? (live.running ? null : fusionTier(event.effort))
+          : thinkingFromEffort(event.effort);
         let changed = false;
         if (model && record.model !== model) { record.model = model; changed = true; }
         if (thinking && THINKING.has(thinking) && record.thinking !== thinking) { record.thinking = thinking; changed = true; }
@@ -7967,6 +8043,7 @@ export class SessionHost {
       const stopped = this.#live.get(sessionId);
       if (stopped) {
         await this.#applyPendingModel(stopped, 'apply-now');
+        await this.#applyFusionTier(stopped);
         await this.#applyPendingConfig(stopped, 'apply-now');
       }
     }
@@ -8072,14 +8149,16 @@ export class SessionHost {
       }
     }
     if (patch.thinking) {
-      const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
+      const thinking = modelThinking(record.model, THINKING.has(patch.thinking) ? patch.thinking : record.thinking);
       record.thinking = thinking;
       const live = this.#live.get(sessionId);
       // PI reads the level when it builds each request, so the running turn takes it too: the snapshot follows.
       if (live?.settings) live.settings.thinking = thinking;
-      // The `auto` model picks its own effort: the choice is recorded, and the CLI is not asked to apply it.
+      // Fusion uses the launch tier. Legacy Auto has no effort setting.
       if (live?.copilot) {
-        if (live.copilot.currentModelId() !== 'auto') {
+        if (record.model === 'copilot/fusion') {
+          if (!running) await this.#applyFusionTier(live, before.thinking);
+        } else if (live.copilot.currentModelId() !== 'auto') {
           try {
             await live.copilot.setEffort(effortFromThinking(thinking) ?? thinking);
           } catch (error) {
@@ -8127,7 +8206,7 @@ export class SessionHost {
         if (copilotModel) {
           if (!live.copilot) throw fail('the Copilot session is not open', 409);
           try {
-            await live.copilot.setModel(copilotModel.id);
+            await this.#selectCopilotModel(live, copilotModel.id);
           } catch (error) {
             throw fail(`Copilot could not select that model: ${messageOf(error)}`, 400);
           }
@@ -8146,9 +8225,8 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
-    // Effort reaches the open session, and PI reads the level when it builds each request, so the running
-    // turn takes it too: recorded as applied now, never as pending.
-    if (patch.thinking && record.thinking !== before.thinking) recordChange({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
+    // Fusion alone needs a different process, so a running turn keeps its original tier.
+    if (patch.thinking && record.thinking !== before.thinking) recordChange({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: !running || record.model !== 'copilot/fusion' });
     if (patch.model && (record.model !== before.model || record.pendingModel || coerceFrom)) {
       const deferred = record.pendingModel ?? null;
       const to = deferred ?? record.model;
@@ -9295,13 +9373,14 @@ export class SessionHost {
     const backends: string[] = COPILOT_ONLY ? [] : ['openrouter'];
     if (!COPILOT_ONLY && deepSeekKey()) backends.push('deepseek');
     if (this.#copilot.cachedModels().length) backends.push('copilot');
+    const models = this.#modelRefs('all');
     return {
       presets: listAgents(record.cwd, record.scopeId)
         .filter((item) => !item.hidden)
         .map((item) => ({ id: item.id, name: item.name, description: item.description, limits: presetLimits(item) })),
       skills: listSkills(record.cwd, record.scopeId).map((skill) => ({ name: skill.name, description: skill.description })),
-      models: this.#modelRefs('all'),
-      efforts: [...THINKING],
+      models,
+      efforts: [...THINKING].filter((level) => level !== 'standard' || models.includes('copilot/fusion')),
       modes: [...SESSION_MODES],
       backends,
       approvals: [...APPROVAL_MODES],
