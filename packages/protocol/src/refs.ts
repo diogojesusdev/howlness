@@ -163,6 +163,59 @@ export function quoteRef(quote: Quote): PromptRef {
   return { kind: 'quote', id: `${head}|${kept}` };
 }
 
+/** The longest note the user can attach to one quote. */
+export const QUOTE_NOTE_LIMIT = 4000;
+
+/**
+ * A quote sent with a message (the strip above the composer): the quoted text, what the user says about it, and,
+ * for a passage of the thread, who wrote it and which timeline item it came from. File, artifact and check quotes
+ * carry their own head in `text` (a file path and its lines, an artifact title).
+ */
+export interface MessageQuote {
+  text: string;
+  /** The user's note on this quote: it belongs to this excerpt alone. */
+  note?: string;
+  author?: Quote['author'];
+  source?: string;
+}
+
+/** The `source` of a passage quoted from My notes: it opens the notes, not a message of the thread. */
+export const MY_NOTES_QUOTE = 'my-notes';
+
+/** A quote as a message stores it: older messages hold the quoted text only. */
+export type SentQuote = string | MessageQuote;
+
+/** A stored quote in its structured form; an older bare string is a quote without a note. */
+export function messageQuote(quote: SentQuote): MessageQuote {
+  if (typeof quote === 'string') return { text: quote };
+  const out: MessageQuote = { text: String(quote.text ?? '') };
+  const note = typeof quote.note === 'string' ? quote.note.trim() : '';
+  if (note) out.note = note;
+  if (quote.author === 'you' || quote.author === 'agent') out.author = quote.author;
+  if (typeof quote.source === 'string' && quote.source) out.source = quote.source;
+  return out;
+}
+
+/**
+ * The quotes of a request body, checked: each a string or `{ text, note?, author?, source? }` with a non-empty text.
+ * Null when the value is not such a list (the caller refuses it); notes over `QUOTE_NOTE_LIMIT` are cut.
+ */
+export function readQuotes(value: unknown): SentQuote[] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value)) return null;
+  const out: SentQuote[] = [];
+  for (const item of value) {
+    if (typeof item === 'string') { out.push(item); continue; }
+    if (!item || typeof item !== 'object' || typeof (item as MessageQuote).text !== 'string') return null;
+    const raw = item as MessageQuote;
+    if (raw.note != null && typeof raw.note !== 'string') return null;
+    const quote = messageQuote(raw);
+    if (quote.note && quote.note.length > QUOTE_NOTE_LIMIT) quote.note = quote.note.slice(0, QUOTE_NOTE_LIMIT);
+    out.push(quote.note || quote.author || quote.source ? quote : quote.text);
+  }
+  return out;
+}
+
 /** The parts of a quote reference's id; an id that does not parse reads as a quote by the agent. */
 export function parseQuote(id: string): Quote {
   const bar = id.indexOf('|');

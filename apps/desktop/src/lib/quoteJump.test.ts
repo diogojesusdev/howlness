@@ -72,9 +72,10 @@ describe('quote chip wiring', () => {
     expect(chip).toContain('<span class="hl-pref-hint">click to find it</span>');
   });
 
-  it('sends the quoting message exclusion from the .hl-quotes chips and keeps the composer quote row', () => {
+  it('sends the quoting message exclusion from the sent quote blocks and keeps the composer quote row', () => {
     const chat = readFileSync(new URL('./components/ChatView.svelte', import.meta.url), 'utf8');
-    expect(chat).toContain('openQuote(quote, item.id)');
+    expect(chat).toContain('{@render sentQuotes(item.quotes.map(messageQuote), item.id)}');
+    expect(chat).toContain('openQuote(quote, itemId)');
     expect(chat).toContain('GOTO_ITEM_EVENT');
     expect(chat).toContain('data-find-id');
     const composer = readFileSync(new URL('./components/Composer.svelte', import.meta.url), 'utf8');
@@ -82,6 +83,8 @@ describe('quote chip wiring', () => {
     const open = readFileSync(new URL('./openQuote.ts', import.meta.url), 'utf8');
     expect(open).toContain('GOTO_ITEM_EVENT');
     expect(open).toContain('excludeId');
+    // A quote that knows the message it came from goes there before any text matching.
+    expect(open).toContain('...(source ? { id: source } : {})');
   });
 
   it('scrolls and flashes the rendered item rather than its display:contents holder', () => {

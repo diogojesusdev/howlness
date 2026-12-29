@@ -4,7 +4,8 @@ import Loading from '../ui/Loading.svelte';
 import HowItWorks from './HowItWorks.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
-import type { ScopeNotes } from '@howlness/protocol';
+import QuoteSelectionBar from './QuoteSelectionBar.svelte';
+import { MY_NOTES_QUOTE, type ScopeNotes } from '@howlness/protocol';
 import { Editor } from '@tiptap/core';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extension-placeholder';
@@ -162,14 +163,14 @@ $effect(() => {
   };
 });
 
-/** Puts the selected note passage in the quotes row of the next message (not cut at 600 chars). */
-function quote(): void {
-  if (!selection) return;
-  if (!store.addQuote(selection, 5000)) {
+/** Puts the selected note passage, and the user's note on it, in the quotes strip of the next message (not cut at 600 chars). */
+function quote(text: string, note: string): void {
+  if (!text) return;
+  if (!store.addQuote(text, 5000, { source: MY_NOTES_QUOTE, ...(note ? { note } : {}) })) {
     store.toast('warn', 'This message already has the most quotes it can carry.');
     return;
   }
-  store.toast('info', 'Selection quoted in the next message');
+  store.toast('info', note ? 'Selection and your note quoted in the next message' : 'Selection quoted in the next message');
   window.getSelection()?.removeAllRanges();
   selection = '';
   quotePos = null;
@@ -310,11 +311,7 @@ onDestroy(() => {
       <p class="ws-faint small notes-loading">These notes could not be opened. Try another tab and come back.</p>
     {/if}
   </div>
-  {#if quotePos && selection}
-    <Button class="notes-quote-selection" action="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
-      title="Quote only the selected text in the next message"
-      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
-  {/if}
+  <QuoteSelectionBar pos={selection ? quotePos : null} value={selection || null} onQuote={quote} />
 </div>
 
 <style>
@@ -334,9 +331,6 @@ onDestroy(() => {
   .notes-surface { min-height: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); cursor: text; }
   .notes-surface:focus-within { border-color: var(--border-strong); }
   .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  /* Fixed over the selection: no z-index needed here (the page's chrome is static and paints before the notes), so the
-     modal backdrop (z-index 100) still covers it. */
-  .notes :global(.notes-quote-selection) { position: fixed; transform: translate(-50%, -100%); background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: var(--shadow-pop); white-space: nowrap; }
 
   /* The editor content is created by ProseMirror, so these rules are global. */
   :global(.notes-prose) { min-height: 100%; padding: 10px 12px; outline: none; }

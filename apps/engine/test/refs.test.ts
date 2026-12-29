@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { QUOTE_LIMIT, QUOTE_TRUNCATED, clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, parseQuote, plainPrompt, quoteRef, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
-import { insideFolder, MAX_DRAFT_ATTACHMENTS, parseDraftAttachments, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
+import { MY_NOTES_QUOTE, QUOTE_LIMIT, QUOTE_NOTE_LIMIT, QUOTE_TRUNCATED, clearlyMatches, messageQuote, readQuotes, extractRefs, fuzzyScore, mapRefs, parsePrompt, parseQuote, plainPrompt, quoteRef, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
+import { insideFolder, MAX_DRAFT_ATTACHMENTS, parseDraftAttachments, quotesPrompt, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
 
 describe('reference tokens', () => {
   it('writes and reads every kind, and the text between them stays exactly as typed', () => {
@@ -345,5 +345,43 @@ describe('the reference menu', () => {
     ]);
     expect(parseDraftAttachments(Array.from({ length: 20 }, (_, index) => `image:${index + 1}:p${index}.png`))).toHaveLength(MAX_DRAFT_ATTACHMENTS);
     expect(parseDraftAttachments([])).toEqual([]);
+  });
+});
+
+describe('quotes with notes', () => {
+  it('reads old string quotes and structured ones from a request, and refuses anything else', () => {
+    expect(readQuotes(undefined)).toEqual([]);
+    expect(readQuotes(['plain'])).toEqual(['plain']);
+    expect(readQuotes([{ text: 'bare' }])).toEqual(['bare']);
+    expect(readQuotes([{ text: 'a', note: '  why?  ', author: 'agent', source: 'item-1' }])).toEqual([{ text: 'a', note: 'why?', author: 'agent', source: 'item-1' }]);
+    expect(readQuotes([{ text: 'a', note: '   ' }])).toEqual(['a']);
+    expect((readQuotes([{ text: 'a', note: 'x'.repeat(QUOTE_NOTE_LIMIT + 10) }])![0] as { note: string }).note).toHaveLength(QUOTE_NOTE_LIMIT);
+    for (const bad of ['text', [1], [{ note: 'no text' }], [{ text: 'a', note: 3 }]]) expect(readQuotes(bad)).toBeNull();
+    expect(messageQuote('old')).toEqual({ text: 'old' });
+  });
+
+  it('numbers each quote and puts its note right under it, so a note cannot drift to another quote', () => {
+    const prompt = quotesPrompt([
+      { text: 'first line\nsecond line', note: 'Is this still true?', author: 'agent' },
+      'File `src/a.ts`, lines 3–4:\nconst a = 1;',
+      { text: 'mine', note: 'line one\nline two', author: 'you' },
+    ]);
+    expect(prompt).toContain('A note under a quote is what the user says about that quote only');
+    expect(prompt).toContain('Quote 1, written by you, the agent:\n> first line\n> second line\nThe user\'s note on quote 1: Is this still true?');
+    expect(prompt).toContain('Quote 2:\n> File `src/a.ts`, lines 3–4:\n> const a = 1;\n\nQuote 3');
+    expect(prompt).toContain('Quote 3, written by the user:\n> mine\nThe user\'s note on quote 3:\n  line one\n  line two');
+    expect(prompt).not.toContain('no other message');
+  });
+
+  it('says when the quotes and notes are the whole message, and writes nothing for none', () => {
+    expect(quotesPrompt([{ text: 'a', note: 'fix this' }], true)).toMatch(/with no other message: answer the notes\.$/);
+    expect(quotesPrompt(['a'], true)).toMatch(/sent these quotes with no other message\.$/);
+    expect(quotesPrompt([], true)).toBe('');
+    expect(quotesPrompt(['  '])).toBe('');
+  });
+
+  it('names a passage of My notes as the user\'s own notes', () => {
+    expect(quotesPrompt([{ text: 'Keep retries under 30 s', source: MY_NOTES_QUOTE, note: 'Do we?' }]))
+      .toContain('Quote 1, from the user\'s own notes:\n> Keep retries under 30 s\nThe user\'s note on quote 1: Do we?');
   });
 });

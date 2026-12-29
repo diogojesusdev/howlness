@@ -1,4 +1,5 @@
 import type { AppState, ApprovalDecision, AttachmentRef, EngineEvent, ModelInfo, QuestionAnswer, SessionBundle, SessionImportResult } from '@howlness/protocol';
+import { readQuotes } from '@howlness/protocol';
 import fs from 'node:fs';
 import { allowedCatalog } from './model-allow.js';
 import type { SettingsStore } from './config.js';
@@ -265,10 +266,12 @@ export class HeadlessTurns {
       .get('/v1/api/sessions/:id/skills', ({ params }) => sessions.skills(summary(params.id!).id))
       .get('/v1/api/sessions/:id/usage', ({ params }) => sessions.usage(summary(params.id!).id))
       .post('/v1/api/sessions/:id/message', async ({ params, body }) => {
-        const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer'; clientId?: string; quotes?: string[]; attachments?: unknown[] }>(body);
+        const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer'; clientId?: string; quotes?: unknown; attachments?: unknown[] }>(body);
+        const quotes = readQuotes(input.quotes);
+        if (!quotes) throw new HttpError(400, 'Invalid quotes.');
         const files = stored(input.attachments);
         const result = await sessions.message(drive(params.id!), input.text ?? '', files, {
-          mode: input.mode, quotes: input.quotes ?? [],
+          mode: input.mode, quotes,
           clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
         });
         return { ok: true, queued: result.queued, item: result.item ?? null };
@@ -329,7 +332,7 @@ export class HeadlessTurns {
       .post('/v1/sessions/:id/turns', ({ params, body }) => {
         const session = summary(params.id!);
         const input = jsonBody<{ id?: string; text?: string; profile?: string; tools?: unknown; bootId?: string; image?: string;
-          attachments?: unknown; quotes?: string[]; clientId?: string }>(body);
+          attachments?: unknown; quotes?: unknown; clientId?: string }>(body);
         if (input.bootId !== BOOT_ID) throw new HttpError(409, "Howlness restarted. Reopen the session before sending another turn.");
         if (typeof input.id !== 'string' || !/^[a-f0-9]{64}$/.test(input.id)
           || typeof input.text !== 'string' || (!input.text.trim() && !(Array.isArray(input.attachments) && input.attachments.length)) || input.text.length > 100_000
@@ -351,9 +354,8 @@ export class HeadlessTurns {
         }
         const tools = readTools(input.tools ?? []);
         const media = stored(input.attachments);
-        if (input.quotes != null && (!Array.isArray(input.quotes) || input.quotes.some((quote) => typeof quote !== 'string'))) {
-          throw new HttpError(400, 'Invalid quotes.');
-        }
+        const quotes = readQuotes(input.quotes);
+        if (!quotes) throw new HttpError(400, 'Invalid quotes.');
         if (input.image != null) {
           if (typeof input.image !== 'string' || input.image.length > 4_000_000) throw new HttpError(400, 'Invalid camera frame.');
           const bytes = Buffer.from(input.image, 'base64');
@@ -365,7 +367,7 @@ export class HeadlessTurns {
         this.#turns.set(turn.id, turn);
         this.#active.set(session.id, turn);
         void sessions.message(session.id, input.text, media, {
-          canStart: () => !turn.finished, quotes: input.quotes ?? [],
+          canStart: () => !turn.finished, quotes,
           clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
         })
           .then(() => { if (!turn.runId) this.#finish(turn, 'error', 'The turn did not start.'); })

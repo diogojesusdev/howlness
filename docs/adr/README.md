@@ -118,6 +118,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted | 2026-12-29 |
 | [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Superseded by ADR-0073 | 2026-12-28 |
 | [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Accepted | 2026-12-28 |
+| [0091](0091-quotes-in-one-strip-with-notes.md) | Every quote, from any surface, goes to one strip above the composer with its own optional note; a message can be quotes and notes only | Accepted | 2026-12-29 |
 
 ### Distribution & release
 

@@ -4,7 +4,7 @@ import type { Approval, ApprovalDecision, AttachmentRef, ChatPayload, SessionSum
 export interface HeadlessSendOptions {
   /** Files already uploaded to the shared server with `upload`. */
   attachments?: AttachmentRef[];
-  quotes?: string[];
+  quotes?: import('./refs.js').SentQuote[];
   /** The page's own id for the prompt, so the stored row replaces the one drawn ahead of it. */
   clientId?: string;
 }

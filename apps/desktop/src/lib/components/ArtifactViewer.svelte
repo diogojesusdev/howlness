@@ -17,6 +17,7 @@ import { scopeViewAllowed } from '../noWorkspace';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import QuoteSelectionBar from './QuoteSelectionBar.svelte';
 import Markdown from './Markdown.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -285,16 +286,18 @@ async function copy(): Promise<void> {
   }
 }
 
-function quote(): void {
-  const text = selection
-    ? artifactSelectionQuote(artifact, selection)
+/** Quotes the selected text (or, with none, the whole artifact) in the next message, with the user's note on it. */
+function quote(picked = selection, note = ''): void {
+  const text = picked
+    ? artifactSelectionQuote(artifact, picked)
     : artifactQuote(artifact);
-  if (!store.addQuote(text, 5000)) {
+  if (!store.addQuote(text, 5000, note ? { note } : {})) {
     store.toast('warn', 'This message already has the most quotes it can carry.');
     return;
   }
-  store.toast('info', selection ? 'Selection quoted in the next message' : `“${artifact.title}” quoted in the next message`);
-  if (selection) window.getSelection()?.removeAllRanges();
+  const what = picked ? 'Selection' : `“${artifact.title}”`;
+  store.toast('info', note ? `${what} and your note quoted in the next message` : `${what} quoted in the next message`);
+  if (picked) window.getSelection()?.removeAllRanges();
   selection = '';
   quotePos = null;
 }
@@ -356,7 +359,7 @@ function openInTab(): void {
           <IconButton quiet action="edit" label="Edit the text" onclick={startEditing} />
         {/if}
         <IconButton quiet icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'}
-          onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote} />
+          onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={() => quote()} />
         {#if isText}
           <IconButton quiet icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
@@ -416,11 +419,7 @@ function openInTab(): void {
       {/if}
     {/if}
   </div>
-  {#if quotePos && selection && !editing}
-    <Button class="av-quote-selection" action="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
-      title="Quote only the selected text in the next message"
-      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
-  {/if}
+  <QuoteSelectionBar pos={selection && !editing ? quotePos : null} value={selection || null} onQuote={(picked, note) => quote(picked, note)} />
 </section>
 
 <style>
@@ -444,7 +443,6 @@ function openInTab(): void {
   .av-edit-state.warn { color: var(--warn); }
   .av-md { min-width: 0; }
   .av-text { margin: 0; font: var(--type-code)/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .av :global(.av-quote-selection) { position: fixed; z-index: 30; transform: translate(-50%, -100%); background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: var(--shadow-pop); white-space: nowrap; }
   .av-note { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); font: var(--type-hint)/1.45 var(--sans); color: var(--muted); }
   .av-body.frame .av-note { margin: 8px; }
   .av-note .grow { flex: 1; }

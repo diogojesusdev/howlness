@@ -475,10 +475,13 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   something (`now`, `5m`, `3h`, `2d`: no "ago"); a newer run of the same stage of the same change strikes the older ones
   through. The launched stage rows under a lead show the same compact age. A hover session card keeps the grammatical
   sentence ("last changed 5m ago").
-- **Selecting text offers Quote selection wherever text is read.** The chat thread, an artifact reader, a check result
-  and My Notes all show the same floating `Quote selection` button over the highlighted text (nothing for a caret or a
-  one-letter selection), which puts the passage in the quotes row of the next message and says so in a toast; Esc clears
-  the selection. A new surface that shows readable text copies that pattern instead of adding its own quote control.
+- **Selecting text offers Quote and Add note wherever text is read** (ADR-0091). The chat thread, an artifact reader
+  and My Notes all show the same floating bar (`QuoteSelectionBar`) over the highlighted text (nothing for a caret or a
+  one-letter selection): `Quote` puts the passage in the quotes strip of the next message and says so in a toast; `Add
+  note` keeps the passage marked and opens a small note box by it, where Enter adds the quote with its note (the view
+  does not move), Shift+Enter starts a new line and Esc cancels. The file viewer's `Quote lines` has an `Add note`
+  popover beside it. Esc clears the selection. A new surface that shows readable text copies that pattern instead of
+  adding its own quote control.
   Text selected in a pull request's files goes to that review's chat: the side panel opens on Chat with the cursor in
   the message box, which is the confirmation (no toast), and code is quoted with its path and line numbers.
 - **A pull request's files sit inside its card.** In PR Reviews the changed files are listed indented under the pull
@@ -490,9 +493,13 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   button with a comment-and-plus mark, and its tip says to click or drag over several lines.
 - **Selected code takes one comment on all its lines.** With text selected over several lines of a file, the button
   shows the range (`117–120`), stays on the last of them without the pointer, and comments on the whole range.
-- **A quote takes the reader back to where it came from.** Clicking a quote chip (inline in a prompt, under a prompt, or
-  in the composer's quotes row) scrolls the thread to the quoted message, centred, and flashes it; a file or artifact
-  quote opens that tab instead. A chip whose source message id is stale or missing falls back to matching the quote's
+- **Every quote of a draft sits in one strip above the composer, with its own note** (ADR-0091). Quotes from the chat,
+  files, artifacts and My Notes line up in the order they were taken, one row each: source icon, a one-line excerpt,
+  a quiet `Add note…` (or the note, edited in place under the excerpt) and a remove button. A message can be quotes and
+  notes only. In the sent bubble each quote is a muted excerpt with its note under it, then the message text.
+- **A quote takes the reader back to where it came from.** Clicking a quote (inline in an older prompt, a quote block in
+  a sent message, or an excerpt in the composer's quotes strip) scrolls the thread to the quoted message, centred, and flashes it; a file or artifact
+  quote opens that tab instead, and a passage of My notes (marked with the notes' pen icon) opens My notes. A chip whose source message id is stale or missing falls back to matching the quote's
   opening words against messages' own prose (not chip labels, not the prompt holding the chip, and earlier messages
   first); only when no message holds the passage does it say the message is no longer in the conversation.
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace

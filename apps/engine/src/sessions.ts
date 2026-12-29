@@ -155,7 +155,7 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
-import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
+import { quotesPrompt, resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
@@ -178,7 +178,7 @@ import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import { searchTools, visibleTools, type GatewayServer, type GatewayTransport } from './copilot/lazy-mcp.js';
 import type { CopilotSession } from './copilot/session.js';
 import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
-import type { HookInfo, HookRunSummary, HookTriggerId, SubagentOutcome } from '@howlness/protocol';
+import type { HookInfo, HookRunSummary, HookTriggerId, SentQuote, SubagentOutcome } from '@howlness/protocol';
 import {
   effortFromThinking,
   thinkingFromEffort,
@@ -450,7 +450,7 @@ interface LiveSession {
   transientTimer?: ReturnType<typeof setTimeout> | null;
   lastPrompt: string;
   lastAttachments: AttachmentRef[];
-  lastQuotes: string[];
+  lastQuotes: SentQuote[];
   sessionAllowed: Set<string>;
   /** Injection containment state (taint.ts): untrusted sources seen, and the hosts the session may reach unasked. */
   taint: TaintState;
@@ -2357,7 +2357,7 @@ export class SessionHost {
     attachments?: AttachmentRef[];
     worktree?: boolean;
     cwd?: string;
-    quotes?: string[];
+    quotes?: SentQuote[];
     /** Who wrote the first prompt, when another session started this one. */
     from?: MessageOrigin;
     sender?: MessageSender;
@@ -2563,7 +2563,8 @@ export class SessionHost {
     if (worktree) this.#fireHooksLater(record, { trigger: 'git-worktree-created', text: branch ?? '' });
 
     let settled: Promise<void> | undefined;
-    if (input.prompt) {
+    // Quotes with notes are a first message on their own, even with no prompt text.
+    if (input.prompt || input.quotes?.length) {
       if (record.openspec && this.#hooks?.any('openspec-before-step', record.scopeId)) {
         const step = record.openspec.stage ?? '';
         const before = await this.#fireHooks(record, { trigger: 'openspec-before-step', step, change: record.openspec.change, prompt: input.prompt, text: input.prompt });
@@ -3354,7 +3355,7 @@ export class SessionHost {
       mode?: 'queue' | 'now' | 'steer';
       steer?: boolean;
       from?: MessageOrigin;
-      quotes?: string[];
+      quotes?: SentQuote[];
       note?: string;
       /** The session that wrote it (message_session), or the one an app report is about. */
       sender?: MessageSender;
@@ -3990,7 +3991,7 @@ export class SessionHost {
     text: string,
     attachments: AttachmentRef[],
     from?: MessageOrigin,
-    quotes?: string[],
+    quotes?: SentQuote[],
     sender?: MessageSender,
     clientId?: string,
     steering = false,
@@ -4904,7 +4905,7 @@ export class SessionHost {
     text: string,
     attachments: AttachmentRef[],
     from?: MessageOrigin,
-    quotes?: string[],
+    quotes?: SentQuote[],
     note?: string,
     sender?: MessageSender,
     retry = false,
@@ -4928,7 +4929,7 @@ export class SessionHost {
     text: string,
     attachments: AttachmentRef[],
     from?: MessageOrigin,
-    quotes?: string[],
+    quotes?: SentQuote[],
     note?: string,
     sender?: MessageSender,
     retry = false,
@@ -6183,7 +6184,7 @@ export class SessionHost {
     live: LiveSession,
     text: string,
     attachments: AttachmentRef[],
-    quotes?: string[],
+    quotes?: SentQuote[],
     note?: string,
     /** The turn already has the skills and the mode; a secret is named again only when the message uses it. */
     midTask = false,
@@ -6216,16 +6217,8 @@ export class SessionHost {
         this.#save();
       }
     }
-    if (quotes?.length) {
-      const quoted = quotes
-        .map((quote) => quote.trim())
-        .filter(Boolean)
-        .slice(0, 10)
-        .map((quote) => `> ${quote.replace(/\r?\n/g, '\n> ')}`)
-        .join('\n\n');
-      // A quote is a passage of the conversation, or a file (`File \`path\``, maybe with lines) from the working folder.
-      if (quoted) parts.push(`The user quoted these parts of the conversation or files in the working folder:\n\n${quoted}`);
-    }
+    const quoted = quotesPrompt(quotes, !text.trim());
+    if (quoted) parts.push(quoted);
     if (note) parts.push(note);
     // The names are composed per turn, so a secret the user adds mid-session is
     // known to the agent without restarting anything.
@@ -6418,7 +6411,7 @@ export class SessionHost {
     text: string,
     attachments: AttachmentRef[],
     from?: MessageOrigin,
-    quotes?: string[],
+    quotes?: SentQuote[],
     sender?: MessageSender,
     clientId?: string,
     inboxId?: string,

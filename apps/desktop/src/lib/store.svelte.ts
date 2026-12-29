@@ -77,7 +77,11 @@ import type {
   BackgroundCommand,
   SubagentInfo,
   TimelineItem,
+  MessageQuote,
+  SentQuote,
 } from '@howlness/protocol';
+import { messageQuote } from '@howlness/protocol';
+import { withQuote, type QuoteExtra } from './quoteDraft';
 import { getContext } from 'svelte';
 import { api as localApi, type ApiClient } from './api';
 import { applyPulseLoad } from './animations';
@@ -312,7 +316,7 @@ export class Store {
   /** The prompt of this session being edited for a rewind, by its thread item id. */
   rewindEditing = $state<string | null>(null);
   /** An edited prompt waiting for the user's yes: what the rewind would remove and what it would send. */
-  rewindPending = $state<{ itemId: string; text: string; attachments: AttachmentRef[]; quotes: string[]; messages: number; tools: number } | null>(null);
+  rewindPending = $state<{ itemId: string; text: string; attachments: AttachmentRef[]; quotes: SentQuote[]; messages: number; tools: number } | null>(null);
   /** The plans of sessions a card has expanded (a lead's launched list), read once and then kept live by the plan events. */
   watchedPlans = $state<Record<string, SessionPlan>>({});
   /** The repo's Artifacts collection (`artifactsScope`), newest update first; every session of the repo shares it. */
@@ -361,8 +365,8 @@ export class Store {
     return chatLoadState(this.sessionId, this.chat !== null, this.chatFailed);
   }
   /** Text snippets the user selected in the thread and attached to the next message. */
-  get quotes(): string[] { return messageDraft(this.sessionId, this.scopeId).quotes; }
-  set quotes(value: string[]) { messageDraft(this.sessionId, this.scopeId).quotes = value; }
+  get quotes(): MessageQuote[] { return messageDraft(this.sessionId, this.scopeId).quotes; }
+  set quotes(value: MessageQuote[]) { messageDraft(this.sessionId, this.scopeId).quotes = value; }
   /** A Copilot CLI status probe is running (the Settings "Check again" button). */
   copilotBusy = $state(false);
 
@@ -2013,7 +2017,7 @@ export class Store {
   }
 
   /** The edited prompt is ready: counts what the rewind would remove and asks the user to confirm it. */
-  askRewind(itemId: string, text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): void {
+  askRewind(itemId: string, text: string, attachments: AttachmentRef[] = [], quotes: SentQuote[] = []): void {
     const from = this.timeline.findIndex((item) => item.id === itemId);
     if (from < 0 || !text.trim()) return;
     const after = this.timeline.slice(from);
@@ -2280,7 +2284,7 @@ export class Store {
    * `mode` is what happens while a turn runs: `queue` waits for it to end, `steer` joins it at the agent's next step
    * (ADR-0053). Either way the prompt is a queue row until it is sent or read.
    */
-  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = [], mode: 'queue' | 'steer' = 'queue'): Promise<void> {
+  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: SentQuote[] = [], mode: 'queue' | 'steer' = 'queue'): Promise<void> {
     const id = this.sessionId;
     if (!id) throw new Error('No session selected.');
     const session = this.session(id);
@@ -2587,16 +2591,19 @@ export class Store {
    * Whole-artifact quotes are sent as a snapshot of the artifact at send time: the reference the composer shows is
    * swapped for its current text here.
    */
-  async expandQuotes(quotes: string[]): Promise<string[]> {
+  async expandQuotes(quotes: SentQuote[]): Promise<SentQuote[]> {
     const scopeId = this.artifactsScope;
-    return Promise.all(quotes.map(async (quote) => {
-      const ref = artifactRefOf(quote);
+    return Promise.all(quotes.map(async (quote): Promise<SentQuote> => {
+      const text = messageQuote(quote).text;
+      const ref = artifactRefOf(text);
       if (!ref || ref.snippet || !scopeId) return quote;
+      // The note stays with its quote: only the text becomes the snapshot.
+      const swap = (next: string): SentQuote => (typeof quote === 'string' ? next : { ...quote, text: next });
       try {
         const data = await this.readArtifact(scopeId, ref.id);
-        return artifactSnapshot(data);
+        return swap(artifactSnapshot(data));
       } catch (error) {
-        return `${quote} (could not be read when the message was sent: ${error instanceof Error ? error.message : String(error)})`;
+        return swap(`${text} (could not be read when the message was sent: ${error instanceof Error ? error.message : String(error)})`);
       }
     }));
   }
@@ -2613,13 +2620,10 @@ export class Store {
    * 600 characters, a file snippet from the Artifacts tab is allowed more. Returns false when nothing was added
    * because the list is full (it is already there, or empty, counts as added).
    */
-  addQuote(text: string, limit = 600): boolean {
-    const value = text.replace(/\s+$/, '').trim();
-    if (!value) return true;
-    const clipped = value.length > limit ? `${value.slice(0, limit)}…` : value;
-    if (this.quotes.includes(clipped)) return true;
-    if (this.quotes.length >= MAX_QUOTES) return false;
-    this.quotes = [...this.quotes, clipped];
+  addQuote(text: string, limit = 600, extra: QuoteExtra = {}): boolean {
+    const next = withQuote(this.quotes, text, limit, MAX_QUOTES, extra);
+    if (!next) return false;
+    if (next !== this.quotes) this.quotes = next;
     return true;
   }
 
@@ -3378,16 +3382,15 @@ export class Store {
    * Adds quotes to another session's composer without sending anything, keeping what is already drafted there.
    * Returns how many were added; the rest did not fit (MAX_QUOTES).
    */
-  quoteInto(sessionId: string, scopeId: string | null, quotes: string[], limit = 4000): number {
+  quoteInto(sessionId: string | null, scopeId: string | null, quotes: SentQuote[], limit = 4000): number {
     const draft = messageDraft(sessionId, scopeId);
     let added = 0;
-    for (const text of quotes) {
-      const value = text.trim();
-      if (!value) continue;
-      const clipped = value.length > limit ? `${value.slice(0, limit)}…` : value;
-      if (draft.quotes.includes(clipped)) { added++; continue; }
-      if (draft.quotes.length >= MAX_QUOTES) break;
-      draft.quotes = [...draft.quotes, clipped];
+    for (const quote of quotes) {
+      const { text, ...extra } = messageQuote(quote);
+      if (!text.trim()) continue;
+      const next = withQuote(draft.quotes, text, limit, MAX_QUOTES, extra);
+      if (!next) break;
+      draft.quotes = next;
       added++;
     }
     return added;

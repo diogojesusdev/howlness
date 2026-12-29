@@ -14,6 +14,8 @@ import {
   REF_GROUPS,
   REF_KIND_INFO,
   extractRefs,
+  messageQuote,
+  MY_NOTES_QUOTE,
   QUOTE_LIMIT,
   QUOTE_TRUNCATED,
   parsePrompt,
@@ -26,6 +28,7 @@ import {
   type RefCandidate,
   type RefGroupId,
   type RefInfo,
+  type SentQuote,
 } from '@howlness/protocol';
 import type { CommitSummary } from './git.js';
 import { rankCandidates, stemOf, type DraftAttachment, type RankItem } from './ref-rank.js';
@@ -254,6 +257,37 @@ export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], 
     ...quotes,
     '</references>',
   ].join('\n') + more;
+}
+
+/** The most quotes one message hands the agent; the composer keeps the same cap. */
+export const MESSAGE_QUOTES_LIMIT = 10;
+
+/**
+ * The quotes a message carries above the composer, for the agent: numbered, each one a `>` block, with the user's note
+ * on it right under it, so a note can never be read as being about another quote. A quote is a passage of the
+ * conversation, or a file (`File \`path\``, maybe with lines), an artifact or a check result. `alone` says the
+ * message has no other text: the quotes and their notes are the whole message.
+ */
+export function quotesPrompt(quotes: SentQuote[] | undefined, alone = false): string {
+  const items = (quotes ?? []).map(messageQuote).filter((quote) => quote.text.trim()).slice(0, MESSAGE_QUOTES_LIMIT);
+  if (items.length === 0) return '';
+  const noted = items.some((quote) => quote.note);
+  const blocks = items.map((quote, index) => {
+    const number = index + 1;
+    const who = quote.source === MY_NOTES_QUOTE ? ', from the user\'s own notes'
+      : quote.author === 'you' ? ', written by the user' : quote.author === 'agent' ? ', written by you, the agent' : '';
+    const body = quote.text.trim().split(/\r?\n/).map((line) => `> ${line}`).join('\n');
+    const lines = quote.note?.split(/\r?\n/) ?? [];
+    const note = lines.length === 0 ? ''
+      : lines.length === 1 ? `\nThe user's note on quote ${number}: ${lines[0]}`
+      : `\nThe user's note on quote ${number}:\n${lines.map((line) => `  ${line}`).join('\n')}`;
+    return `Quote ${number}${who}:\n${body}${note}`;
+  });
+  const head = noted
+    ? 'The user quoted these parts of the conversation or files in the working folder. A note under a quote is what the user says about that quote only:'
+    : 'The user quoted these parts of the conversation or files in the working folder:';
+  const tail = alone ? (noted ? '\n\nThe user sent these quotes and notes with no other message: answer the notes.' : '\n\nThe user sent these quotes with no other message.') : '';
+  return `${head}\n\n${blocks.join('\n\n')}${tail}`;
 }
 
 /** The text the agent reads: the user's prompt with the table of what its references mean. */

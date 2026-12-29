@@ -6,6 +6,8 @@ import Segmented from '../ui/Segmented.svelte';
 import { confirmDiscard } from '../ui/confirm.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
+import Popover from '../ui/Popover.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
 import { FILE_KIND_COLORS, fileKind } from '../fileTypes';
@@ -373,26 +375,48 @@ function statusLetter(status: string): string {
   return (code.replace(/\s/g, '')[0] ?? '?').toUpperCase();
 }
 
-function addQuote(quote: string, what: string): void {
-  if (!store.addQuote(quote, SNIPPET_LIMIT + 400)) {
+function addQuote(quote: string, what: string, note = ''): void {
+  if (!store.addQuote(quote, SNIPPET_LIMIT + 400, note ? { note } : {})) {
     store.toast('error', `The prompt already carries ${MAX_QUOTES} items: send or remove some first.`);
     return;
   }
-  store.toast('info', target ? `Added ${what} to the prompt of “${target}”` : `Added ${what}: it goes with the next message you send`);
+  const said = note ? `${what} with your note` : what;
+  store.toast('info', target ? `Added ${said} to the prompt of “${target}”` : `Added ${said}: it goes with the next message you send`);
 }
 
 function addFile(path: string): void {
   addQuote(fileQuote(path), path);
 }
 
-function addPicked(): void {
+function addPicked(lines: { start: number; end: number; text?: string } | null = picked, note = ''): void {
   if (!selected) return;
-  if (picked) {
-    const range = picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`;
-    addQuote(linesQuote(selected, pickedText || content, picked.start, picked.end), `${splitPath(selected).name}, ${range}`);
+  if (lines) {
+    const range = lines.start === lines.end ? `line ${lines.start}` : `lines ${lines.start}–${lines.end}`;
+    addQuote(linesQuote(selected, lines.text ?? (pickedText || content), lines.start, lines.end), `${splitPath(selected).name}, ${range}`, note);
   }
   picked = null;
 }
+
+/** "Add note" on the selected lines: the lines are kept while the note is written, as typing moves the selection away. */
+let noteOpen = $state(false);
+let noteLines = $state<{ start: number; end: number; text: string } | null>(null);
+let pickNote = $state('');
+
+function holdPicked(): void {
+  noteLines = picked ? { ...picked, text: pickedText || content } : null;
+  pickNote = '';
+}
+
+function savePickNote(): void {
+  const lines = noteLines;
+  noteOpen = false;
+  if (lines) addPicked(lines, pickNote.trim());
+  noteLines = null;
+}
+
+$effect(() => {
+  if (!noteOpen) noteLines = null;
+});
 
 /** Saves the open file; the editor quotes the version it started from, the engine refuses a stale one (409). */
 async function saveFile(text: string, quoted: string, force: boolean): Promise<{ etag: string }> {
@@ -581,10 +605,26 @@ $effect(() => {
               onConflict={() => selected ? open(selected, true) : undefined} onDirty={(value) => (dirty = value)}
               onPick={(range, text) => { picked = range; pickedText = text; }}>
               {#snippet actions()}
-                {#if picked}
-                  <Button class="hl-add-picked" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={addPicked} title={target ? `Quote the selection in the prompt of “${target}”` : 'Quote the selection in the next message'}>
-                    <Icon name="quote" size={13} />Quote {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}
+                {#if picked || noteLines}
+                  {@const lines = noteLines ?? picked!}
+                  <Button class="hl-add-picked" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={() => addPicked()} title={target ? `Quote the selection in the prompt of “${target}”` : 'Quote the selection in the next message'}>
+                    <Icon name="quote" size={13} />Quote {lines.start === lines.end ? `line ${lines.start}` : `lines ${lines.start}–${lines.end}`}
                   </Button>
+                  <Popover bind:open={noteOpen} align="end" label="Note on the quoted lines" class="hl-pick-note">
+                    {#snippet trigger({ toggle })}
+                      <Button icon="message-square-plus" onmousedown={(event: MouseEvent) => event.preventDefault()}
+                        title="Quote the selected lines with a note on what you want to say about them"
+                        onclick={() => { if (!noteOpen) holdPicked(); toggle(); }}>Add note</Button>
+                    {/snippet}
+                    <!-- svelte-ignore a11y_autofocus -->
+                    <Textarea class="hl-pick-note-box" autosize minRows={2} maxRows={8} bind:value={pickNote} autofocus
+                      placeholder="Your note on these lines" aria-label="Your note on these lines"
+                      onkeydown={(event: KeyboardEvent) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); savePickNote(); } }} />
+                    <div class="hl-pick-note-foot">
+                      <span class="hl-pick-note-hint">Enter adds it · Shift+Enter new line · Esc cancels</span>
+                      <Button size="sm" variant="primary" action="quote" onclick={savePickNote}>Quote with note</Button>
+                    </div>
+                  </Popover>
                 {/if}
                 <Button onclick={() => selected && addFile(selected)} title={target ? `Quote this file in the prompt of “${target}”` : 'Quote this file in the next message'}>
                   <Icon name="quote" size={13} />Quote file
@@ -669,6 +709,10 @@ $effect(() => {
   .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
   .hl-add-picked { border-color: var(--primary); color: var(--primary); }
+  :global(.ws-pop.hl-pick-note) { width: min(340px, calc(100vw - 16px)); display: grid; gap: 6px; }
+  :global(.hl-pick-note .hl-pick-note-box) { box-sizing: border-box; width: 100%; font-size: var(--type-control); }
+  :global(.hl-pick-note .hl-pick-note-foot) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  :global(.hl-pick-note .hl-pick-note-hint) { color: var(--muted); font-size: var(--type-hint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: var(--type-micro) var(--sans); }
   /* A file in the editor: the pane stops scrolling and the text area is the one scroller. */
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce)) { display: flex; flex-direction: column; overflow: hidden; }

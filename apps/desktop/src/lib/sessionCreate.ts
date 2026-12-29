@@ -1,4 +1,4 @@
-import type { ApprovalMode, AttachmentRef, ContextTier, SessionMode } from '@howlness/protocol';
+import type { ApprovalMode, AttachmentRef, ContextTier, SentQuote, SessionMode } from '@howlness/protocol';
 
 /** The composer picks a new session inherits from the session it was composed beside (`store.picks`). */
 export interface SessionCreatePicks {
@@ -23,14 +23,14 @@ export interface SessionCreatePayload {
   kind?: 'session' | 'temporary';
   attachments?: AttachmentRef[];
   skills?: string[];
-  quotes?: string[];
+  quotes?: SentQuote[];
 }
 
 export interface SessionCreateInput {
   payload: SessionCreatePayload;
   picks: SessionCreatePicks;
   backend: string;
-  quotes: string[] | undefined;
+  quotes: SentQuote[] | undefined;
   sessionId: string;
   draftChange: { change: string; stage: string | null; subject?: string | null } | null;
   draftMcp: string[] | null;

@@ -4,6 +4,7 @@ import type {
   EngineEvent,
   RepoArtifact,
   Scope,
+  SentQuote,
   SessionPlan,
   SessionSummary,
   TimelineItem,
@@ -48,7 +49,7 @@ export interface CanvasStoreDeps {
     quotes?: string[];
   }): Promise<void>;
   sendMessage(text: string, attachments?: never[], quotes?: string[]): Promise<void>;
-  expandQuotes(quotes: string[]): Promise<string[]>;
+  expandQuotes(quotes: string[]): Promise<SentQuote[]>;
   refreshChat(): Promise<void>;
   openSession(scopeId: string, sessionId: string): Promise<void>;
   upsertSession(session: SessionSummary): void;

@@ -2,7 +2,10 @@
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
-import type { AttachmentRef, PromptRef } from '@howlness/protocol';
+import Textarea from '../ui/Textarea.svelte';
+import { tick } from 'svelte';
+import type { AttachmentRef, MessageQuote, PromptRef } from '@howlness/protocol';
+import { sendableQuotes } from '../quoteDraft';
 import { knownAttachments, MAX_ATTACHMENTS } from '../attachments';
 import { dropAttachmentRefs } from '../promptRefs';
 import type { RefScope } from '../refInfo.svelte';
@@ -10,7 +13,7 @@ import type { InputDraft } from '../drafts.svelte';
 import type { Snippet } from 'svelte';
 import { quoteLabel } from '../fileQuote';
 import { keyHint } from '../platform';
-import { openQuote } from '../openQuote';
+import { openQuote, quoteIcon } from '../openQuote';
 import { findSecret } from '../secretDetect';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
@@ -45,13 +48,40 @@ let {
   sessionId?: string | null;
   controls?: Snippet;
   meta?: Snippet;
-  onSend: (text: string, attachments: AttachmentRef[], quotes: string[], mode?: 'queue' | 'steer') => Promise<void> | void;
+  onSend: (text: string, attachments: AttachmentRef[], quotes: MessageQuote[], mode?: 'queue' | 'steer') => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
 
 let dragOver = $state(false);
 let area = $state<HTMLElement | undefined>();
 let editor = $state<ReturnType<typeof PromptEditor> | undefined>();
+let strip = $state<HTMLElement | undefined>();
+
+/** Opens the note of a quote in the strip and puts the cursor in it. */
+async function noteOn(index: number): Promise<void> {
+  const quote = draft.quotes[index];
+  if (!quote) return;
+  if (quote.note === undefined) quote.note = '';
+  await tick();
+  strip?.querySelector<HTMLTextAreaElement>(`[data-quote-note="${index}"]`)?.focus();
+}
+
+/** A note left empty goes back to the quiet "Add note…" control. */
+function noteDone(index: number): void {
+  const quote = draft.quotes[index];
+  if (quote && !quote.note?.trim()) delete quote.note;
+}
+
+function noteKey(event: KeyboardEvent, index: number): void {
+  // Enter ends the note and returns to the message; Shift+Enter is a new line in it.
+  if ((event.key === 'Enter' && !event.shiftKey && !event.isComposing) || event.key === 'Escape') {
+    event.preventDefault();
+    noteDone(index);
+    editor?.focus();
+  }
+}
+
+/** The icon of where a quote came from: a file, an artifact, or a passage (the thread, My Notes, a check). */
 
 /** Puts a reference (a quote, usually) into the prompt at the caret, and returns the caret to the box. */
 export function insertRef(ref: PromptRef): void {
@@ -129,8 +159,9 @@ async function upload(list: FileList | File[] | null, point?: { x: number; y: nu
 async function submit(later = false) {
   const current = draft;
   const value = current.text.trim();
-  const sent = { text: current.text, attachments: [...current.attachments], quotes: [...current.quotes] };
-  if (!value && sent.attachments.length === 0) return;
+  const sent = { text: current.text, attachments: [...current.attachments], quotes: $state.snapshot(current.quotes) as MessageQuote[] };
+  // Quotes with notes are a message on their own: no other text is needed.
+  if (!value && sent.attachments.length === 0 && sent.quotes.length === 0) return;
   if (sending || leak || current.uploading) return;
   sending = true;
   // The prompt is on screen with the send, not when the engine answers: it goes into the thread, or into the panel above
@@ -138,10 +169,10 @@ async function submit(later = false) {
   // until the agent reads it.
   current.clear();
   try {
-    await onSend(value, sent.attachments, sent.quotes, canSteer && !later ? 'steer' : 'queue');
+    await onSend(value, sent.attachments, sendableQuotes(sent.quotes), canSteer && !later ? 'steer' : 'queue');
   } catch {
     // The sender displays the failure; give the prompt back whole, unless the reader already typed the next one.
-    if (!current.text.trim() && current.attachments.length === 0) {
+    if (!current.text.trim() && current.attachments.length === 0 && current.quotes.length === 0) {
       current.text = sent.text;
       current.attachments = sent.attachments;
       current.quotes = sent.quotes;
@@ -181,18 +212,27 @@ function stored(name: string) {
     if (files.length) { event.preventDefault(); void upload(files); }
   }}>
   {#if draft.quotes.length > 0}
-    <div class="hl-quotes" aria-label="Quoted from the conversation and files">
-      {#each draft.quotes as quote, index (quote)}
-        {@const shown = quoteLabel(quote)}
-        <div class="hl-quote" class:is-file={shown.file || shown.artifact}>
-          <span class="hl-quote-mark"><Icon name={shown.artifact ? 'artifact' : shown.file ? 'file-code' : 'quote'} size={12} /></span>
-          <button type="button" class="hl-quote-text hl-quote-go" title={`${quote}\n\nClick to go to it`} onclick={() => openQuote(quote)}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</button>
-          <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => (draft.quotes = draft.quotes.filter((_, position) => position !== index))}>
-            <Icon name="x" size={12} />
-          </button>
-        </div>
+    <!-- Every quote of the next message, in the order it was added, each with the user's note on it. -->
+    <ol class="hl-quotes" aria-label="Quotes in the next message" bind:this={strip}>
+      {#each draft.quotes as quote, index (quote.text)}
+        {@const shown = quoteLabel(quote.text)}
+        <li class="hl-quote" class:is-file={shown.file || shown.artifact}>
+          <div class="hl-quote-head">
+            <span class="hl-quote-mark"><Icon name={quoteIcon(quote)} size={12} /></span>
+            <Button quiet size="sm" class={`hl-quote-go${shown.file ? ' is-path' : ''}`} title={`${quote.text.length > 600 ? `${quote.text.slice(0, 600)}…` : quote.text}\n\nClick to go to it`} onclick={() => openQuote(quote)}><span class="hl-quote-label">{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</span></Button>
+            {#if quote.note === undefined}
+              <Button quiet size="sm" class="hl-quote-add" icon="message-square-plus" title="Write what you want the agent to know about this quote" onclick={() => void noteOn(index)}>Add note…</Button>
+            {/if}
+            <IconButton bare size="sm" icon="x" label="Remove quote" class="hl-quote-x" onclick={() => (draft.quotes = draft.quotes.filter((_, position) => position !== index))} />
+          </div>
+          {#if quote.note !== undefined}
+            <Textarea class="hl-quote-note" rows={1} autosize minRows={1} maxRows={6} bind:value={quote.note} data-quote-note={index}
+              placeholder="Your note on this quote" aria-label={`Your note on quote ${index + 1}`}
+              onblur={() => noteDone(index)} onkeydown={(event: KeyboardEvent) => noteKey(event, index)} />
+          {/if}
+        </li>
       {/each}
-    </div>
+    </ol>
   {/if}
 
   {#if draft.attachments.length > 0 || draft.uploading}
@@ -229,7 +269,7 @@ function stored(name: string) {
             {stopping ? 'Stopping…' : 'Stop'}
           </Button>
         {/if}
-        <Button variant="primary" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={!busy ? 'Send (Enter)' : canSteer ? keyHint('Send without stopping the agent (Enter). To send it after this turn instead: Ctrl+Enter') : 'Queue this message; send it now from the queue to interrupt'} onclick={() => void submit()}>
+        <Button variant="primary" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0 && draft.quotes.length === 0) || draft.uploading || !!leak} title={!busy ? 'Send (Enter)' : canSteer ? keyHint('Send without stopping the agent (Enter). To send it after this turn instead: Ctrl+Enter') : 'Queue this message; send it now from the queue to interrupt'} onclick={() => void submit()}>
           {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
           {sending ? 'Sending…' : busy && !canSteer ? 'Queue' : 'Send'}
         </Button>
@@ -276,16 +316,34 @@ function stored(name: string) {
   .hl-composer-end :global(.hl-composer-tool), .hl-composer-end :global(.ws-secrets .ws-secrets-btn) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
   }
-  .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
+  /* One row per quote, stacked: the passage on one cut line, the note (when there is one) under it. A long list
+     scrolls inside the strip so the message box stays in view. */
+  .hl-quotes { list-style: none; margin: 0; padding: 0 0 2px; display: flex; flex-direction: column; gap: 4px; max-height: 38vh; overflow-y: auto; }
   .hl-quote {
-    display: flex; align-items: center; gap: 6px; max-width: 100%;
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
     border: 1px solid var(--border-strong); border-left: 2px solid var(--primary);
-    background: var(--surface-field); padding: 3px 7px; font: var(--type-code) var(--mono); color: var(--muted);
+    background: var(--surface-field); padding: 2px 4px 2px 7px; color: var(--muted);
   }
-  .hl-quote-go { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .hl-quote-go:hover { color: var(--accent); }
-  .hl-quote-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 56ch; }
-  .hl-quote-mark { color: var(--primary); }
+  .hl-quote-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hl-quote-mark { color: var(--primary); display: inline-flex; flex: none; }
   .hl-quote.is-file { border-left-color: var(--info); }
   .hl-quote.is-file .hl-quote-mark { color: var(--info); }
+  /* The passage is a link back to its source, not a box: muted text that takes the accent on hover. */
+  .hl-quote-head :global(.hl-quote-go) {
+    flex: 0 1 auto; min-width: 0; min-height: 0; height: auto; padding: 1px 0; border-color: transparent; background: transparent;
+    color: var(--muted); font-size: var(--type-hint); justify-content: flex-start; text-align: left;
+  }
+  .hl-quote-head :global(.hl-quote-go) { overflow: hidden; white-space: nowrap; }
+  .hl-quote-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-quote-head :global(.hl-quote-go.is-path) { font-family: var(--mono); font-size: var(--type-code); }
+  .hl-quote-head :global(.hl-quote-go:hover) { color: var(--accent); background: transparent; border-color: transparent; }
+  .hl-quote-head :global(.hl-quote-add) { flex: none; margin-left: auto; color: var(--muted); }
+  .hl-quote-head :global(.hl-quote-x) { flex: none; margin-left: auto; }
+  .hl-quote-head :global(.hl-quote-add + .hl-quote-x) { margin-left: 0; }
+  .hl-quote :global(.hl-quote-note) {
+    display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 0 0 2px 12px; padding: 2px 6px;
+    font: inherit; font-size: var(--type-control); color: var(--text); background: transparent; border: 1px solid transparent;
+  }
+  .hl-quote :global(.hl-quote-note:hover) { border-color: var(--border); }
+  .hl-quote :global(.hl-quote-note:focus) { border-color: var(--primary); background: var(--surface); }
 </style>

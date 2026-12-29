@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Scope } from '@howlness/protocol';
 import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest, SkillPersistentRequest } from '@howlness/protocol';
-import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
+import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind, messageQuote, quotePreview, readQuotes } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, DEV_BUILD, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -788,7 +788,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
         contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
-        worktree?: boolean; kind?: 'session' | 'workspace-master' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
+        worktree?: boolean; kind?: 'session' | 'workspace-master' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: unknown;
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
         /** A caller-chosen id, so the composer's draft becomes this session the moment it appears. */
         sessionId?: string;
@@ -797,7 +797,12 @@ async function main(): Promise<void> {
         /** The session that proposed this one (a Next Steps button): it nests under that session as its launcher. */
         launchedBy?: unknown;
       }>(body);
-      if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
+      const quotes = readQuotes(input.quotes);
+      if (!quotes) throw new HttpError(400, 'invalid quotes');
+      // Quotes with notes are a whole message on their own: the first prompt may be only those.
+      if (!input.prompt?.trim() && quotes.length === 0) throw new HttpError(400, 'the first message is required');
+      const prompt = input.prompt ?? '';
+      const first = quotes[0] ? messageQuote(quotes[0]) : null;
       let launchedBy: string | null = null;
       if (input.launchedBy !== undefined && input.launchedBy !== null) {
         if (typeof input.launchedBy !== 'string' || !input.launchedBy.trim()) throw new HttpError(400, 'launchedBy must be the id of a session');
@@ -813,9 +818,9 @@ async function main(): Promise<void> {
       const created = await sessions.create({
         scope,
         ...(input.cwd ? { cwd: input.cwd } : {}),
-        title: input.title || input.prompt.slice(0, 80),
+        title: input.title || prompt.trim().slice(0, 80) || quotePreview(first?.note || first?.text || 'Quote', 80),
         kind: input.kind === 'temporary' ? 'temporary' : 'work',
-        prompt: input.prompt,
+        prompt,
         ...(input.sessionId ? { id: input.sessionId } : {}),
         ...(launchedBy ? { launchedBy } : {}),
         presetId: input.presetId,
@@ -826,7 +831,7 @@ async function main(): Promise<void> {
         mode: input.mode,
         skills: input.skills ?? [],
         attachments: input.attachments ?? [],
-        quotes: input.quotes ?? [],
+        quotes,
         mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
         approvals: input.approvals ?? null,
         worktree: input.worktree === true,
@@ -1126,15 +1131,17 @@ async function main(): Promise<void> {
     })
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{
-        text: string; attachments?: AttachmentRef[]; quotes?: string[];
+        text: string; attachments?: AttachmentRef[]; quotes?: unknown;
         /** queue (default while working), now (interrupt the turn), steer (join it) */
         mode?: 'queue' | 'now' | 'steer';
         /** The page's own id for this prompt, echoed on the queued item or timeline item that replaces its optimistic row. */
         clientId?: string;
       }>(body);
+      const quotes = readQuotes(input.quotes);
+      if (!quotes) throw new HttpError(400, 'invalid quotes');
       const result = await sessions.message(params.id, input.text ?? '', input.attachments ?? [], {
         mode: input.mode,
-        quotes: input.quotes ?? [],
+        quotes,
         clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
       });
       return { ok: true, queued: result.queued, item: result.item ?? null };

@@ -14,8 +14,9 @@ import Popover from '../ui/Popover.svelte';
 import Switch from '../ui/Switch.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, PullRequest, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
-import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
-import { insertToken } from '../promptRefs';
+import { inlineQuotes, messageQuote, plainPrompt, QUOTE_LIMIT, stripLeakedToolCalls, type MessageQuote, type Quote, type SentQuote } from '@howlness/protocol';
+import QuoteSelectionBar from './QuoteSelectionBar.svelte';
+import { quoteLabel } from '../fileQuote';
 import { api } from '../api';
 import { branchPrLink, sessionPrPath } from '../branchPr';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
@@ -33,7 +34,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
-import { openQuote } from '../openQuote';
+import { openQuote, quoteIcon } from '../openQuote';
 import { GOTO_ITEM_EVENT, matchQuote, normalizeQuoteText, type QuoteCandidate } from '../quoteJump';
 import { switchTargetOf } from '../handoff';
 import { blockingWaitText, leadBackOf, leadClearNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle, type LeadRole } from '../orchestration';
@@ -120,7 +121,7 @@ let switchOpen = $state(false);
 let renaming = $state(false);
 let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
-let pendingQuote: Quote | null = null;
+let pendingQuote = $state<Quote | null>(null);
 let composerBox = $state<ReturnType<typeof Composer> | undefined>();
 /** A header action (archive, delete) that is waiting on the engine. */
 let actionBusy = $state<'archive' | 'delete' | null>(null);
@@ -545,10 +546,12 @@ $effect(() => {
 /** One mark per prompt the user typed; anything the app or a Workspace Master sent is not a place to return to. */
 const promptMarks = $derived(visibleTimeline
   .filter((item): item is Extract<TimelineItem, { kind: 'user' }> => item.kind === 'user' && !item.from)
-  .map((item) => ({ id: item.id, label: promptLabel(item.text) })));
+  .map((item) => ({ id: item.id, label: promptLabel(item.text, item.quotes) })));
 
-function promptLabel(text: string): string {
-  const line = firstLine(plainPrompt(text));
+/** A prompt of quotes only is named by its first note, or else by its first quote. */
+function promptLabel(text: string, quotes?: SentQuote[]): string {
+  const first = quotes?.length ? messageQuote(quotes[0]) : null;
+  const line = firstLine(plainPrompt(text)) || firstLine(first?.note ?? '') || (first ? firstLine(quoteLabel(first.text).label) : '');
   if (!line) return '(empty prompt)';
   return line.length > 90 ? `${line.slice(0, 90)}…` : line;
 }
@@ -678,10 +681,12 @@ async function decide(approvalId: string, decision: 'allow_once' | 'allow_sessio
   await store.decide(approvalId, decision);
 }
 
-async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: string[] = [], mode: 'queue' | 'steer' = 'queue') {
+async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: MessageQuote[] = [], mode: 'queue' | 'steer' = 'queue') {
   if (draft) {
+    // A first message of quotes only is named after its first note, or the passage itself.
+    const title = plainPrompt(text) || quotes[0]?.note || (quotes[0] ? quoteLabel(quotes[0].text).label : '');
     try {
-      await store.createSession({ prompt: text, title: plainPrompt(text).slice(0, 80), attachments, quotes });
+      await store.createSession({ prompt: text, title: title.replace(/\s+/g, ' ').trim().slice(0, 80), attachments, quotes });
     } catch (error) {
       store.toast('error', error instanceof Error ? error.message : String(error));
       throw error;
@@ -717,23 +722,19 @@ async function deleteCancelled(promptId: string, cancelledId: string) {
   }
 }
 
-/**
- * Quote a whole message into the prompt as one chip at the caret (the end when the box was never used). The chip holds
- * the text; the prompt stays readable and the agent still gets all of it.
- */
+/** Quote a whole message: it joins the quotes strip above the message box, where a note can be added to it. */
 function quoteInPrompt(text: string, author: Quote['author'], source?: string) {
   if (!text.trim()) return;
   putQuote({ author, text: inlineQuotes(text), source });
 }
 
-function putQuote(quote: Quote) {
-  const ref = quoteRef(quote);
-  if (composerBox) composerBox.insertRef(ref);
-  else {
-    const draftState = messageDraft(store.sessionId, store.scopeId);
-    draftState.text = insertToken(draftState.text, draftState.text.length, refToken(ref)).text;
-    focusComposer();
-  }
+/**
+ * Puts a passage of the thread in the quotes strip of the message box below, with the user's note on it when there is
+ * one. The box does not take the focus: the reader stays where they were reading.
+ */
+function putQuote(quote: Quote, note = '') {
+  const added = store.quoteInto(draft ? null : store.sessionId, store.scopeId, [{ ...quote, ...(note ? { note } : {}) }], QUOTE_LIMIT);
+  if (!added) store.toast('error', 'A message holds at most 10 quotes. Send it, or remove one.');
 }
 
 /** Who wrote the text a selection starts in, and which message it is in, read from the thread's own markup. */
@@ -866,8 +867,8 @@ function captureSelection() {
   quotePos = { x: rect.left + rect.width / 2, y: rect.top - 6 };
 }
 
-function takeQuote() {
-  if (pendingQuote) putQuote(pendingQuote);
+function takeQuote(quote: Quote, note: string) {
+  putQuote(quote, note);
   window.getSelection()?.removeAllRanges();
   quotePos = null;
   pendingQuote = null;
@@ -894,8 +895,7 @@ async function startSideChat(blank: boolean, quote?: Quote): Promise<void> {
     && !(await confirmAction({ title: 'Replace the side chat?', body: 'Its conversation is thrown away. The main session is not changed.', action: 'Replace side chat', tone: 'danger' }))) return;
   const id = await host.startSideChat(blank, parent);
   if (!id || !quote) return;
-  const draftState = messageDraft(id, scopeId);
-  draftState.text = insertToken(draftState.text, draftState.text.length, refToken(quoteRef(quote))).text;
+  host.quoteInto(id, scopeId, [quote], QUOTE_LIMIT);
 }
 
 /** The selection goes to the prompt box of a new side chat. */
@@ -1886,6 +1886,9 @@ const kindLabel = $derived(session && !lead && !stage
             <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
               <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'workspace-master' ? 'ws-bubble-workspace-master' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' ? 'ws-bubble-report' : ''}">
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
+                {#if item.quotes?.length && !item.from}
+                  {@render sentQuotes(item.quotes.map(messageQuote), item.id)}
+                {/if}
                 {#if item.from}
                   {@const folded = !openedMsgs[item.id]}
                   {@const group = notified.groups.get(item.id)}
@@ -1911,16 +1914,11 @@ const kindLabel = $derived(session && !lead && !stage
                     <div class="hl-rewind-bar">
                       <span class="ws-faint small">Sending rewinds the session to before this prompt.</span>
                       <Button size="sm" onclick={() => store.cancelRewindEdit()}>Cancel</Button>
-                      <Button size="sm" variant="primary" action="undo" disabled={!rewindText.trim()} onclick={() => store.askRewind(item.id, rewindText, item.attachments ?? [], item.quotes ?? [])}>Rewind…</Button>
+                      <Button size="sm" variant="primary" action="undo" disabled={!rewindText.trim() && !item.quotes?.length} onclick={() => store.askRewind(item.id, rewindText, item.attachments ?? [], item.quotes ?? [])}>Rewind…</Button>
                     </div>
                   </div>
-                {:else}
+                {:else if item.text.trim() || !item.quotes?.length}
                   <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown history text={item.text} attachments={item.attachments ?? []} /></div>
-                {/if}
-                {#if item.quotes?.length && !item.from}
-                  <div class="hl-chips">
-                    {#each item.quotes as quote (quote)}<button type="button" class="hl-quote-chip" title="Go to what this quotes" onclick={() => openQuote(quote, item.id)}><Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip></button>{/each}
-                  </div>
                 {/if}
                 {#if item.attachments?.length && !item.from}
                   <div class="hl-chips">
@@ -2167,20 +2165,14 @@ const kindLabel = $derived(session && !lead && !stage
     {/if}
   </div>
 
-  {#if quotePos}
-    <div class="hl-quote-bar" style={`left:${quotePos.x}px; top:${quotePos.y}px`}>
-      <button type="button" class="hl-quote-btn" data-tip="Quote the selected text in your next message"
-        onmousedown={(event) => event.preventDefault()} onclick={takeQuote}>
-        <Icon name="quote" size={12} /> Quote
-      </button>
+  <QuoteSelectionBar pos={quotePos} value={pendingQuote} onQuote={takeQuote}>
+    {#snippet extra()}
       {#if canSide && !isSide}
-        <button type="button" class="hl-quote-btn" data-tip="Ask about the selected text in a side chat: a discardable conversation that does not touch this session"
-          onmousedown={(event) => event.preventDefault()} onclick={takeSideQuote}>
-          <Icon name="message-square-plus" size={12} /> Quote in new side chat
-        </button>
+        <Button size="sm" action="quote" title="Ask about the selected text in a side chat: a discardable conversation that does not touch this session"
+          onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={takeSideQuote}>Quote in new side chat</Button>
       {/if}
-    </div>
-  {/if}
+    {/snippet}
+  </QuoteSelectionBar>
 
   <div class="hl-composer-wrap">
     {#if strip}<LiveStrip thought={strip.thought} label={strip.label} elapsedMs={liveMs} />{/if}
@@ -2326,6 +2318,21 @@ const kindLabel = $derived(session && !lead && !stage
     {/if}
   </div>
 </div>
+
+{#snippet sentQuotes(quotes: MessageQuote[], itemId: string)}
+  <!-- What the user quoted, each passage with their note under it, above what they wrote: the note reads as being about
+       the passage it sits under. -->
+  <ol class="hl-sent-quotes" aria-label="Quotes in this message">
+    {#each quotes as quote, index (index)}
+      {@const shown = quoteLabel(quote.text)}
+      <li class="hl-sent-quote" class:is-file={shown.file || shown.artifact}>
+        <Button quiet size="sm" class={`hl-sent-quote-go${shown.file ? ' is-path' : ''}`} icon={quoteIcon(quote)}
+          title="Go to what this quotes" onclick={() => openQuote(quote, itemId)}><span class="hl-sent-quote-text">{shown.label}</span></Button>
+        {#if quote.note}<div class="hl-sent-quote-note">{quote.note}</div>{/if}
+      </li>
+    {/each}
+  </ol>
+{/snippet}
 
 {#snippet metricsBar()}
   <div class="hl-meta">
@@ -2585,18 +2592,21 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
   .hl-answer { display: grid; gap: 6px; }
   .hl-answer.after-work { margin-top: 16px; }
-  .hl-quote-chip { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-  .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
-  .hl-quote-bar {
-    position: fixed; z-index: 60; transform: translate(-50%, -100%);
-    display: inline-flex; align-items: stretch; gap: 4px;
+  .hl-sent-quotes { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; min-width: 0; }
+  .hl-sent-quotes:last-child { margin-bottom: 0; }
+  .hl-sent-quote { min-width: 0; border-left: 2px solid var(--primary); padding-left: 8px; }
+  .hl-sent-quote.is-file { border-left-color: var(--info); }
+  /* The passage is muted and cut to two lines: a link back to where it came from, not the message itself. */
+  .hl-sent-quote :global(.hl-sent-quote-go) {
+    display: flex; align-items: flex-start; gap: 6px; max-width: 100%; min-height: 0; height: auto; padding: 1px 0;
+    border-color: transparent; background: transparent; color: var(--muted); font-size: var(--type-hint);
+    text-align: left; white-space: normal;
   }
-  .hl-quote-btn {
-    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-    background: var(--surface-highlight); color: var(--accent); border: 1px solid var(--primary);
-    font: var(--type-code) var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
-  }
-  .hl-quote-btn:hover { background: #38301a; }
+  .hl-sent-quote :global(.hl-sent-quote-go > svg) { flex: none; margin-top: 2px; }
+  .hl-sent-quote :global(.hl-sent-quote-go.is-path) { font-family: var(--mono); font-size: var(--type-code); }
+  .hl-sent-quote :global(.hl-sent-quote-go:hover) { color: var(--accent); background: transparent; border-color: transparent; }
+  .hl-sent-quote-text { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+  .hl-sent-quote-note { margin-top: 2px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
   .hl-has-actions { position: relative; }
   .ws-msg-user.hl-has-actions { align-items: flex-start; gap: 4px; }
   /* What the user typed sits on the right; a message from another session, a Workspace Master, a hook or the app sits on the left. */

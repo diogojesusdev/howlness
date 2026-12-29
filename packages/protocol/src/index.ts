@@ -6,6 +6,7 @@ import type { DesktopHeadlessBridge } from './headless-desktop.js';
 
 import type { DeepSeekKeyProblem, OpenRouterKeyProblem } from './keys.js';
 import type { ApproachPatternId } from './orchestrationPatterns.js';
+import type { SentQuote } from './refs.js';
 
 export type ScopeKind = 'repo' | 'folder';
 
@@ -2888,7 +2889,7 @@ export interface CheckRunEntry {
 export type CheckRunTimelineItem = Extract<TimelineItem, { kind: 'check-run' }>;
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; /** It joined a running turn: the agent's first reply after it answers it, even when more work follows. */ midTask?: boolean; }
+  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: SentQuote[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; /** It joined a running turn: the agent's first reply after it answers it, even when more work follows. */ midTask?: boolean; }
   | {
       kind: 'assistant';
       id: string;
@@ -2960,7 +2961,7 @@ export type TimelineItem =
     }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
-  | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
+  | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: SentQuote[]; }
   | { kind: 'error'; id: string; at: string; text: string; }
   /** One quiet line about the session itself, not about its work: the app moved it to another backend here. */
   | { kind: 'note'; id: string; at: string; text: string; }
@@ -3073,7 +3074,7 @@ export interface QueuedMessage {
   text: string;
   createdAt: string;
   attachments?: AttachmentRef[];
-  quotes?: string[];
+  quotes?: SentQuote[];
   /** The page's id for this prompt, echoed so its optimistic queue row is replaced rather than copied. */
   clientId?: string;
   /** Set when the message was not typed in the composer (Workspace Master, review…). */
@@ -3235,7 +3236,7 @@ export type EngineEvent =
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
   /** The prompt's files travel with the row, so a window that did not send it still draws its `#n` chips. */
-  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; attachments?: AttachmentRef[]; midTask?: boolean; }
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: SentQuote[]; clientId?: string | null; attachments?: AttachmentRef[]; midTask?: boolean; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   /**
    * The buttons under the reply. `itemId` is the timeline item's id, so a call later in the same turn replaces that

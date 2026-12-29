@@ -1,11 +1,12 @@
-import type { AttachmentRef } from '@howlness/protocol';
+import type { AttachmentRef, MessageQuote } from '@howlness/protocol';
 import type { ApiClient } from './api';
 import { uploadAttachments } from './attachments';
 
 export class InputDraft {
   text = $state('');
   attachments = $state<AttachmentRef[]>([]);
-  quotes = $state<string[]>([]);
+  /** The strip above the composer: each quote with the user's note on it, in the order they were added. */
+  quotes = $state<MessageQuote[]>([]);
   /** Indexes of the choices the user ticked (a single-answer question holds at most one). */
   picks = $state<number[]>([]);
   /** Choices the user reworded inline, by index: the reworded text is the answer, the agent's wording is untouched. */
