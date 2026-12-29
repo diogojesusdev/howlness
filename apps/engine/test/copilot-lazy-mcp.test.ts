@@ -22,6 +22,30 @@ describe('proxyableCliServers', () => {
     expect(servers[0]).toMatchObject({ overridden: true, allow: null, transport: { command: 'uvx', args: ['C:\\p/x'], cwd: 'C:\\p', env: { TOKEN: 'tok' } } });
     expect(servers[1]).toMatchObject({ allow: ['a'], transport: { headers: { Authorization: 'Bearer tok' } } });
   });
+
+  it('resolves a variable passed on under its own name, braced or not', () => {
+    process.env.LAZY_SELF_A = 'real-a';
+    process.env.LAZY_SELF_B = 'real-b';
+    const [server] = proxyableCliServers(list({
+      atlassian: { command: 'uvx', args: ['x'], env: { LAZY_SELF_A: '$LAZY_SELF_A', LAZY_SELF_B: '${LAZY_SELF_B}', CONCRETE: 'mine', SIBLING: '$CONCRETE' }, enabled: true },
+    }));
+    expect(server.transport).toMatchObject({ env: { LAZY_SELF_A: 'real-a', LAZY_SELF_B: 'real-b', CONCRETE: 'mine', SIBLING: 'mine' } });
+  });
+
+  it('prefers a concrete value of its own over the inherited one', () => {
+    process.env.LAZY_OWN_WINS = 'inherited';
+    const [server] = proxyableCliServers(list({ s: { command: 'x', env: { LAZY_OWN_WINS: 'own' }, enabled: true } }));
+    expect(server.transport).toMatchObject({ env: { LAZY_OWN_WINS: 'own' } });
+  });
+
+  it('leaves a server whose own-named variable is not set anywhere to the CLI', () => {
+    const servers = proxyableCliServers(list({
+      bare: { command: 'x', env: { LAZY_SELF_MISSING_9: '$LAZY_SELF_MISSING_9' }, enabled: true },
+      braced: { command: 'x', env: { LAZY_SELF_MISSING_9: '${LAZY_SELF_MISSING_9}' }, enabled: true },
+      header: { url: 'https://x', headers: { Authorization: '$LAZY_SELF_MISSING_9' }, enabled: true },
+    }));
+    expect(servers).toEqual([]);
+  });
 });
 
 describe('chooseExposure', () => {

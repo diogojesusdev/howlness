@@ -62,11 +62,18 @@ export interface CliServer extends GatewayServer {
   overridden: boolean;
 }
 
+const isSelfReference = (key: string, value: string): boolean => value === `$${key}` || value === `\${${key}}`;
+
+/** A `${VAR}` or a whole-value `$VAR` left in a string: a variable nobody set. */
+const hasPlaceholder = (value: string): boolean => /\$\{[A-Za-z0-9_]+\}/.test(value) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(value);
+
 /** `$VAR`, `${VAR}` in one value, from the entry's own environment first. */
 function expander(own: Record<string, unknown>) {
   const lookup = (key: string): string | undefined => {
-    const hit = own[key] ?? process.env[key];
-    return typeof hit === 'string' ? hit : undefined;
+    const mine = own[key];
+    // `KEY: "$KEY"` passes the inherited variable on: it is no value of its own.
+    const value = typeof mine === 'string' && !isSelfReference(key, mine) ? mine : process.env[key];
+    return typeof value === 'string' ? value : undefined;
   };
   return (value: string): string => value
     .replace(/\$\{([A-Za-z0-9_]+)\}/g, (match, key: string) => lookup(key) ?? match)
@@ -121,7 +128,10 @@ export function proxyableCliServers(text: string): CliServer[] {
       continue;
     }
     // A variable nobody set would start the server without its login; leave such a server to the CLI.
-    if (JSON.stringify(transport).includes('${')) continue;
+    const values = transport.type === 'stdio'
+      ? [transport.command, ...transport.args, ...Object.values(transport.env ?? {}), transport.cwd ?? '']
+      : [transport.url, ...Object.values(transport.headers ?? {})];
+    if (values.some(hasPlaceholder)) continue;
     out.push({ name, origin: 'cli', transport, allow: allowList(entry.tools), overridden: entry.disabled === true });
   }
   return out;
