@@ -120,9 +120,8 @@ let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
 let pendingQuote: Quote | null = null;
 let composerBox = $state<ReturnType<typeof Composer> | undefined>();
-/** A header action (archive, delete, copy a link) that is waiting on the engine. */
+/** A header action (archive, delete) that is waiting on the engine. */
 let actionBusy = $state<'archive' | 'delete' | null>(null);
-let copied = $state(false);
 let retrying = $state(false);
 /** Messages from other sessions show folded; the ids the user opened. */
 let openedMsgs = $state<Record<string, boolean>>({});
@@ -1134,13 +1133,12 @@ async function stop() {
   }
 }
 
-async function copyLink() {
+/** The raw id, as the workspaces tab copies it, so a paste into a prompt becomes a session chip. */
+async function copySessionId() {
   if (!session) return;
   try {
-    await navigator.clipboard?.writeText(`howlness://session/${session.id}`);
-    copied = true;
-    setTimeout(() => (copied = false), 1600);
-    store.toast('info', 'Session link copied');
+    await navigator.clipboard?.writeText(session.id);
+    store.toast('info', 'Session ID copied');
   } catch {
     store.toast('warn', 'The clipboard is not available here');
   }
@@ -1699,7 +1697,7 @@ const kindLabel = $derived(session && !lead && !stage
           <span class="hl-reveal hl-reveal-group" class:hl-reveal-on={findOpen}>
           <IconButton quiet icon="search" label={keyHint('Find in session (Ctrl+F)')} active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           {#if !store.remote}
-            <IconButton quiet icon="link-2" label="Copy a link that opens this session" onclick={() => void copyLink()} />
+            <IconButton quiet action="copy" label="Copy session ID" onclick={() => void copySessionId()} />
           {/if}
           {#if !isSide}<IconButton quiet icon="eraser" label="Clear…" onclick={() => (clearOpen = true)} />{/if}
           {#if canSide}

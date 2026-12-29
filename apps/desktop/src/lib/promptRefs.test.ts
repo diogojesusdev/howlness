@@ -13,6 +13,15 @@ describe('pasted session ids', () => {
     const token = refToken({ kind: 'session', id: known });
     expect(linkSessionIds(`${token} ${known.toUpperCase()}`, isSession)).toBe(`${token} ${token}`);
   });
+
+  it('takes a pasted session link whole, so no prefix is left in front of the reference', () => {
+    const token = refToken({ kind: 'session', id: known });
+    expect(linkSessionIds(`see howlness://session/${known} now`, isSession)).toBe(`see ${token} now`);
+    expect(linkSessionIds(`howlness:session/${known}`, isSession)).toBe(token);
+    expect(linkSessionIds(`HOWLNESS://SESSION/${known.toUpperCase()}`, isSession)).toBe(token);
+    const other = 'howlness://session/11111111-2222-3333-4444-555555555555';
+    expect(linkSessionIds(other, isSession)).toBe(other);
+  });
 });
 
 describe('where the menu opens', () => {

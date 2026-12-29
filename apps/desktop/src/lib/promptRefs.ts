@@ -88,16 +88,22 @@ export function insertToken(text: string, caret: number, token: string): { text:
   return { text: `${before}${lead}${token}${trail}${after}`, caret: before.length + lead.length + token.length + trail.length };
 }
 
-const SESSION_ID = /(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])/gi;
+const SESSION_ID = /(?<![\w-])(?:howlness:(?:\/\/)?session\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])/gi;
+const SESSION_LINK_PREFIX = /^howlness:(?:\/\/)?session\//i;
 
-/** Writes every pasted session id that `isSession` recognises as a session reference; other ids and tokens stay as they are. */
+/**
+ * Writes every pasted session id that `isSession` recognises as a session reference, whether it came bare or as a
+ * `howlness:session/<id>` link (also `howlness://session/<id>`, which older copies wrote): the whole thing becomes the
+ * reference, never a leftover prefix. Other ids, links and tokens stay as they are.
+ */
 export function linkSessionIds(text: string, isSession: (id: string) => boolean): string {
   return parsePrompt(text)
     .map((segment) => (segment.type === 'ref'
       ? segment.token
-      : segment.text.replace(SESSION_ID, (id) => {
+      : segment.text.replace(SESSION_ID, (found) => {
+        const id = found.replace(SESSION_LINK_PREFIX, '');
         const known = id.toLowerCase();
-        return isSession(id) ? refToken({ kind: 'session', id }) : isSession(known) ? refToken({ kind: 'session', id: known }) : id;
+        return isSession(id) ? refToken({ kind: 'session', id }) : isSession(known) ? refToken({ kind: 'session', id: known }) : found;
       })))
     .join('');
 }

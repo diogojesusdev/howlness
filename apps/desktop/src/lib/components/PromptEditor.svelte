@@ -287,7 +287,7 @@ function ondrop(event: DragEvent) {
   event.preventDefault();
   if (!text) return;
   const at = offsetAtPoint(event.clientX, event.clientY) ?? lastValue.length;
-  replaceRange(at, at, text.replace(/\r\n?/g, '\n'));
+  replaceRange(at, at, linkSessionIds(text.replace(/\r\n?/g, '\n'), (id) => !!store.session(id)));
 }
 
 function offsetAtPoint(x: number, y: number): number | null {
