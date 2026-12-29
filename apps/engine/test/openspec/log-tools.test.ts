@@ -58,7 +58,7 @@ beforeEach(() => {
       created.push(input);
       const made = summary({
         id: `s${created.length}`, title: input.title, state: 'running',
-        openspec: input.openspec ? { change: input.openspec.change, stage: input.openspec.stage ?? null } : null,
+        openspec: input.openspec ? { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.checks ? { checks: input.openspec.checks } : {}) } : null,
       });
       sessions.push(made);
       return { record: {} as never, summary: made };
@@ -160,13 +160,16 @@ describe('the bridge with custom stages', () => {
     expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: .*Archive, Summary, SonarQube\.$/);
   });
 
-  it('starts a custom stage of the folder, creating its env folder', async () => {
+  it('runs a custom check of the folder in a Checks session, its prompt naming the env folder it creates', async () => {
     state.setCustomStages([sonar]);
     const tools = openspecBridge({ runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'orch', change: 'harden-auth', stages: () => state.stages(scope.id) });
-    expect(await tools.runStage({ stage: 'sonarqube' })).toMatch(/^Started SonarQube for harden-auth as session s1\./);
+    expect(await tools.runStage({ stage: 'sonarqube' })).toMatch(/^Started a Checks session for harden-auth \(session s1\) running SonarQube in parallel\./);
+    expect(created[0]!.openspec).toMatchObject({ change: 'harden-auth', stage: 'Checks', checks: ['SonarQube'] });
+    // The check's own prompt is composed when the Checks session calls run_checks.
+    const plan = await runner.prepareChecks(scope, root, readSchema(root), 'harden-auth', { checks: ['sonarqube'] }, 's1');
+    if ('error' in plan) throw new Error(plan.error);
     const env = path.join(data, 'env', scope.id, 'harden-auth');
-    expect(created[0]).toMatchObject({ openspec: { change: 'harden-auth', stage: 'SonarQube' } });
-    expect(created[0]!.prompt).toContain(`Scan harden-auth and keep the settings in ${env}.`);
+    expect(plan.checks[0]!.prompt).toContain(`Scan harden-auth and keep the settings in ${env}.`);
     expect(fs.existsSync(env)).toBe(true);
   });
 });

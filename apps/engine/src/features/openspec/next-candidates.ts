@@ -1,5 +1,5 @@
 import { nextActionKey, type ChangeDetail, type CheckState, type Invalidation, type NextAction, type NextStepCandidate, type NextStepEvent, type ReportRepo } from '@howlness/protocol';
-import { MERGED_CHECK, reviewFixText } from './stages.js';
+import { CHECKS_STAGE, reviewFixText } from './stages.js';
 
 /**
  * The rule table of a change's next steps: from where the change stands (step, stage buttons, tasks, review), its code
@@ -33,9 +33,9 @@ export interface CandidateInput {
 }
 
 /** Stages that write the change's code: their sessions can commit, push and fix CI themselves. */
-const CODE_WRITERS = new Set(['Apply', 'Update change', 'Code quality']);
+const CODE_WRITERS = new Set(['Apply', 'Update change']);
 /** Stages whose code edits are the plan being carried out, not a departure from it. */
-const PLANNED_EDITORS = new Set(['Apply', 'Update change', 'Code quality']);
+const PLANNED_EDITORS = new Set(['Apply', 'Update change']);
 
 /** One order everywhere: a pull request that cannot merge, what reviewers wrote, failing checks, then the change's own steps. */
 const S = {
@@ -67,14 +67,14 @@ const REVIEW_BLOCKS: Record<string, string> = {
   APPROVE_WITH_CHANGES: 'The review approved with changes that are not applied yet, so Apply stays locked.',
 };
 
-/** The action that starts a code check: the merged check and custom checks go by stage name. */
+/** The action that starts a code check: custom checks go by stage name. */
 export function checkAction(name: string): NextAction {
   switch (name) {
     case 'E2E Validation': return { kind: 'openspec_stage', stage: 'E2E Validation' };
     case 'Code review': return { kind: 'openspec_code_review' };
     case 'Code quality': return { kind: 'openspec_code_quality' };
+    case 'Code security': return { kind: 'openspec_code_security' };
     case 'SonarQube': return { kind: 'openspec_sonarqube' };
-    case MERGED_CHECK:
     default: return { kind: 'openspec_stage', stage: name };
   }
 }
@@ -183,8 +183,8 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change (returned
   // above): the Checks strip still shows their state, but Archive is what is left to do.
   // A check that just finished (or code that just changed) makes the checks still to run the natural next step.
-  const checkNamesDone = new Set(checks.flatMap((check) => [check.name, ...(check.stages ?? [])]));
-  const checkFinished = !!finished && (checkNamesDone.has(finished) || finished === MERGED_CHECK);
+  const checkNamesDone = new Set(checks.map((check) => check.name));
+  const checkFinished = !!finished && (checkNamesDone.has(finished) || finished === CHECKS_STAGE);
   const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' || checkFinished ? S.boost : 0;
   // With no task done there is no code of this change to check yet: a check that never ran is not due.
   const codeStarted = !tasks || tasks.total === 0 || tasks.done > 0;

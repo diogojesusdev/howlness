@@ -7,9 +7,9 @@ import { sameRepo } from '../../env/localenv.js';
 
 /**
  * The check documents of a change (Phase 5.5, port of the legacy tool's
- * `codeReviews.js`): the Code review stage writes one Markdown file per target
- * repo into `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`,
- * and the E2E Validation stage writes its single `e2e.md` there.
+ * `codeReviews.js`): a Checks run (ADR-0088) writes one combined report, `checks-YYYYMMDD-HHMM.md`, into
+ * `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`; older Code review runs wrote one Markdown file per
+ * target repo there, and older E2E Validation runs a single `e2e.md`.
  * They are not files of any repo and are never committed; the panel lists
  * them, opens them, and marks one out of date when the code of its repo
  * changed after it was written (the Checks strip's rule and slack).
@@ -63,7 +63,7 @@ export async function listReviews(change: string, folder: string, readings: Code
     .map(({ name, stat }) => {
       const repo = reviewRepo(name);
       const state = reviewStaleness(repo, stat.mtimeMs, readings);
-      const run = runOfReview(runs, stat.mtimeMs, undefined, reportWriter(name));
+      const run = runs.find((item) => item.report === name) ?? runOfReview(runs, stat.mtimeMs, undefined, reportWriter(name));
       return {
         name,
         repo,

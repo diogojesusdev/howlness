@@ -12,30 +12,36 @@ const state = (name: string, extra: Partial<ReviewCodeState> = {}): ReviewCodeSt
 const run = (sessionId: string, startedAt: string, code: ReviewCodeState[], stage = 'Code review'): ChangeReviewRun => ({ sessionId, stage, startedAt, code });
 
 describe('the code state a check starts on', () => {
-  it('names the commit and what is uncommitted, and asks a review to write the commit down', () => {
-    const note = codeStateNote('Code review', [state('acme/widgets'), state('acme/api', { dirty: 7, dirtyFiles: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'] })]);
+  it('names the commit and what is uncommitted, and asks a review document to write the commit down', () => {
+    const note = codeStateNote('Review', [state('acme/widgets'), state('acme/api', { dirty: 7, dirtyFiles: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'] })]);
     expect(note).toContain('- acme/widgets: branch feat/x at a1b2c3d, nothing uncommitted.');
     expect(note).toContain('- acme/api: branch feat/x at a1b2c3d, 7 uncommitted files (a.ts, b.ts, c.ts, d.ts, e.ts, and 2 more).');
     expect(note).toContain('`Reviewed: <repo> @ <commit>`');
     expect(note).toContain('in no commit yet');
   });
 
-  it('warns a quality run that git cannot tell its fixes from the uncommitted work', () => {
-    expect(codeStateNote('Code quality', [state('widgets', { dirty: 1, dirtyFiles: ['a.ts'] })])).toContain('name in your answer each fix');
-    expect(codeStateNote('Code quality', [state('widgets')])).not.toContain('name in your answer');
+  it('tells a check of a Checks run to read the uncommitted files and change nothing; the report carries the commit', () => {
+    for (const check of ['Code review', 'Code quality', 'Code security', 'E2E Validation']) {
+      const note = codeStateNote(check, [state('widgets', { dirty: 1, dirtyFiles: ['a.ts'] })]);
+      expect(note).toContain('- widgets: branch feat/x at a1b2c3d, 1 uncommitted file (a.ts).');
+      expect(note).toContain('change nothing');
+      expect(note).not.toContain('Reviewed:');
+      expect(note).not.toContain('name in your answer');
+    }
+    expect(codeStateNote('Code security', [state('widgets')])).not.toContain('change nothing');
     expect(codeStateNote('Code review', [])).toBe('');
   });
 
-  it('tells E2E Validation, which only reports too, which commit it validates', () => {
-    const note = codeStateNote('E2E Validation', [state('acme/widgets')]);
-    expect(note).toContain('`Reviewed: <repo> @ <commit>`');
-    expect(note).not.toContain('name in your answer');
+  it('warns a stage that edits code that git cannot tell its edits from the uncommitted work', () => {
+    expect(codeStateNote('Apply', [state('widgets', { dirty: 1, dirtyFiles: ['a.ts'] })])).toContain('name in your answer each fix');
+    expect(codeStateNote('Apply', [state('widgets')])).not.toContain('name in your answer');
   });
 
   it('warns only about repos with uncommitted work, never when everything is committed', () => {
     expect(dirtyWarning('Code review', [state('widgets')])).toBeNull();
     expect(dirtyWarning('Code review', [state('widgets', { dirty: 2 })])).toMatch(/widgets \(2 uncommitted files, on a1b2c3d\).*cannot be tied to one/);
-    expect(dirtyWarning('Code quality', [state('widgets', { dirty: 1 })])).toMatch(/mix with that work/);
+    expect(dirtyWarning('Code quality', [state('widgets', { dirty: 1 })])).toMatch(/cannot be tied to one/);
+    expect(dirtyWarning('Apply', [state('widgets', { dirty: 1 })])).toMatch(/mix with that work/);
     expect(dirtyWarning('E2E Validation', [state('widgets', { dirty: 2 })])).toMatch(/cannot be tied to one/);
   });
 
@@ -50,12 +56,12 @@ describe('which run wrote a review', () => {
   it('is the newest review run that had started when the file was written', () => {
     const early = run('early', '2026-12-07T09:00:00Z', [state('w')]);
     const late = run('late', '2026-12-07T10:00:00Z', [state('w')]);
-    const quality = run('quality', '2026-12-07T10:10:00Z', [state('w')], 'Code quality');
+    const quality = run('quality', '2026-12-07T10:10:00Z', [state('w')], 'Apply');
     const written = Date.parse('2026-12-07T10:30:00Z');
     expect(runOfReview([early, late, quality], written)?.sessionId).toBe('late');
     expect(runOfReview([early, late], Date.parse('2026-12-07T09:30:00Z'))?.sessionId).toBe('early');
     expect(runOfReview([late], Date.parse('2026-12-07T08:00:00Z'))).toBeNull();
-    // E2E Validation's run is the one that wrote its e2e.md, even beside a newer quality run.
+    // E2E Validation's run is the one that wrote its e2e.md, even beside a newer run that writes no document.
     const e2e = run('e2e', '2026-12-07T10:05:00Z', [state('w')], 'E2E Validation');
     expect(runOfReview([early, e2e, quality], written)?.sessionId).toBe('e2e');
   });

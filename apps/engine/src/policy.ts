@@ -454,7 +454,7 @@ export function notesWriteDenial(
 
 /** What a side chat (ADR-0058) never does: change files, run commands, or start, message or reconfigure other sessions. */
 const SIDE_CHAT_TOOL_LIST = [
-  'edit', 'write', 'bash', 'start_command', 'read_command', 'stop_command', 'task', 'run_approach',
+  'edit', 'write', 'bash', 'start_command', 'read_command', 'stop_command', 'task', 'run_approach', 'run_checks',
   'start_session', 'message_session', 'message_change_master', 'message_workspace_master', 'archive_sessions', 'configure_session',
   'answer_question', 'retry_session', 'resume_session', 'openspec_run_stage', 'openspec_new_change',
   'openspec_repos', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction', 'publish_artifact',
@@ -498,6 +498,8 @@ export function presetToolDenial(preset: { name: string; tools?: string[]; exclu
 export const MASTER_EXCLUDED_TOOLS: string[] = [
   'edit', 'write', 'apply_patch', 'multiedit', 'patch', 'delete', 'move',
   'start_command', 'read_command', 'stop_command',
+  // Checks run in a session of their own (OpenSpec's Checks stage), which the master starts.
+  'run_checks',
   ...UI_TOOLS,
 ];
 

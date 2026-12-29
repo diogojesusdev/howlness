@@ -86,6 +86,7 @@ import { defaultEmoji, firstEmoji } from './emoji.js';
 import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, skillPaths, skillRead } from './skills.js';
 import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
+import { builtinCheckList, builtinCheckSpecs, executeCheckRun, gitProvenance, initialEntries, parseRunChecksInput, type CheckProvider, type CheckRunItem, type CheckRunPlan } from './checks/index.js';
 import { checkWorktreeBase } from './approach-worktrees.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -658,8 +659,9 @@ export function presetToolList(preset: Preset, finishCheck: boolean, subagent = 
   if (finishCheck && !tools.includes('suggest_next_steps')) tools.push('suggest_next_steps');
   // A sub-agent says how its task went (the card of its spawner shows it): the preset cannot leave that out.
   if (subagent && !tools.includes('report_outcome')) tools.push('report_outcome');
-  // A preset that can delegate with task can also run the native orchestration patterns.
+  // A preset that can delegate with task can also run the native orchestration patterns and parallel checks.
   if (tools.includes('task') && !tools.includes('run_approach')) tools.push('run_approach');
+  if (tools.includes('task') && !tools.includes('run_checks')) tools.push('run_checks');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
   // Background commands are the shell too: an agent that may run commands may run them in the background.
@@ -685,6 +687,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'web_search', 'web_fetch',
   // Sub-agents are howlness's own child sessions, listed in the Sub-agents tab (ADR-0085); the CLI's built-in task is switched off.
   'task',
+  // Parallel checks with one combined report (ADR-0088): the checks are sub-agents too.
+  'run_checks',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
   // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
@@ -920,6 +924,7 @@ function settleBundleItems(items: TimelineItem[]): TimelineItem[] {
     .map((item) => {
       if (item.kind === 'subagent' && item.state === 'running') return { ...item, state: 'interrupted' as const };
       if (item.kind === 'approach-run' && item.state === 'running') return { ...item, state: 'interrupted' as const };
+      if (item.kind === 'check-run' && item.state === 'running') return { ...item, state: 'interrupted' as const };
       return item;
     });
 }
@@ -987,6 +992,10 @@ export class SessionHost {
   #spawning = new Map<string, number>();
   /** Native orchestration runs in flight (`run_approach`), by run id, so Stop and a session stop reach their children. */
   #approachRuns = new Map<string, { sessionId: string; runId: string; controller: AbortController }>();
+  /** Parallel checks runs in flight (`run_checks`, ADR-0088), by run id. */
+  #checkRuns = new Map<string, { sessionId: string; runId: string; controller: AbortController }>();
+  /** A feature that runs some sessions' checks its own way (OpenSpec); the built-in checks otherwise. */
+  #checkProvider: CheckProvider | null = null;
   /**
    * Where this host keeps its files, fixed when it is created. The index is written from a timer, so reading
    * `paths` again at write time would follow a data directory that changed in between (a test restoring
@@ -1363,6 +1372,12 @@ export class SessionHost {
       if (item.kind !== 'approach-run' || item.state !== 'running') continue;
       const participants = item.participants.map((participant) => (participant.state === 'running' ? { ...participant, state: 'interrupted' as const, summary: participant.summary ?? 'The app stopped while it ran' } : participant));
       this.#timeline.replace(sessionId, { ...item, state: 'interrupted', endedAt: item.endedAt ?? at, error: item.error ?? 'the app stopped while the run was running', participants });
+      changed = true;
+    }
+    for (const item of this.#timeline.list(sessionId)) {
+      if (item.kind !== 'check-run' || item.state !== 'running') continue;
+      const checks = item.checks.map((entry) => (entry.state === 'running' || entry.state === 'queued' ? { ...entry, state: 'stopped' as const, summary: entry.summary ?? 'The app stopped while it ran' } : entry));
+      this.#timeline.replace(sessionId, { ...item, state: 'interrupted', endedAt: item.endedAt ?? at, error: item.error ?? 'the app stopped while the checks ran', checks });
       changed = true;
     }
     return changed;
@@ -2506,7 +2521,7 @@ export class SessionHost {
       reviewId: input.reviewId ?? null,
       ...(input.groupId ? { groupId: input.groupId } : {}),
       ...(input.openspec
-        ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.stage && cleanStageSubject(input.openspec.subject) ? { subject: cleanStageSubject(input.openspec.subject) } : {}) } }
+        ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.stage && cleanStageSubject(input.openspec.subject) ? { subject: cleanStageSubject(input.openspec.subject) } : {}), ...(input.openspec.stage && Array.isArray(input.openspec.checks) && input.openspec.checks.length ? { checks: input.openspec.checks.filter((name) => typeof name === 'string' && name.trim()).map((name) => name.trim()).slice(0, 12) } : {}) } }
         : {}),
       mcp: mcp.length ? mcp : null,
       approvals: input.approvals ?? null,
@@ -4448,7 +4463,10 @@ export class SessionHost {
     const excluded = new Set(this.#presetFor(record).excludeTools ?? []);
     // A preset with a tool list delegates only when it lists task, as for PI.
     const listed = this.#presetFor(record).tools;
-    if (listed?.length && !listed.includes('task')) excluded.add('task');
+    if (listed?.length && !listed.includes('task')) {
+      excluded.add('task');
+      excluded.add('run_checks');
+    }
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
       && !excluded.has(tool.name)
       && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name))
@@ -4465,8 +4483,9 @@ export class SessionHost {
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         if (name === 'start_command') await this.#gateCopilotStart(sessionId, args);
         let result: Awaited<ReturnType<typeof tool.execute>>;
-        if (name === 'task') {
-          // A task call waits for its sub-agent: a Stop of this session, or the CLI dropping the request, ends it.
+        if (name === 'task' || name === 'run_checks') {
+          // A task call waits for its sub-agent (a checks run for its checks): a Stop of this session, or the CLI
+          // dropping the request, ends it.
           const live = this.#live.get(sessionId);
           const calls = live ? (live.taskCalls ??= new Set()) : new Set<AbortController>();
           const controller = new AbortController();
@@ -5731,6 +5750,7 @@ export class SessionHost {
     // A native orchestration run of this session stops with it: its participant children are aborted and the run card
     // settles as stopped with whatever it had.
     for (const run of this.#approachRuns.values()) if (run.sessionId === sessionId) run.controller.abort();
+    for (const run of this.#checkRuns.values()) if (run.sessionId === sessionId) run.controller.abort();
     // A Copilot `task` call waiting for its sub-agent stops it with the turn.
     for (const call of live.taskCalls ?? []) call.abort();
     this.#hooks?.cancel(sessionId);
@@ -8276,7 +8296,7 @@ export class SessionHost {
     const spawning = this.#spawning.get(parent.record.id) ?? 0;
     const running = this.records().filter((record) => record.parentId === parent.record.id && this.#live.get(record.id)?.running).length;
     if (running + spawning >= MAX_SUBAGENTS_PER_SESSION) {
-      return { childId: '', ok: false, text: `Too many sub-agents are running (${MAX_SUBAGENTS_PER_SESSION}). Wait for one to finish.` };
+      return { childId: '', ok: false, busy: true, text: `Too many sub-agents are running (${MAX_SUBAGENTS_PER_SESSION}). Wait for one to finish.` };
     }
     const scope = this.#scopes.get(parent.record.scopeId);
     if (!scope) return { childId: '', ok: false, text: 'The scope of this session is gone.' };
@@ -8302,7 +8322,8 @@ export class SessionHost {
       kind: 'work',
       cwd: request.cwd ?? parent.record.cwd,
       presetId,
-      skills: undefined,
+      skills: request.skills,
+      ...(request.mcp ? { mcp: request.mcp } : {}),
       parentId: parent.record.id,
       // A foreground task call blocks this session's parent until the child settles: only the user can answer it.
       parentWaits: request.background !== true,
@@ -8343,23 +8364,27 @@ export class SessionHost {
       });
       this.#saveMeta(parent.record, parent.meta);
       this.#hub.publish({ type: 'subagent.start', sessionId: parent.record.id, childId: child.record.id, name, task: request.task });
-      this.#timeline.append(parent.record.id, {
-        kind: 'subagent',
-        id: `sa_${child.record.id}`,
-        at: nowIso(),
-        childId: child.record.id,
-        name,
-        task: request.task,
-        state: 'running',
-      });
+      if (request.card !== false) {
+        this.#timeline.append(parent.record.id, {
+          kind: 'subagent',
+          id: `sa_${child.record.id}`,
+          at: nowIso(),
+          childId: child.record.id,
+          name,
+          task: request.task,
+          state: 'running',
+        });
+      }
       this.#publishSummary(parent.record);
     }
+    request.onStart?.(child.record.id);
+    const card = request.card !== false;
 
     if (request.background) {
       // The parent carries on; its card updates when the child settles, and the child's
       // turn end arrives as the parent's next message (the same report coordinators get).
       this.#reports.asked(child.record.id, parent.record.id);
-      void (child.settled ?? Promise.resolve()).catch(() => undefined).then(() => this.#subagentEnded(parent, child.record, name, request.task, quiet));
+      void (child.settled ?? Promise.resolve()).catch(() => undefined).then(() => this.#subagentEnded(parent, child.record, name, request.task, quiet, card));
       return { childId: child.record.id, ok: true, text: '' };
     }
     const onAbort = () => void this.abort(child.record.id);
@@ -8371,10 +8396,10 @@ export class SessionHost {
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }
-    return this.#subagentEnded(parent, child.record, name, request.task, quiet);
+    return this.#subagentEnded(parent, child.record, name, request.task, quiet, card);
   }
 
-  #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string, quiet = false): SubagentResult {
+  #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string, quiet = false, card = true): SubagentResult {
     const childLive = this.#live.get(childRecord.id);
     // Only a turn that ended on its own is a result: a stopped or failed one is reported as such,
     // and its last message (an intermediate one) is labelled, not passed off as the answer.
@@ -8402,7 +8427,7 @@ export class SessionHost {
       }
       this.#saveMeta(parent.record, parent.meta);
       this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, outcome: outcome?.status ?? null, reason: outcome?.reason, text });
-      this.#timeline.replace(parent.record.id, {
+      if (card) this.#timeline.replace(parent.record.id, {
         kind: 'subagent',
         id: `sa_${childRecord.id}`,
         at: nowIso(),
@@ -8527,6 +8552,137 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     const run = this.#approachRuns.get(runId);
+    if (!run || run.sessionId !== sessionId) return false;
+    run.controller.abort();
+    return true;
+  }
+
+  // ---------- parallel checks (run_checks, ADR-0088) ----------
+
+  /** A feature (OpenSpec) that runs its sessions' checks its own way: its prompts, its report folder. */
+  setCheckProvider(provider: CheckProvider | null): void {
+    this.#checkProvider = provider;
+  }
+
+  /**
+   * Run the picked checks for `sessionId`, each as a read-only sub-agent (at most three at a time), and fold their answers
+   * into one combined report. The run is a persisted `check-run` timeline item updated live; its checks show in the
+   * Sub-agents tab, and `stopCheckRun` or a session stop aborts them. Returns the tool result: a tally, where the report
+   * was saved, and the report.
+   */
+  async runChecks(sessionId: string, raw: unknown, signal?: AbortSignal): Promise<string> {
+    const record = this.#records.get(sessionId);
+    if (!record) return 'Not started: session not found.';
+    if (record.parentId) return 'Not started: a sub-agent cannot start a checks run. Report back; the session that started you can run it.';
+    const parent = this.#live.get(record.id);
+    if (!parent) return 'Not started: the session is not open.';
+    const input = parseRunChecksInput(raw);
+    if (!input.checks.length) return `Not started: name the checks to run. Built-in: ${builtinCheckList()}.`;
+    if ([...this.#checkRuns.values()].some((run) => run.sessionId === record.id)) {
+      return 'Not started: a checks run of this session is still running. Wait for its result, or stop it on its card.';
+    }
+    let plan: (CheckRunPlan & { unknown: string[]; cwd?: string }) | null = null;
+    try {
+      const provided = this.#checkProvider ? await this.#checkProvider.prepare(this.summary(record), input) : null;
+      if (provided && 'error' in provided) return `Not started: ${provided.error}`;
+      plan = provided;
+    } catch (error) {
+      return `Not started: ${messageOf(error)}`;
+    }
+    if (!plan) {
+      const { checks, unknown } = builtinCheckSpecs(input.checks, input);
+      const label = input.target ?? (record.branch ? `branch ${record.branch}` : 'the working folder');
+      const provenance = await gitProvenance(record.cwd);
+      plan = {
+        label, checks, unknown, provenance,
+        save: async (report) => {
+          const stamp = nowIso().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+          const published = this.publishArtifact(record.id, {
+            title: `Checks: ${label}`,
+            summary: `Combined report of ${checks.map((check) => check.name).join(', ')}.`,
+            content: report,
+            filename: `checks-${stamp}.md`,
+          });
+          if (!published.artifact) throw new Error(published.text);
+          return { artifactId: published.artifact.id, title: published.artifact.title, where: `artifact "${published.artifact.title}" (howlness:artifact/${published.artifact.id})` };
+        },
+      };
+    }
+    if (!plan.checks.length) {
+      return `Not started: ${plan.unknown.length ? `unknown check${plan.unknown.length === 1 ? '' : 's'} ${plan.unknown.join(', ')}. ` : ''}Built-in: ${builtinCheckList()}.`;
+    }
+    const checkCwd = plan.cwd;
+    const now = nowIso();
+    const runId = timelineItemId('ck');
+    const initial: CheckRunItem = { kind: 'check-run', id: runId, at: now, runId, label: plan.label, state: 'running', checks: initialEntries(plan.checks), startedAt: now };
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    this.#checkRuns.set(runId, { sessionId: record.id, runId, controller });
+    this.#timeline.append(record.id, initial);
+    this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: initial });
+    const update = (item: CheckRunItem) => {
+      this.#timeline.replace(record.id, item);
+      this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+    };
+    try {
+      const outcome = await executeCheckRun(initial, plan, {
+        now: () => nowIso(),
+        update,
+        wait: (ms, runSignal) => new Promise<void>((resolve) => {
+          if (runSignal.aborted) return resolve();
+          const timer = setTimeout(done, ms);
+          function done() {
+            clearTimeout(timer);
+            runSignal.removeEventListener('abort', done);
+            resolve();
+          }
+          runSignal.addEventListener('abort', done, { once: true });
+        }),
+        spawn: async (check, runSignal, onStart) => {
+          const result = await this.spawnSubagent(parent, {
+            task: check.prompt,
+            name: `${check.name} check`,
+            preset: check.preset ?? 'checker',
+            ...(checkCwd ? { cwd: checkCwd } : {}),
+            ...(check.model ? { model: check.model } : {}),
+            ...(check.effort ? { effort: check.effort } : {}),
+            ...(check.skills ? { skills: check.skills } : {}),
+            ...(check.mcp ? { mcp: check.mcp } : {}),
+            card: false,
+            onStart,
+          }, runSignal);
+          return {
+            ok: result.ok, text: result.text,
+            ...(result.childId ? { childId: result.childId } : {}),
+            ...(result.costUsd != null ? { costUsd: result.costUsd } : {}),
+            stopped: result.stopped === true,
+            busy: result.busy === true,
+          };
+        },
+      }, controller.signal);
+      const unknown = plan.unknown.length ? `\n\nNot run (unknown): ${plan.unknown.join(', ')}. Built-in: ${builtinCheckList()}.` : '';
+      return `${outcome.text}${unknown}`;
+    } catch (error) {
+      const message = messageOf(error);
+      const item = (this.#timeline.list(record.id).find((entry) => entry.id === runId) as CheckRunItem | undefined) ?? initial;
+      update({
+        ...item, state: 'failed', endedAt: nowIso(), error: message,
+        checks: item.checks.map((entry) => (entry.state === 'running' || entry.state === 'queued' ? { ...entry, state: 'failed' as const, summary: message } : entry)),
+      });
+      return `Checks run ${runId} failed: ${message}`;
+    } finally {
+      this.#checkRuns.delete(runId);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /** Stop a running checks run: its check sub-agents stop, and the run settles with what had come back. */
+  stopCheckRun(sessionId: string, runId: string): boolean {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const run = this.#checkRuns.get(runId);
     if (!run || run.sessionId !== sessionId) return false;
     run.controller.abort();
     return true;
@@ -8740,6 +8896,8 @@ export class SessionHost {
       pinSkill: (name: string, persistent: boolean) => this.#pinSkill(record, name, persistent),
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
       runApproach: (input, signal) => this.runApproach(record.id, input, signal),
+      // A sub-agent or a hook run reports to its starter; the run is the starter's to make.
+      runChecks: record.parentId || record.hookRun ? undefined : (input, signal) => this.runChecks(record.id, input, signal),
       // Not for sessions nobody follows: a sub-agent or a hook run ends with its turn, and a shared session has no side
       // panel to stop a command from.
       background: record.parentId || record.hookRun || this.#headless ? undefined : this.#backgroundTools(record),

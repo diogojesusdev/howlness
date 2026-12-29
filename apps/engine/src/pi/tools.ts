@@ -1,4 +1,4 @@
-import { APPROACH_PATTERN_IDS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus, type BackgroundCommand } from '@howlness/protocol';
+import { APPROACH_PATTERN_IDS, BUILTIN_CHECKS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus, type BackgroundCommand } from '@howlness/protocol';
 import { normalizeNextSteps, pinNextSteps } from '../next-steps.js';
 import { MASTER_STEP_RULE } from '../config.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
@@ -47,6 +47,16 @@ export interface SubagentRequest {
   /** The isolated worktree and branch to record on the child session. */
   worktree?: string;
   branch?: string;
+  /**
+   * false: keep the child in the Sub-agents tab and its events, but add no sub-agent card to the parent's timeline (a
+   * checks run shows its checks on its own card).
+   */
+  card?: false;
+  /** The child's skills and on-request MCP servers, instead of its persona's. */
+  skills?: string[];
+  mcp?: string[];
+  /** Called with the child's session id as soon as it exists, before it finishes. */
+  onStart?: (childId: string) => void;
   /** Filled in by the host: what became of the attachments the task points at (`⟦att:N⟧`), for the tool result. */
   notes?: string[];
 }
@@ -55,6 +65,8 @@ export interface SubagentResult {
   childId: string;
   ok: boolean;
   text: string;
+  /** Not started because the session already runs as many sub-agents as it may: wait for one to finish. */
+  busy?: boolean;
   /** What the sub-agent reported with report_outcome; absent when it ended without. */
   outcome?: SubagentOutcome | null;
   reason?: string;
@@ -236,7 +248,7 @@ export interface OpenSpecBridge {
   /** One change in detail, or every active change in a line each. */
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
-  runStage(input: { change?: string; stage: string; notes?: string; name?: string }): Promise<string>;
+  runStage(input: { change?: string; stage: string; notes?: string; name?: string; checks?: string[] }): Promise<string>;
   /** Reads, or replaces, the code repos a change works in (`openspec_repos`); the text is the tool result. */
   repos?(input: { change?: string; action?: 'list' | 'set' | 'add' | 'remove'; repos?: string[] }): Promise<string>;
   /** Tracks, or stops tracking, another pull request the change depends on (`openspec_related_pr_add/remove`); the text is the tool result. */
@@ -388,6 +400,8 @@ export interface ToolHost extends ToolHostExtensions {
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Run a native orchestration pattern (`run_approach`): builder-verifier, parallel-lanes, best-of-n, council-of-models or specialist-reviewers. */
   runApproach?(input: unknown, signal?: AbortSignal): Promise<string>;
+  /** Run checks in parallel as read-only sub-agents and return the combined report (`run_checks`, ADR-0088). */
+  runChecks?(input: unknown, signal?: AbortSignal): Promise<string>;
   /** Commands that go on running while the agent works (background.ts). */
   background?: BackgroundBridge;
   /** Other sessions of this scope: every session may coordinate them. */
@@ -870,6 +884,42 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     });
   }
 
+  if (host.runChecks) {
+    const runChecks = host.runChecks;
+    const ids = BUILTIN_CHECKS.map((check) => check.id);
+    tools.push({
+      name: 'run_checks',
+      label: 'Run checks',
+      description:
+        'Run read-only checks on code in parallel, each as its own sub-agent with a fresh context, and get back one combined report '
+        + 'with a section per check: status, summary and findings by severity (high, medium, low) with file:line and a proposed fix. '
+        + `Built-in checks: ${BUILTIN_CHECKS.map((check) => `${check.id} (${check.summary})`).join('; ')}. `
+        + 'In an OpenSpec change the change\'s own check stages (custom ones included) can be named too, and the report goes to the change\'s review folder; elsewhere it is published as a Workspace artifact. '
+        + 'The run shows a live card with a Stop button, and each check appears in the Sub-agents tab. Nothing is changed: fixing is a separate step, '
+        + 'usually by handing the report to a persona session (the card\'s "Hand off to fix") that judges each finding and fixes only the relevant ones.',
+      promptSnippet: 'run_checks: run code review, code quality, code security and E2E checks in parallel sub-agents and get one combined report by category.',
+      promptGuidelines: [
+        'Before calling a change done, or when asked to review, check or audit code, run the relevant checks with run_checks rather than separate task calls; pick only the checks that fit (code-security when the change touches input handling, auth, secrets, files, network or dependencies).',
+        'Pass what to check in target (a branch, "uncommitted changes", a PR, a folder) and what the checks should know in notes, including the user\'s request verbatim; they do not see this conversation.',
+        'After the run, summarise the findings by category. Do not fix them in the same breath: judge each one against the code, or offer the hand-off, unless the user asked you to fix them.',
+      ],
+      parameters: schema({
+        checks: { type: 'array', items: { type: 'string' }, minItems: 1, description: `The checks to run, by id or name: ${ids.join(', ')}, or an OpenSpec check stage's name.` },
+        target: { type: 'string', description: 'What to check, in a few words: "branch feature/x against main", "uncommitted changes", "PR #12", "src/auth". Default: the current branch against its default branch plus uncommitted changes.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Files or folders to focus on (optional).' },
+        notes: { type: 'string', description: 'Context every check gets: the user\'s request verbatim, what the change is for, what to leave alone.' },
+        change: { type: 'string', description: 'OpenSpec change to check, when this session is not already one of its sessions.' },
+      }, ['checks']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        try {
+          return text(await runChecks(params ?? {}, signal));
+        } catch (error) {
+          return text(`Checks run failed to start: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
+    });
+  }
+
   if (host.background) tools.push(...backgroundTools(host.background));
 
   if (host.reportOutcome) {
@@ -1163,7 +1213,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + `Stages: ${openspec.stages.join(', ')}. The engine refuses a stage whose gate is closed (for example Apply before the `
           + 'review passes) or that is already running, and the result says why. One stage per turn: after a stage started, end your '
           + 'turn; the session\'s result arrives as the next message. The new session does not see this conversation, so put '
-          + `what it needs to know in \`notes\`. The prepared check stages (Code review, Code quality, E2E Validation, SonarQube, custom checks) are how a check is done: run the stage, with any scope in \`notes\`, never a manual copy of it.`,
+          + `what it needs to know in \`notes\`. The prepared check stages (Code review, Code quality, Code security, E2E Validation, SonarQube, custom checks) are how a check is done: run the stage, with any scope in \`notes\`, never a manual copy of it. To run several checks, start stage "Checks" with them in \`checks\`: one Checks session runs them in parallel and writes one combined report, split by check. Checks only report; hand the report's findings to a fixing session.`,
         promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn); checks and reviews are stages too.',
         promptGuidelines: [
           'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
@@ -1173,12 +1223,14 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           stage: { type: 'string', enum: openspec.stages, description: 'The stage to start.' },
           change: { type: 'string', description: `The change id${own}.` },
           notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
+          checks: { type: 'array', items: { type: 'string' }, description: 'With stage "Checks": the checks to run together, e.g. ["Code review", "Code security"].' },
         }, ['stage']),
         async execute(_callId: string, params: any) {
           const result = await openspec.runStage({
             stage: String(params.stage ?? ''),
             change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
             notes: typeof params.notes === 'string' ? params.notes : undefined,
+            ...(Array.isArray(params.checks) ? { checks: params.checks.filter((name: unknown): name is string => typeof name === 'string') } : {}),
           });
           return text(result);
         },

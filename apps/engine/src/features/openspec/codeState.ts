@@ -2,15 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeReviewRun, CodeChange, ReviewCodeState } from '@howlness/protocol';
 import { sameRepo } from '../../env/localenv.js';
-import { reportingStage } from './stages.js';
+import { CHECKS_STAGE, reportingStage, stageByName } from './stages.js';
 
 /**
  * Which code a check run was started on. A review's own text says what it found; this says what it found it in: the
  * commit each repo was on, and whether uncommitted work sat on top of it (a commit alone does not describe that).
  *
  * The app reads it when the run starts, writes it beside the review documents (`{review folder}/.runs/<session>.json`,
- * a folder `listReviews` never lists) and tells the agent in its prompt. It never blocks a run: the app's own Code
- * quality leaves its fixes uncommitted on purpose, and the review that follows it is meant to read them.
+ * a folder `listReviews` never lists) and tells the agent in its prompt. It never blocks a run: uncommitted work is part
+ * of what a check reads. A parallel Checks run (ADR-0088) keeps one record per check, with when it ended, its status,
+ * its counts and the combined report it wrote.
  */
 
 const RUNS_DIR = '.runs';
@@ -56,7 +57,10 @@ export function codeStateNote(stageName: string, states: ReviewCodeState[]): str
   });
   const dirty = states.some((state) => state.dirty > 0);
   const out = ['Code state when this run started (read by the app, not by you):', ...lines];
-  if (reportingStage(stageName)) {
+  if (stageName === CHECKS_STAGE || stageByName(stageName)?.check) {
+    // A check of a Checks run writes no document: the app puts its answer in the combined report, with the commit.
+    if (dirty) out.push('The uncommitted files are part of the code you check: read them as they are, and change nothing.');
+  } else if (reportingStage(stageName)) {
     out.push(
       'Start each document with one line, `Reviewed: <repo> @ <commit>` (add ` + uncommitted changes` for a repo that has any), so it says which code it describes.'
       + (dirty ? ' The uncommitted files are part of the code you check; say in the document that they are in no commit yet, so it cannot be tied to a commit alone.' : ''),
@@ -91,7 +95,16 @@ export function readRuns(folder: string): ChangeReviewRun[] {
     try {
       const value = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Partial<ChangeReviewRun>;
       if (typeof value.sessionId === 'string' && typeof value.startedAt === 'string' && Array.isArray(value.code)) {
-        runs.push({ sessionId: value.sessionId, stage: String(value.stage ?? ''), startedAt: value.startedAt, code: value.code });
+        runs.push({
+          sessionId: value.sessionId,
+          stage: String(value.stage ?? ''),
+          startedAt: value.startedAt,
+          code: value.code,
+          ...(typeof value.endedAt === 'string' ? { endedAt: value.endedAt } : {}),
+          ...(typeof value.status === 'string' ? { status: value.status } : {}),
+          ...(value.counts && typeof value.counts === 'object' ? { counts: value.counts } : {}),
+          ...(typeof value.report === 'string' ? { report: value.report } : {}),
+        });
       }
     } catch {
       // A record that does not read is no record: its review just shows no commit.
@@ -100,12 +113,15 @@ export function readRuns(folder: string): ChangeReviewRun[] {
   return runs;
 }
 
-/** Keeps the run of a session: best effort, because a review without a commit is still a review. */
-export function writeRun(folder: string, run: ChangeReviewRun): void {
+/**
+ * Keeps the run of a session: best effort, because a review without a commit is still a review. `key` names the file
+ * when one session keeps several records (one per check of a Checks run); it defaults to the session.
+ */
+export function writeRun(folder: string, run: ChangeReviewRun, key: string = run.sessionId): void {
   try {
     const dir = path.join(folder, RUNS_DIR);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${run.sessionId.replace(/[^\w-]/g, '_')}.json`), JSON.stringify(run, null, 2));
+    fs.writeFileSync(path.join(dir, `${key.replace(/[^\w-]/g, '_')}.json`), JSON.stringify(run, null, 2));
   } catch {
     // Same: never fail a start over its record.
   }
@@ -117,9 +133,17 @@ export const repoOfReview = (repo: string): string => repo.replace(/-\d{8}-\d{4}
 /** The single document an E2E Validation run writes into the review folder (`e2e.md`). */
 export const E2E_REPORT = /^e2e(?:-validation)?\.md$/i;
 
-/** Which check wrote a document of the review folder: `e2e.md` is E2E Validation's, every other file a Code review's. */
+/** The combined report a Checks run writes into the review folder (ADR-0088). */
+export const CHECKS_REPORT = /^checks-\d{8}-\d{4}(?:-\d+)?\.md$/i;
+
+/**
+ * Which check wrote a document of the review folder: `e2e.md` is E2E Validation's, a `checks-*.md` report any check's
+ * of a Checks run, every other file a Code review's.
+ */
 export const reportWriter = (file: string): ((stage: string) => boolean) =>
-  E2E_REPORT.test(file) ? (stage) => /e2e/i.test(stage) : (stage) => reportingStage(stage) && !/e2e/i.test(stage);
+  E2E_REPORT.test(file) ? (stage) => /e2e/i.test(stage)
+    : CHECKS_REPORT.test(file) ? (stage) => reportingStage(stage)
+      : (stage) => reportingStage(stage) && !/e2e/i.test(stage);
 
 /**
  * The run that wrote a review: the newest reporting run of this change that had started when the file was written
@@ -136,7 +160,7 @@ export function runOfReview(runs: ChangeReviewRun[], writtenMs: number, slackMs 
 /** The run narrowed to the repo a review is about (a delta review over every repo and `e2e.md` keep them all). */
 export function runForRepo(run: ChangeReviewRun, repo: string): ChangeReviewRun {
   const name = repoOfReview(repo);
-  if (/^(delta|e2e)$/i.test(name)) return run;
+  if (/^(delta|e2e|checks)$/i.test(name)) return run;
   const own = run.code.filter((state) => sameRepo(name, state.name) || sameRepo(state.name, name));
   // A single-repo run names its one repo whatever the file is called; otherwise a review of an unknown repo shows no commit.
   return { ...run, code: own.length ? own : run.code.length === 1 ? run.code : [] };

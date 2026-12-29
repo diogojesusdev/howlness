@@ -535,6 +535,37 @@ Any time a change touches what a user sees — a page, a component, a layout, a 
 
 Say what you exercised and at which sizes, what you did not reach, and anything you noticed but left alone. A console error you saw and did not mention costs more than the bug itself.`;
 
+const CODE_CHECKS = `# Run code checks
+
+\`run_checks\` runs read-only checks on code side by side, each as its own sub-agent with a fresh context, and returns one combined report with a section per check: its status, a summary, and findings by severity (high, medium, low) with \`file:line\` and a proposed fix. The run shows a live card with a Stop button, and each check appears in the Sub-agents tab. Nothing is changed.
+
+## The checks
+
+- \`code-review\`: correctness, risks, missing tests and maintainability, with a verdict (APPROVE, APPROVE_WITH_CHANGES, REVISE).
+- \`code-quality\`: runs the repository's own type checks, linters, tests and static analysis and reports what fails; then quality problems no gate catches.
+- \`code-security\`: OWASP risks: injection, broken authentication or authorization, secrets, SSRF, path traversal, unsafe deserialization, insecure configuration, vulnerable dependencies.
+- \`e2e-validation\`: runs the end-to-end tests, or drives the product, through the behaviour the change adds or fixes.
+
+In an OpenSpec change the change's own check stages (SonarQube and other custom ones) can be named too; the report then goes to the change's review folder. Elsewhere it is published as a Workspace artifact.
+
+## When to run it
+
+- Before you call a non-trivial change done, or when the user asks you to review, check, audit or harden code.
+- Pick the checks that fit: \`code-review\` almost always; \`code-security\` when the change touches input handling, authentication, permissions, secrets, files, the network, shell commands or dependencies; \`code-quality\` when the repo has gates to run; \`e2e-validation\` when the behaviour can be exercised end to end.
+- Skip it for a one-line fix, a docs change, or a question.
+
+## How
+
+1. Say what to check in \`target\` ("branch feature/x against main", "uncommitted changes", "PR #12", "src/auth"); the default is the current branch against its default branch plus uncommitted changes. Add \`files\` to focus.
+2. Put in \`notes\` what the checks must know: the user's request verbatim and attributed, what the change is for, what to leave alone. The checks do not see this conversation.
+3. Wait for the result: it is the tally, where the report was saved, and the report.
+
+## After the run
+
+- Summarise the findings by category for the user: counts by severity, the high ones by name.
+- Fixing is a separate step. The user can hand the report to a persona session (the run card's "Hand off to fix"), which judges each finding against the code, skips false positives and out-of-scope nits, and fixes only the relevant ones. When the user asks you to fix them yourself, do the same: verify each finding before you change anything, and report per finding what you fixed, skipped (and why) or need the user for.
+- A check that ended "Could not run" or "No status" is not a pass: say so, and what it would take to run it.`;
+
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   UI_UX_CRAFT_SKILL,
   PR_TITLE_DESCRIPTION_SKILL,
@@ -555,6 +586,12 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
     description:
       'Check a change to anything a user sees in a running app: act like the user, assert what should appear, and read the console and network log before claiming it works. Use whenever a task touches UI, layout, styling or interaction in any project.',
     content: UI_CHECK,
+  },
+  {
+    name: 'code-checks',
+    description:
+      'Run code review, code quality, code security and E2E checks in parallel with the run_checks tool and get one combined report by category, then hand it to a persona session that judges and fixes only the relevant findings. Use before calling a non-trivial change done, or when asked to review, check, audit or harden code.',
+    content: CODE_CHECKS,
   },
   {
     name: 'pr-review',

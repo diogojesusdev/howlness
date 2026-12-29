@@ -24,18 +24,20 @@ const commitRule = (info: ChangePlace, change: string): string => (info.shared
  * prompts, gates and results, so a review, quality pass, E2E validation or SonarQube run is that stage, never an inline copy.
  * `NEXT_CHECKS` is what every session may offer; `CHECK_DELEGATION` is what a lead does when the user asks for one.
  */
-export const NEXT_CHECKS = 'PREPARED CHECKS: this workspace has prepared check stages (Code review, Code quality, E2E Validation, SonarQube, and any custom check). '
-  + 'Offer the one that fits through suggest_next_steps with its typed action (openspec_code_review, openspec_code_quality, openspec_sonarqube, or openspec_stage with stage "E2E Validation" or a custom check\'s name), '
+export const NEXT_CHECKS = 'PREPARED CHECKS: this workspace has prepared check stages (Code review, Code quality, Code security, E2E Validation, SonarQube, and any custom check). They only report; fixes go to a fixing session. '
+  + 'Offer the one that fits through suggest_next_steps with its typed action (openspec_code_review, openspec_code_quality, openspec_code_security, openspec_sonarqube, or openspec_stage with stage "E2E Validation" or a custom check\'s name), '
+  + 'or several at once with openspec_checks (one Checks session runs them in parallel and writes one combined report), '
   + 'whenever one has not run or is stale once the change has code (the "Suggested next" list of openspec_status says which): above all after Apply, Update change or another check, so E2E Validation follows a Code review. '
   + 'Put the scope in the action\'s `notes` when the user wants a narrow one ("only the uncommitted changes", "only repo X"). send_prompt and run_check are for work no stage covers.';
 
 export const CHECK_DELEGATION = (tools: boolean): string => 'PREPARED CHECKS: a check is a stage like any other, so a read-only check is delegated too. '
   + (tools
     ? 'When the user asks for a review, a quality, lint or test pass, an E2E or UI validation, a SonarQube run or any check an enabled stage covers, even a narrow one ("only the uncommitted changes", "only repo X"), start that stage with openspec_run_stage and put the scope in `notes`. '
-      + '"Code Review" in the status is the merged check (quality, then review): start its stages by their own names, "Code quality" and "Code review", one per turn. '
+      + 'For several checks at once, start stage "Checks" with them in `checks`: one session runs them in parallel and writes one combined report, split by check. '
+      + 'When it reports, hand the findings worth fixing to a fixing session (start_session or message_session with the report\'s sections); a check never fixes. '
     : 'When the user asks for a review, a quality, lint or test pass, an E2E or UI validation, a SonarQube run or any check an enabled stage covers, tell them which stage to start from the OpenSpec panel and with what scope. ')
   + 'The prepared stage is the review: do not load the code-review or pr-review skill, read the diff to judge it or write a review yourself; reading a file to answer a factual question stays yours. '
-  + 'A suggested check is a typed step (suggest_next_steps with openspec_code_review, openspec_code_quality, openspec_sonarqube or openspec_stage, plus `notes` when scoped): a send_prompt step would land back in this session. '
+  + 'A suggested check is a typed step (suggest_next_steps with openspec_code_review, openspec_code_quality, openspec_code_security, openspec_sonarqube, openspec_checks or openspec_stage, plus `notes` when scoped): a send_prompt step would land back in this session. '
   + 'STOP BEFORE APPLY still decides when: never start a check on your own initiative; offer it, and run it when the user asks.';
 
 export function openspecGuidance(info: ChangePlace, tag: OpenSpecSessionTag): string {
@@ -90,7 +92,7 @@ Use this when the user asks how to run, test or call something locally: a servic
 export function openspecStoreNote(info: OpenSpecInfo): string {
   return `This folder is an OpenSpec root${info.storeId ? ` (planning store "${info.storeId}")` : ''}: changes live in openspec/changes/<id>/ and specs in openspec/specs/. `
     + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker. '
-    + 'For a review, a quality or test pass, an E2E validation or a SonarQube run of a change, prefer the workspace\'s prepared check stages (OpenSpec panel; Code review, Code quality, E2E Validation, SonarQube) to doing it by hand, and offer them through suggest_next_steps with their typed openspec_* actions rather than send_prompt.';
+    + 'For a review, a quality or test pass, an E2E validation or a SonarQube run of a change, prefer the workspace\'s prepared check stages (OpenSpec panel; Code review, Code quality, Code security, E2E Validation, SonarQube) to doing it by hand, and offer them through suggest_next_steps with their typed openspec_* actions rather than send_prompt.';
 }
 
 /** Told to a session a lead (Change Master, Workspace Master) started: it decides on its own and keeps the user's attention for what only they can settle. */

@@ -12,7 +12,7 @@ import { PULL_REQUESTS_OFF } from './runner.js';
 import { parseRemote, originOf, repoTargetKey, repoTargetName, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
-import { visibleStages, type StageDef } from './stages.js';
+import { CHECKS_STAGE, visibleStages, type StageDef } from './stages.js';
 import { changeNextSteps, turnEvent } from './next-steps-gather.js';
 
 /**
@@ -154,7 +154,7 @@ export function openspecBridge(deps: {
 
   return {
     change: deps.change,
-    stages: stageList().map((stage) => stage.name),
+    stages: [...stageList().map((stage) => stage.name), CHECKS_STAGE],
 
     ...(deps.change ? {
       async nextSteps() {
@@ -231,7 +231,9 @@ export function openspecBridge(deps: {
 
     async runStage(input) {
       const stages = stageList();
-      const stage = stages.find((item) => item.name.toLowerCase() === input.stage.trim().toLowerCase());
+      const checksRun = input.stage.trim().toLowerCase() === CHECKS_STAGE.toLowerCase();
+      if (checksRun && !input.checks?.length) return `Not started: name the checks to run in \`checks\`. Checks: ${stages.filter((item) => item.check).map((item) => item.name).join(', ')}.`;
+      const stage = checksRun ? { name: CHECKS_STAGE, check: false } : stages.find((item) => item.name.toLowerCase() === input.stage.trim().toLowerCase());
       if (!stage) return `Not started: "${input.stage}" is not a stage. Stages: ${stages.map((item) => item.name).join(', ')}.`;
       const change = input.change ?? deps.change;
       if (!change) return 'Not started: say which change with `change` (openspec_status with change "*" lists them).';
@@ -246,6 +248,7 @@ export function openspecBridge(deps: {
             notes: notes ? `Notes from the Change Master:\n${notes}` : undefined,
             launchedBy: deps.sessionId,
             coordinated: true,
+            ...(checksRun ? { checks: input.checks } : {}),
           });
         } catch (error) {
           if ((error as { status?: number }).status === 404 && /No change/i.test(String((error as Error).message))) return `Not started: ${await unknownChange(root, change)}`;
@@ -253,6 +256,11 @@ export function openspecBridge(deps: {
         }
         started = true;
         const warning = stage.check ? deps.runner.runWarning(scope.id, change, session.id) : null;
+        if (session.openspec?.stage === CHECKS_STAGE) {
+          return `Started a Checks session for ${change} (session ${session.id}) running ${(session.openspec.checks ?? []).join(', ')} in parallel. `
+            + (warning ? `Heads-up: ${warning} Tell the user in your next message. ` : '')
+            + 'End your turn now: when it finishes, its combined report arrives as the next message. Hand the findings worth fixing to a fixing session; checks change nothing.';
+        }
         return `Started ${stage.name} for ${change} as session ${session.id}. It works on its own and asks the user its own questions. `
           + (warning ? `Heads-up: ${warning} Tell the user in your next message. ` : '')
           + 'End your turn now: when it finishes, its last message arrives as the next message.';

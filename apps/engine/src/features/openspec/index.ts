@@ -47,15 +47,13 @@ import type { ScopeMemory } from '../../memory.js';
 import { registerParityRoutes } from './parityRoutes.js';
 
 const SESSION_EVENT_DEBOUNCE_MS = 250;
-/** The final assistant item lands right around `run.end`: look for the next check a moment later. */
-const REPORT_DELAY_MS = 150;
 
 /** The tools that write a file, on both backends. */
 const EDIT_TOOLS = new Set([...WRITE_PATH_TOOLS, 'create', 'str_replace', 'str_replace_editor', 'multi_edit']);
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'openAsks' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addWritableDirs' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
+  'create' | 'summaries' | 'summary' | 'record' | 'openAsks' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addWritableDirs' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile' | 'setCheckProvider'
 >;
 
 /**
@@ -132,6 +130,18 @@ export function registerOpenSpec(
     homes,
     removedCosts,
     headless: deps.headless,
+  });
+  // `run_checks` in a session of a change (or naming one) runs that change's check stages and writes the report into its
+  // review folder (ADR-0088); any other session gets the built-in checks.
+  deps.sessions.setCheckProvider({
+    prepare: async (session, input) => {
+      const scope = deps.scopes.get(session.scopeId);
+      const change = input.change ?? session.openspec?.change ?? null;
+      if (!scope?.openspec || !change) return null;
+      const root = detector.changeRoot(scope, change);
+      if (!root) return input.change ? { error: `no OpenSpec change named ${change} in this workspace` } : null;
+      return runner.prepareChecks(scope, root, readSchema(root), change, input, session.id, (name) => publish(scope.id, name));
+    },
   });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
@@ -356,16 +366,6 @@ export function registerOpenSpec(
       turns.started(event.sessionId, event.runId);
       return;
     }
-    if (event.type === 'run.end') {
-      const { sessionId, reason } = event;
-      const late = setTimeout(() => {
-        void runner.checkFinished(sessionId, reason === 'done')
-          .then((result) => { if (result) publish(result.scopeId, result.change); })
-          .catch((failure: unknown) => console.error(`[openspec] next check did not start: ${failure instanceof Error ? failure.message : String(failure)}`));
-      }, REPORT_DELAY_MS);
-      late.unref?.();
-      return;
-    }
     if (event.type === 'tool.start') {
       const files = EDIT_TOOLS.has(event.name.toLowerCase()) ? callPaths((event.args ?? {}) as Record<string, unknown>) : [];
       if (files.length) editing.set(event.callId, files);
@@ -435,6 +435,7 @@ export function registerOpenSpec(
     dropTools();
     dropReports();
     dropRemoveListener();
+    deps.sessions.setCheckProvider(null);
     detector.dispose();
   };
   process.once('exit', dispose);

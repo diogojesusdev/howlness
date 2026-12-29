@@ -12,7 +12,7 @@ import type {
   StagePreview,
   StageStartInput,
 } from '@howlness/protocol';
-import { scopeStageSettingsFor, stageDefaultsFor, stageSettingsFor } from '@howlness/protocol';
+import { checkIdOf, expandCheckNames, scopeStageSettingsFor, stageDefaultsFor, stageSettingsFor, type CheckSection } from '@howlness/protocol';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
@@ -24,11 +24,12 @@ import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
+import { CHECK_ANSWER_FORMAT, type CheckRunPlan, type CheckSpec, type RunChecksInput } from '../../checks/index.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
 import type { ChangeHomes } from './homes.js';
 import { pairRenames } from './rename.js';
-import { canonicalCheckName, checkNames, checkStates, checksToStart, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
-import { codeStateNote, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
+import { checkNames, checkStates, readCodeChange, supersededSessions } from './checks.js';
+import { codeStateNote, describeCommit, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
 import { LOCAL_ENV_STAGE } from './custom.js';
 import { K8S_ENV_STAGE } from './feature-env.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
@@ -37,6 +38,7 @@ import { readSchema } from './schema.js';
 import {
   actionClashes,
   actionEnabled,
+  CHECKS_STAGE,
   actionWaitText,
   changeStep,
   clashText,
@@ -53,6 +55,7 @@ import {
   stageRuns,
   stageSkillCandidates,
   stageVariables,
+  stageItemsOf,
   nextOf,
   stageView,
   type SkillLike,
@@ -94,10 +97,8 @@ export interface RunnerDeps {
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
   envFolder?: (scopeId: string, change: string) => string;
-  /** Where the reporting checks write their documents (Code review one file per repo, E2E Validation `e2e.md`): `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
+  /** Where the combined reports of the change's Checks runs are written (ADR-0088), and older review documents: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
   reviewFolder?: (scopeId: string, change: string) => string;
-  /** Where the merged check's runs are recorded (default: `<dataDir>/openspec/checks/<scope>/<change>.json`). */
-  checksFolder?: (scopeId: string, change: string) => string;
   /** When the code of a change last changed, per place (default: the target repos, else git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
   /**
@@ -124,18 +125,33 @@ export const changeRef = (root: string, files: ChangeFiles): ChangeRef => ({
 /** A `CodeChange` with its time in ms, for the staleness rule. */
 export type CodeReading = CodeChange & { ms: number | null };
 
-interface QueuedChecks {
-  scope: Scope;
-  root: string;
-  change: string;
-  rest: string[];
-  /** The run of the merged check these stages belong to, so its record knows when the last half finishes. */
-  operation?: string;
+/** The read-only persona every check, and the Checks session that runs them, works on (ADR-0088). */
+export const CHECKER_PRESET = 'checker';
+
+/** `checks-YYYYMMDD-HHMM.md`, with `-2`, `-3`… when a run in the same minute wrote one already. */
+function reportFileName(folder: string, at: Date): string {
+  const stamp = at.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  for (let n = 1; n < 100; n += 1) {
+    const name = n === 1 ? `checks-${stamp}.md` : `checks-${stamp}-${n}.md`;
+    if (!fs.existsSync(path.join(folder, name))) return name;
+  }
+  return `checks-${stamp}-${Date.now()}.md`;
 }
 
-/** `<dataDir>/openspec/checks/<scope>/<change>.json`: the runs of the merged check, oldest first. */
-const defaultOperationsFile = (scopeId: string, change: string) =>
-  path.join(paths.root(), 'openspec', 'checks', scopeId, `${change}.json`);
+/** What the Checks session is asked to do: run the picked checks with `run_checks`, report by category, fix nothing. */
+export function checksSessionPrompt(change: string, names: string[], notes = ''): string {
+  const ids = names.map((name) => `"${checkIdOf(name)}"`).join(', ');
+  return [
+    `Run the code checks of the OpenSpec change ${change}: ${names.join(', ')}.`,
+    '',
+    `Call run_checks once with checks [${ids}] and change "${change}"${notes ? ', and pass the notes below as its notes, verbatim' : ''}. `
+    + 'The checks run side by side as read-only sub-agents, and the app writes their combined report into the change\'s review folder.',
+    'When it returns, answer with a short summary by category: one line per check with its status and how many high, medium and low findings it has, '
+    + 'then the high findings in a line each, and where the report is. Do not fix anything, and do not redo a check yourself.',
+    'End by saying the report can be handed to a persona session (the run card\'s "Hand off to fix") that judges each finding and fixes the relevant ones.',
+    ...(notes ? ['', 'Notes:', notes] : []),
+  ].join('\n');
+}
 
 /** The `code` of the refusal the app answers with "Allow this workspace to open pull requests?". */
 export const PULL_REQUESTS_OFF = 'pull-requests-off';
@@ -170,10 +186,6 @@ const byNewest = (a: SessionSummary, b: SessionSummary) => Date.parse(b.updatedA
 
 export class StageRunner {
   #deps: RunnerDeps;
-  /** Check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
-  #checkQueue = new Map<string, QueuedChecks>();
-  /** The merged check's operations by `<scope>|<change>`, as last read or written (the file is the durable copy). */
-  #operations = new Map<string, CheckOperation[]>();
   /**
    * Code reads still in flight, by repo dir and name: the change detail, the checks report, the report and the next
    * steps ask for the same repo within milliseconds of each other, and each read spawns git. The burst shares one
@@ -226,7 +238,7 @@ export class StageRunner {
       change.step >= 4 && !change.allDone ? this.#checkReport(scope, root, files, change, sessions).catch(() => null) : null,
       this.#openPrGate(scope, root),
     ]);
-    const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name), report?.checks);
+    const view = stageView(change, sessions, stages, [], report?.checks);
     if (gate) {
       view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
     }
@@ -281,15 +293,10 @@ export class StageRunner {
     return this.#deps.reviewFolder ? this.#deps.reviewFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'reviews', scopeId, change);
   }
 
-  /**
-   * The stage a name stands for. The merged check is not a stage: its prompt is the one of its first half
-   * (Code quality), which a start of the merged check sends, and the second half then follows by itself.
-   */
+  /** The stage a name stands for (a legacy name of the merged check stands for its first check, Code quality). */
   #stage(scope: Scope, name: string): StageDef {
     const stages = this.#deps.state.stages(scope.id);
-    name = canonicalCheckName(name);
-    const pair = name === MERGED_CHECK ? mergedPair(stages) : null;
-    const stage = stageByName(pair ? pair[0] : name, stages);
+    const stage = stageByName(expandCheckNames([name])[0] ?? name, stages);
     if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
     return stage;
   }
@@ -297,21 +304,14 @@ export class StageRunner {
   /** Why the stage cannot start now (409 text), or null. `coordinated`: an agent asked, so `coordinationGate` applies. */
   refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[], coordinated = false, scope: Scope | null = null): string | null {
     if (change.allDone) return 'The change is archived.';
-    const runs = stageRuns(sessions.filter((session) => !session.archivedAt).map((session) => ({
-      sessionId: session.id,
-      stage: session.openspec?.stage ?? null,
-      kind: session.state,
-    })));
-    // Checks waiting in a one-by-one run count as busy: the queue will start them.
-    const queued = scope && change.name ? this.queuedChecks(scope.id, change.name) : [];
-    const busyNames = new Set([...runs.keys(), ...queued]);
+    // A Checks session counts as running each check it runs.
+    const runs = stageRuns(stageItemsOf(sessions.filter((session) => !session.archivedAt)));
+    const busyNames = new Set(runs.keys());
     const checks = checkNames(scope ? this.#deps.state.stages(scope.id) : [stage]);
     if (actionClashes(stage.name, busyNames, checks)) {
       return runs.has(stage.name)
         ? `${stage.name} is already running for this change. Wait for it, or open its session.`
-        : queued.includes(stage.name)
-          ? `${stage.name} is already queued: it starts when the check before it finishes.`
-          : `${stage.name} ${clashText(stage.name, busyNames, checks)}.`;
+        : `${stage.name} ${clashText(stage.name, busyNames, checks)}.`;
     }
     if (coordinated) {
       const gate = coordinationGate(stage.name, change, [stage]);
@@ -419,12 +419,13 @@ export class StageRunner {
     } = {},
   ): Promise<SessionSummary> {
     root = this.rootOf(scope, root, id);
-    stageName = canonicalCheckName(stageName);
-    if (stageName === MERGED_CHECK && mergedPair(this.#deps.state.stages(scope.id))) {
-      // Not a stage: it starts as the strip starts it (quality, then the review queued), with the edited first prompt.
-      const { launchedBy, coordinated, userDefaults, ...first } = input;
-      const result = await this.runChecks(scope, root, schema, id, { names: [MERGED_CHECK] }, first);
-      if (!result.started[0]) throw fail(result.refused[0]?.reason ?? `${MERGED_CHECK} could not start`, 409);
+    // A code check (or a legacy name for one or more) never runs as a session of its own: it runs in a Checks session.
+    const named = expandCheckNames([stageName]);
+    const stages = this.#deps.state.stages(scope.id);
+    if (stageName === CHECKS_STAGE || named.length > 1 || stageByName(named[0], stages)?.check) {
+      const names = stageName === CHECKS_STAGE ? (input.checks ?? []) : named;
+      const result = await this.runChecks(scope, root, schema, id, { names, notes: input.notes }, { launchedBy: input.launchedBy, coordinated: input.coordinated });
+      if (!result.started[0]) throw fail(result.refused[0]?.reason ?? 'The checks could not start', 409);
       return result.started[0];
     }
     const stage = this.#stage(scope, stageName);
@@ -677,190 +678,175 @@ export class StageRunner {
   }
 
   async #checkReport(scope: Scope, root: string, files: ChangeFiles, change: StageChange, sessions: SessionSummary[]): Promise<ChecksReport> {
-    const saved = this.#deps.state.get(scope.id);
     const stages = this.#deps.state.stages(scope.id);
     const names = checkNames(stages);
     const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root, files) : [];
     const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
-    const queued = this.queuedChecks(scope.id, files.name);
+    const records = change.step >= 3 ? readRuns(this.reviewFolder(scope.id, files.name)) : [];
     return {
       change: files.name,
-      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages, queued, this.operationsOf(scope.id, files.name)),
-      order: orderChecks(saved.checkOrder, names),
+      checks: checkStates(change, sessions, changes, names, stages, records),
+      order: names,
       code: code.map((place) => ({
         name: place.name, changedAt: place.changedAt, what: place.what, error: place.error,
         branch: place.branch ?? null, commit: place.commit ?? null, dirty: place.dirty ?? 0, dirtyFiles: place.dirtyFiles ?? [],
       })),
-      queued,
+      queued: [],
     };
   }
 
-  /** Checks that wait for the one before them, in start order. */
-  queuedChecks(scopeId: string, change: string): string[] {
-    return [...this.#checkQueue.values()].filter((entry) => entry.scope.id === scopeId && entry.change === change).flatMap((entry) => entry.rest);
-  }
-
-  /** The merged check's operations of a change, oldest first: read from its file once, kept in step from then on. */
-  operationsOf(scopeId: string, change: string): CheckOperation[] {
-    const key = `${scopeId}|${change}`;
-    const known = this.#operations.get(key);
-    if (known) return known;
-    let read: CheckOperation[] = [];
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.#operationsFile(scopeId, change), 'utf8')) as { operations?: CheckOperation[] };
-      if (Array.isArray(raw.operations)) read = raw.operations.filter((item) => !!item && typeof item.id === 'string');
-    } catch {
-      read = [];
-    }
-    this.#operations.set(key, read);
-    return read;
-  }
-
-  #writeOperations(scopeId: string, change: string, operations: CheckOperation[]): void {
-    this.#operations.set(`${scopeId}|${change}`, operations);
-    const file = this.#operationsFile(scopeId, change);
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify({ operations }, null, 2));
-    } catch {
-      // A read-only data folder must not stop a check from running: the record is a convenience for the strip.
-    }
-  }
-
-  #operationsFile(scopeId: string, change: string): string {
-    return (this.#deps.checksFolder ?? defaultOperationsFile)(scopeId, change);
-  }
-
-  /** Appends a started operation (bounded, so a long-lived change does not grow without end). */
-  #openOperation(scopeId: string, change: string, stages: string[]): CheckOperation {
-    const operation: CheckOperation = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, startedAt: new Date().toISOString(), endedAt: null, stages, done: [] };
-    const kept = [...this.operationsOf(scopeId, change), operation].slice(-20);
-    this.#writeOperations(scopeId, change, kept);
-    return operation;
-  }
-
-  /** Marks one half of an operation done; the last half ends it, which is the code state its review is judged against. */
-  #advanceOperation(scopeId: string, change: string, id: string, stage: string): void {
-    const operations = this.operationsOf(scopeId, change);
-    const current = operations.find((item) => item.id === id);
-    // Another check queued beside the pair ends its own session against the same entry: it is no half of the operation,
-    // and a finished operation's end (the code state the review is judged against) is never moved by a later check.
-    if (!current || current.endedAt || !current.stages.includes(stage)) return;
-    current.done = current.done.includes(stage) ? current.done : [...current.done, stage];
-    if (current.stages.every((name) => current.done.includes(name))) current.endedAt = new Date().toISOString();
-    this.#writeOperations(scopeId, change, operations);
-  }
-
   /**
-   * Puts this change's finished check sessions of `stages` away before a new run starts: the rail keeps one operation per
-   * change, not one session per run. A session that is running or waiting for the user is left alone (the strip queues
-   * behind it). Reversible: the same archived kind the rail's Archive uses, transcript kept.
+   * Starts the picked checks of a change in one Checks session (ADR-0088): it calls `run_checks`, which runs each check
+   * as a read-only sub-agent side by side, and the combined report lands in the review folder. Legacy names (the merged
+   * "Code Review") are expanded; a check that is not a check stage of this folder, or that runs already, is refused.
+   * The session supersedes the finished Checks sessions of the change and older per-check sessions of the same checks.
    */
-  #archiveSuperseded(scopeId: string, change: string, stages: string[], subject = ''): string[] {
-    if (!this.#deps.archive) return [];
-    const sessions = this.#deps.sessions.summaries().filter((session) => session.scopeId === scopeId);
-    const ids = supersededSessions(sessions, change, stages, subject);
-    for (const id of ids) this.#deps.archive(id, true, 'system:stage-superseded');
-    return ids;
-  }
-
-  /** Starts the first of `names` that can start; the rest of them stay in `rest`. */
-  async #startFirst(scope: Scope, root: string, change: string, names: string[], result: ChecksRunResult, input: StageStartInput = {}): Promise<{ session: SessionSummary; rest: string[] } | null> {
-    for (let index = 0; index < names.length; index += 1) {
-      const name = names[index]!;
-      try {
-        // The edited prompt, notes and choices are for the first check only: a refusal never hands them to the next one.
-        const session = await this.start(scope, root, readSchema(root), change, name, index === 0 ? input : {});
-        result.started.push(session);
-        return { session, rest: names.slice(index + 1) };
-      } catch (error) {
-        result.refused.push({ name, reason: error instanceof Error ? error.message : String(error) });
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Starts the chosen checks one after another: the first now, each next one
-   * when the one before it finished (see `checkFinished`). Checks never run
-   * side by side, as one can change the code another one is reading. Names
-   * are taken in the saved order; unknown ones are refused.
-   */
-  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }, first: StageStartInput = {}): Promise<ChecksRunResult> {
+  async runChecks(
+    scope: Scope,
+    root: string,
+    schema: OpenSpecSchemaInfo,
+    id: unknown,
+    input: { names?: unknown; notes?: unknown },
+    options: { launchedBy?: string | null; coordinated?: boolean } = {},
+  ): Promise<ChecksRunResult> {
     root = this.rootOf(scope, root, id);
-    const files = await changeDetail(root, schema, id);
-    const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
-    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
+    const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
     const checks = checkNames(stages);
-    const pair = mergedPair(stages);
-    // The strip offers the merged check; the engine runs it as its two stages, quality first, beside any other check.
-    const canMerge = !!pair && checks.includes(pair[0]) && checks.includes(pair[1]);
-    const merged = canMerge && wanted.includes(MERGED_CHECK);
-    for (const name of wanted) {
-      if (name === MERGED_CHECK && canMerge) continue;
-      if (!checks.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
+    const listed = Array.isArray(input.names) ? input.names : typeof input.names === 'string' ? input.names.split(',') : [];
+    const wanted = expandCheckNames(listed.filter((name): name is string => typeof name === 'string').map((name) => name.trim()).filter(Boolean))
+      .map((name) => checks.find((check) => check === name || checkIdOf(check) === checkIdOf(name)) ?? name);
+    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
+    const names: string[] = [];
+    for (const name of [...new Set(wanted)]) {
+      const stage = checks.includes(name) ? stageByName(name, stages) : null;
+      if (!stage) {
+        result.refused.push({ name, reason: `${name} is not a code check` });
+        continue;
+      }
+      const reason = this.refusal(stage, change, sessions, options.coordinated === true, scope);
+      if (reason) result.refused.push({ name, reason });
+      else names.push(name);
     }
-    const names = checksToStart(this.#deps.state.get(scope.id).checkOrder, wanted, checks, stages);
     if (!names.length) {
       if (!result.refused.length) throw fail('Pick at least one check');
       return result;
     }
-    // A new run supersedes the change's finished check sessions (both halves of the previous operation).
-    this.#archiveSuperseded(scope.id, files.name, names);
-    const operation = merged ? this.#openOperation(scope.id, files.name, [...pair!]) : null;
-    const started = await this.#startFirst(scope, root, files.name, names, result, first);
-    if (started && started.rest.length) {
-      this.#checkQueue.set(started.session.id, { scope, root, change: files.name, rest: started.rest, ...(operation ? { operation: operation.id } : {}) });
-      result.queued = started.rest;
-    }
+    // In stage order, whatever order they were picked in: the report reads the same every time.
+    names.sort((a, b) => checks.indexOf(a) - checks.indexOf(b));
+    const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
+    const replaced = this.#deps.archive
+      ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), files.name, [CHECKS_STAGE, ...names])
+      : [];
+    const created = await this.#deps.sessions.create({
+      scope,
+      ...this.#folder(scope, root),
+      kind: 'work',
+      title: `Checks · ${names.join(', ')}`,
+      prompt: checksSessionPrompt(files.name, names, notes),
+      presetId: CHECKER_PRESET,
+      openspec: { change: files.name, stage: CHECKS_STAGE, checks: names },
+      // Reported to the change's master when it ends, as if the master had started it.
+      launchedBy: options.launchedBy ?? this.changeMasterOf(scope.id, files.name)?.id ?? null,
+    });
+    for (const sessionId of replaced) this.#deps.archive?.(sessionId, true, 'system:stage-superseded');
+    result.started.push(created.summary);
     return result;
   }
 
   /**
-   * A session ended its turn: when it heads a check run, start the
-   * next check (`ok`), or drop the rest (it failed or was stopped). Returns
-   * the change when something changed, so the caller can tell the UI.
+   * How `run_checks` runs the checks of a change (the OpenSpec check provider): each picked check stage's own prompt,
+   * with the change's code state, on the read-only checker persona and the model, effort, skill and MCP servers picked
+   * for that stage. The combined report is written into the review folder as `checks-YYYYMMDD-HHMM.md`, and each check
+   * keeps a run record (status, counts, the code it read) that the Checks strip reads. `saved` is told when it is.
    */
-  async checkFinished(sessionId: string, ok: boolean): Promise<{ scopeId: string; change: string; started: SessionSummary | null; dropped: string[] } | null> {
-    const entry = this.#checkQueue.get(sessionId);
-    if (!entry) return null;
-    this.#checkQueue.delete(sessionId);
-    // The half that just ended advances its operation: the first half finishing is what starts the second, and the last
-    // one ends the operation, whose end is the code state its review is judged against. A half that failed or was
-    // stopped is not done: it leaves the operation as it stands and closes it below.
-    const endedStage = this.summaryOf(sessionId)?.openspec?.stage;
-    if (!ok) {
-      // The first half failing or being stopped ends the operation: the second half never starts.
-      if (entry.operation) this.#closeOperation(entry.scope.id, entry.change, entry.operation);
-      return { scopeId: entry.scope.id, change: entry.change, started: null, dropped: entry.rest };
+  async prepareChecks(
+    scope: Scope,
+    root: string,
+    schema: OpenSpecSchemaInfo,
+    id: unknown,
+    input: RunChecksInput,
+    sessionId: string,
+    saved?: (change: string) => void,
+  ): Promise<(CheckRunPlan & { unknown: string[]; cwd?: string }) | { error: string }> {
+    root = this.rootOf(scope, root, id);
+    const { files, change, sessions } = await this.#load(scope, root, schema, id);
+    if (change.allDone) return { error: `${files.name} is archived` };
+    const stages = this.#deps.state.stages(scope.id);
+    const checks = checkNames(stages);
+    const unknown: string[] = [];
+    const picked: StageDef[] = [];
+    for (const name of expandCheckNames(input.checks)) {
+      const found = checks.find((check) => check === name || checkIdOf(check) === checkIdOf(name));
+      const stage = found ? stageByName(found, stages) : null;
+      if (!stage) unknown.push(name);
+      else if (!picked.includes(stage)) picked.push(stage);
     }
-    if (entry.operation && endedStage) this.#advanceOperation(entry.scope.id, entry.change, entry.operation, endedStage);
-    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
-    const next = await this.#startFirst(entry.scope, entry.root, entry.change, entry.rest, result);
-    if (next && next.rest.length) this.#checkQueue.set(next.session.id, { ...entry, rest: next.rest });
-    else if (next && entry.operation) {
-      // The last half of an operation: keep its entry so its own end can close the operation.
-      this.#checkQueue.set(next.session.id, { ...entry, rest: [], operation: entry.operation });
-    } else if (entry.operation && !next) this.#closeOperation(entry.scope.id, entry.change, entry.operation);
-    return { scopeId: entry.scope.id, change: entry.change, started: next?.session ?? null, dropped: next ? [] : result.refused.map((item) => item.name) };
-  }
-
-  /** A session's record, for the stage of the check half that just ended. */
-  private summaryOf(sessionId: string): SessionSummary | null {
-    return this.#deps.sessions.summaries().find((session) => session.id === sessionId) ?? null;
-  }
-
-  /** Ends an operation whose last half could not start at all (the rest was refused): it is over either way. */
-  #closeOperation(scopeId: string, change: string, id: string): void {
-    const operations = this.operationsOf(scopeId, change);
-    const current = operations.find((item) => item.id === id);
-    if (!current || current.endedAt) return;
-    current.endedAt = new Date().toISOString();
-    this.#writeOperations(scopeId, change, operations);
+    if (!picked.length) return { label: files.name, checks: [], provenance: [], unknown, save: async () => null };
+    const waiting = picked.find((stage) => !actionEnabled(stage.name, change, false, stages));
+    if (waiting) return { error: `${waiting.name} cannot run yet: ${actionWaitText(waiting.name, change, stages)}` };
+    picked.sort((a, b) => checks.indexOf(a.name) - checks.indexOf(b.name));
+    const repos = await this.#repos(scope, root, files);
+    const readings = await this.codeReadings(scope, root, files).catch(() => [] as CodeReading[]);
+    const code = readings.map(toCodeState);
+    const notes = input.notes?.trim() ?? '';
+    const focus = (input.files ?? []).length ? `Focus on these files: ${input.files!.join(', ')}.` : '';
+    const specs: CheckSpec[] = [];
+    const env = this.envFolder(scope.id, files.name);
+    for (const stage of picked) {
+      const plan = await this.#compose(scope, stage, change, sessions, { followUp: false }, files, repos, root, readings);
+      // A check that keeps its settings in the env folder (a custom SonarQube stage) finds it there, as a stage does.
+      if (plan.fullPrompt.includes(env)) fs.mkdirSync(env, { recursive: true });
+      specs.push({
+        id: checkIdOf(stage.name),
+        name: stage.name,
+        icon: stage.icon ?? '🔍',
+        prompt: [
+          `You run one check of a parallel checks run: ${stage.name}. The other checks run beside you; stay on yours.`,
+          '',
+          plan.fullPrompt,
+          ...(focus ? ['', focus] : []),
+          ...(notes ? ['', 'Context from the session that started the run:', notes] : []),
+          '',
+          'This is a read-only check: change nothing (no edits, no commits, no pushes), and stop anything you start. Another session reads your report and decides what to fix.',
+          '',
+          CHECK_ANSWER_FORMAT,
+        ].join('\n'),
+        preset: CHECKER_PRESET,
+        ...(plan.model ? { model: plan.model } : {}),
+        ...(plan.thinking ? { effort: plan.thinking } : {}),
+        ...(plan.skill ? { skills: [plan.skill] } : {}),
+        ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
+      });
+    }
+    const startedAt = new Date().toISOString();
+    const folder = this.reviewFolder(scope.id, files.name);
+    return {
+      label: files.name,
+      checks: specs,
+      unknown,
+      provenance: code.map((state) => `${state.name} @ ${describeCommit(state)}${state.branch ? `, branch ${state.branch}` : ''}`),
+      ...(path.resolve(root) === path.resolve(scope.path) ? {} : { cwd: root }),
+      save: async (report: string, sections: CheckSection[]) => {
+        fs.mkdirSync(folder, { recursive: true });
+        const now = new Date();
+        const name = reportFileName(folder, now);
+        const file = path.join(folder, name);
+        fs.writeFileSync(file, report);
+        for (const section of sections) {
+          writeRun(folder, {
+            sessionId, stage: section.name, startedAt, endedAt: now.toISOString(),
+            status: section.status, counts: section.counts, code, report: name,
+          }, `${sessionId}-${section.id}`);
+        }
+        saved?.(files.name);
+        return { path: file, name, title: `Checks: ${files.name}`, where: file };
+      },
+    };
   }
 
   /**
+   * Creates the change folder:  /**
    * Creates the change folder: the id as given, else derived from `description`
    * (`prefix` in front of it, e.g. a Jira key), with a numeric suffix when taken.
    * It is written in the change's own checkout of the specs repo when it can have one.

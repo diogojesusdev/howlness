@@ -1,16 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
+import type { ChangeReviewRun, CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, canonicalCheckName, clashText, MERGED_CHECK, MERGED_PAIR, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
-export { canonicalCheckName, MERGED_CHECK };
+import { actionEnabled, actionWaitText, STAGES, stageByName, stageFinished, stageItemsOf, stageRuns, visibleStages, type StageChange, type StageDef } from './stages.js';
 
 /**
- * The code checks of a change (the stages flagged `check`: E2E Validation, Code review and
- * Code quality today, custom check stages later) and whether each is still
- * true: `never` run, `fresh`, or `stale` when the code changed after the check
- * last finished. Ported from the legacy tool's `actionRunState`, `checkStates`,
- * `orderChecks`, `moveCheck` and `checksToRun`.
+ * The code checks of a change (the stages flagged `check`: E2E Validation, Code review, Code security and Code quality,
+ * and custom check stages) and whether each is still true: `never` run, `fresh`, or `stale` when the code changed
+ * after the check last finished. Since ADR-0088 the picked checks run side by side in one Checks session, each as a
+ * read-only sub-agent; every check keeps a run record (`codeState.ts`) with when it ended, its status and its counts.
  *
  * "The code" is a folder outside its `openspec/`: the newest of the last
  * commit that touched it and the mtime of its uncommitted files. The runner
@@ -27,52 +25,6 @@ const GIT_TIMEOUT_MS = 15_000;
 /** The check names, in stage order. */
 export const checkNames = (stages: StageDef[] = visibleStages()): string[] => stages.filter((stage) => stage.check).map((stage) => stage.name);
 export const CODE_CHECKS: string[] = checkNames();
-
-/** The pair the merged check runs (quality first), or null when the folder has not got both code checks. */
-export const mergedPair = (stages: StageDef[] = visibleStages()): [string, string] | null => mergedCheckStages(stages);
-
-/**
- * One run of the merged check: the two stages it started, in order, and when it ended. Its code state is the moment it
- * ends: what the fixer changed inside it never makes its own review out of date, and only a later code change does.
- */
-export interface CheckOperation {
-  id: string;
-  startedAt: string;
-  endedAt: string | null;
-  /** The stages of the pair, quality first. */
-  stages: string[];
-  /** The stages that have finished so far. */
-  done: string[];
-}
-
-/**
- * How the merged check stands: `never` before its first run, `fresh` once an operation ran both halves and nothing
- * changed after it, `stale` when the code changed after the operation finished (with the places). Without an operation
- * record (a change whose two stages ran separately before the merge), or when the newest one ended early, the later of
- * the two last finished runs is the unit.
- */
-export function mergedRun(
-  pair: [string, string],
-  operation: CheckOperation | null,
-  last: Map<string, { at: number; sessionId: string }>,
-  codeChanges: CodeChangeAt[] = [],
-): CheckRun {
-  // Only an operation that ran both halves says when the pair was last checked: one that ended early (the fixer failed
-  // or was stopped, so the review never ran) leaves the pair where its last finished runs left it.
-  const completed = !!operation?.endedAt && operation.stages.every((name) => operation.done.includes(name));
-  const ended = completed && operation?.endedAt ? Date.parse(operation.endedAt) : 0;
-  const first = last.get(pair[0]);
-  const second = last.get(pair[1]);
-  // The verdict is the review's: it reads the code the fixer left, so its session (and its document) is the result.
-  const sessionId = second?.sessionId ?? first?.sessionId ?? '';
-  const at = ended || Math.max(first?.at ?? 0, second?.at ?? 0);
-  if (!at) return { kind: 'never' };
-  const iso = new Date(at).toISOString();
-  const later = codeChanges.filter((change) => change.changedAt > at + CHANGE_SLACK_MS);
-  if (!later.length) return { kind: 'fresh', at: iso, sessionId };
-  const newest = Math.max(...later.map((change) => change.changedAt));
-  return { kind: 'stale', at: iso, sessionId, changedAt: new Date(newest).toISOString(), sources: later.map((change) => change.name) };
-}
 
 /**
  * The finished sessions a new run of a stage supersedes: same change, that stage, the same subject, not archived
@@ -137,144 +89,67 @@ export function lastFinishedRuns(sessions: SessionSummary[]): Map<string, { at: 
   return result;
 }
 
-/** The merged pair when both its stages are checks of this folder, else null. */
-const pairIn = (checks: string[]): [string, string] | null =>
-  (checks.includes(MERGED_PAIR[0]) && checks.includes(MERGED_PAIR[1]) ? [...MERGED_PAIR] : null);
+/** A check that ran to an answer: a run that failed, was stopped or could not be done says nothing about the code. */
+const COMPLETED = new Set(['pass', 'findings', 'unknown']);
 
 /**
- * The checks in the order the user saved: unknown names are dropped, checks missing from `order` follow in stage order.
- * The merged check's name (current or legacy) stands for its two stages, quality first, so an order saved for the one
- * row keeps the place that row had.
+ * The newest run of each check: from the run records of Checks runs (ADR-0088, ended with an answer) and from the
+ * finished sessions of a check stage that ran on its own before that (`lastFinishedRuns`). The newer one wins.
  */
-export const orderChecks = (order: unknown, checks: string[] = CODE_CHECKS): string[] => {
-  const list = Array.isArray(order) ? order.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
-  const pair = pairIn(checks);
-  const expanded = list.flatMap((name) => (name === MERGED_CHECK && pair ? [...pair] : [name]));
-  const saved = expanded.filter((name, index) => checks.includes(name) && expanded.indexOf(name) === index);
-  return [...saved, ...checks.filter((name) => !saved.includes(name))];
-};
-
-/**
- * The rows the Checks strip shows for a saved order: the merged check's two stages collapse into one row where the
- * first of them stands.
- */
-export function displayedChecks(order: unknown, checks: string[] = CODE_CHECKS, stages: StageDef[] = STAGES): string[] {
-  const list = orderChecks(order, checks);
-  const pair = mergedPair(stages);
-  if (!pair || !checks.includes(pair[0]) || !checks.includes(pair[1])) return list;
-  const at = list.findIndex((name) => pair.includes(name));
-  const rows = list.filter((name) => !pair.includes(name));
-  rows.splice(at < 0 ? 0 : at, 0, MERGED_CHECK);
-  return rows;
-}
-
-/**
- * The stage names to start for the checks the user picked, in the order the strip shows them: the merged check runs
- * as its pair (quality first) where its row stands. A stage picked by its own name (an older window or a script)
- * still runs on its own, in the saved order.
- */
-export function checksToStart(order: unknown, wanted: string[], checks: string[] = CODE_CHECKS, stages: StageDef[] = STAGES): string[] {
-  const picked = new Set(wanted.map(canonicalCheckName));
-  const list = orderChecks(order, checks);
-  const pair = mergedPair(stages);
-  const canMerge = !!pair && checks.includes(pair[0]) && checks.includes(pair[1]);
-  const names: string[] = [];
-  for (const row of displayedChecks(order, checks, stages)) {
-    if (canMerge && row === MERGED_CHECK) {
-      if (picked.has(MERGED_CHECK)) names.push(...pair!);
-      else names.push(...list.filter((name) => pair!.includes(name) && picked.has(name)));
-    } else if (picked.has(row)) {
-      names.push(row);
-    }
+export function lastCheckRuns(sessions: SessionSummary[], records: ChangeReviewRun[] = []): Map<string, { at: number; sessionId: string }> {
+  const result = lastFinishedRuns(sessions);
+  for (const record of records) {
+    if (!record.endedAt || !record.status || !COMPLETED.has(record.status)) continue;
+    const at = Date.parse(record.endedAt) || 0;
+    const prev = result.get(record.stage);
+    if (!prev || at > prev.at) result.set(record.stage, { at, sessionId: record.sessionId });
   }
-  return names;
+  return result;
 }
 
-/** `order` with `name` moved `delta` places (-1 up, 1 down), kept inside the list. */
-export const moveCheck = (order: unknown, name: string, delta: number, checks: string[] = CODE_CHECKS): string[] => {
-  const list = orderChecks(order, checks);
-  const from = list.indexOf(name);
-  const to = from + delta;
-  if (from < 0 || to < 0 || to >= list.length) return list;
-  list.splice(to, 0, list.splice(from, 1)[0]!);
-  return list;
-};
+/** The newest ended record of each check, whatever its status: what its last run found. */
+export function newestCheckRecords(records: ChangeReviewRun[]): Map<string, ChangeReviewRun> {
+  const result = new Map<string, ChangeReviewRun>();
+  for (const record of records) {
+    if (!record.endedAt || !record.status) continue;
+    const prev = result.get(record.stage);
+    if (!prev || Date.parse(record.endedAt) > Date.parse(prev.endedAt!)) result.set(record.stage, record);
+  }
+  return result;
+}
 
 /**
- * The checks of a change with how each stands and whether it can start now,
- * for the Checks strip. Empty until there is code to check (tasks.md exists).
+ * The checks of a change, one row each in stage order, with how each stands, what its last run found and whether it
+ * can start now, for the Checks strip. Empty until there is code to check (tasks.md exists). A check is running while a
+ * live Checks session runs it; checks never wait for each other.
  */
 export function checkStates(
   change: StageChange | null,
   sessions: SessionSummary[],
   codeChanges: CodeChangeAt[] = [],
-  order: unknown = [],
   checks: string[] = CODE_CHECKS,
   stages: StageDef[] = STAGES,
-  queued: string[] = [],
-  operations: CheckOperation[] = [],
+  records: ChangeReviewRun[] = [],
 ): CheckState[] {
   if (!change || change.allDone || change.step < 3) return [];
-  const live = sessions.filter((session) => !session.archivedAt);
-  const runs = stageRuns(live.map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) })));
-  const last = lastFinishedRuns(sessions);
-  // Checks run one at a time: while one runs or waits in the queue, the others cannot start by hand.
-  const busyNames = new Set([...runs.keys(), ...queued]);
-  const pair = mergedPair(stages);
-  if (pair && checks.includes(pair[0]) && checks.includes(pair[1])) {
-    // One check: the pair runs quality first and review second, as one operation with one code state.
-    const operation = newestOperation(operations);
-    const running = runs.get(pair[0]) ?? runs.get(pair[1]) ?? null;
-    const queuedHalf = queued.find((name) => pair.includes(name));
-    const enabled = !running && !queuedHalf && !change.allDone && change.step >= 3;
-    const done = operation && !operation.endedAt
-      ? operation.done.length
-      : (last.get(pair[0]) ? 1 : 0) + (last.get(pair[1]) ? 1 : 0);
-    const start = operation && !operation.endedAt
-      ? operation.stages.indexOf(running?.stage ?? '') >= 0
-        ? `operation ${operation.done.length + 1}/2`
-        : null
-      : null;
-    const mergedRow: CheckState = ({
-      name: MERGED_CHECK,
-      // Both stage icons: the bubble draws a check's icon as text, like the other stages' emoji.
-      icon: '🔍✨',
-      run: mergedRun(pair, operation, last, codeChanges),
-      enabled,
-      waitText: enabled ? null : running
-        ? `the ${running.stage?.toLowerCase() ?? 'check'} half is running${start ? ` (${start})` : ''}`
-        : queuedHalf ? 'it starts when the check before it finishes'
-          : actionWaitText(pair[0], change, stages),
-      running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
-      stages: pair,
-      stagesDone: Math.min(done, 2),
-    });
-    // The pair is one row where the first of its stages would be; any other check keeps its own.
-    return displayedChecks(order, checks, stages).map((name) => {
-      if (name === MERGED_CHECK) return mergedRow;
-      return singleRow(name);
-    });
-  }
-  return orderChecks(order, checks).map((name) => singleRow(name));
-
-  function singleRow(name: string): CheckState {
-    const busy = actionClashes(name, busyNames, checks);
-    const enabled = actionEnabled(name, change, busy, stages);
+  const runs = stageRuns(stageItemsOf(sessions.filter((session) => !session.archivedAt)));
+  const last = lastCheckRuns(sessions, records);
+  const newest = newestCheckRecords(records);
+  return checks.map((name) => {
     const running = runs.get(name);
-    const run = actionRunState(name, last.get(name) ?? null, codeChanges, checks) as CheckRun;
+    const enabled = !running && actionEnabled(name, change, false, stages);
+    const record = newest.get(name);
     return {
       name,
       icon: stageByName(name, stages)?.icon ?? null,
-      run,
+      run: actionRunState(name, last.get(name) ?? null, codeChanges, checks) as CheckRun,
+      result: record?.status ? { status: record.status, counts: record.counts ?? { high: 0, medium: 0, low: 0 }, report: record.report ?? null } : null,
       enabled,
-      waitText: enabled ? null : running ? `${name} is already running` : queued.includes(name) ? `${name} is queued: it starts when the check before it finishes` : busy ? clashText(name, busyNames, checks) : actionWaitText(name, change, stages),
+      waitText: enabled ? null : running ? `${name} is already running` : actionWaitText(name, change, stages),
       running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
     };
-  }
+  });
 }
-
-/** The newest operation of a change (the array is kept oldest first). */
-export const newestOperation = (operations: CheckOperation[]): CheckOperation | null => operations.at(-1) ?? null;
 
 /** The checks that were never run or are out of date, and can start now. */
 export const checksToRun = (checks: CheckState[]): CheckState[] =>

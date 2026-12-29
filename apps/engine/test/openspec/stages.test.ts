@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckState, SessionSummary } from '@howlness/protocol';
 import {
+  CHECKS_STAGE,
   actionClashes,
   clashText,
   actionEnabled,
@@ -82,7 +83,7 @@ describe('stage definitions', () => {
     expect(STEPS.flatMap((s) => [...s.actions, ...s.extras]).sort()).toEqual(STAGES.map((s) => s.name).sort());
     expect(STEPS[0]!.actions).toEqual(['Propose', 'Review']);
     expect(STEPS[0]!.extras).toEqual(['Open PR']);
-    expect(STEPS[1]!.actions).toEqual(['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality']);
+    expect(STEPS[1]!.actions).toEqual(['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code security', 'Code quality']);
     expect(STEPS[2]!.actions).toEqual(['Sync', 'Archive']);
     expect([-1, 0, 1, 2, 3, 4, 5].map((step) => barStep({ step }))).toEqual([-1, 0, 0, 0, 1, 1, 2]);
     expect(stepState({ step: 1 }, 0)).toBe('current');
@@ -102,10 +103,9 @@ describe('stage definitions', () => {
     expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
     // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4);
-    // `{review folder}` is howlness's own now (Code review writes one file per repo there and E2E Validation its e2e.md, Phase 5.5).
+    // A check answers its Checks session, which writes the combined report (ADR-0088): no stage writes into `{review folder}` itself.
     for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|env folder)\}|PBI|Jira|Figma|java/i);
-    expect(stageByName('Code review')!.task).toContain('{review folder}');
-    expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual(['E2E Validation', 'Code review']);
+    expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual([]);
   });
 });
 
@@ -256,16 +256,14 @@ describe('gates', () => {
     expect(on(at(5, { allDone: true }))).toEqual([]);
   });
 
-  it('only the same stage twice, one check at a time, or Archive under any working session, clashes', () => {
+  it('only the same stage twice, or Archive under any working session, clashes; checks run side by side', () => {
     expect(actionClashes('Apply', new Set(['Code review']))).toBe(false);
     expect(actionClashes('Apply', new Set(['Apply']))).toBe(true);
     expect(actionClashes('Archive', new Set(['Code review']))).toBe(true);
     expect(actionClashes('Archive', new Set())).toBe(false);
-    expect(actionClashes('Code quality', new Set(['Code review']))).toBe(true);
-    expect(actionClashes('Code quality', new Set(['Apply']))).toBe(false);
+    expect(actionClashes('Code quality', new Set(['Code review']))).toBe(false);
     expect(actionClashes('Code review', new Set(['Code review']))).toBe(true);
-    expect(actionClashes('Code quality', new Set(['Code review']), ['Code quality'])).toBe(false);
-    expect(clashText('Code quality', new Set(['Code review']))).toMatch(/Code review finishes.*one at a time/);
+    expect(clashText('Archive', new Set(['Code review']))).toMatch(/moves the change folder away/);
     expect(actionEnabled('Update change', at(4), actionClashes('Update change', new Set(['Apply'])))).toBe(true);
   });
 
@@ -414,25 +412,22 @@ describe('prompts', () => {
     expect(resolveStageSkill(stageByName('Review')!, [{ name: 'openspec-review-change', origin: 'project' }]).skill?.name).toBe('openspec-review-change');
   });
 
-  it('Propose asks first with ask_user, and Code review only reports', () => {
+  it('Propose asks first with ask_user, and every code check only reports', () => {
     expect(composeStagePrompt(stageByName('Propose')!, { skill: null, vars })).toMatch(/ask_user[\s\S]*Affected repos/);
     const review = composeStagePrompt(stageByName('Code review')!, { skill: null, vars });
-    expect(review).toMatch(/Do not change any code/);
-    // Code review prints every repo's report in its chat reply, not only a summary.
-    expect(review).toMatch(/complete text of every report file you wrote/);
-    expect(review).toMatch(/not a summary/);
+    expect(review).toMatch(/Report only: do not change any code/);
+    expect(review).toMatch(/APPROVE, APPROVE_WITH_CHANGES or REVISE/);
+    const security = composeStagePrompt(stageByName('Code security')!, { skill: null, vars });
+    expect(security).toMatch(/OWASP Top 10[\s\S]*injection[\s\S]*secrets/);
+    expect(security).toMatch(/Report only: do not change any code/);
+    expect(composeStagePrompt(stageByName('Code quality')!, { skill: null, vars })).toMatch(/Report only: do not fix anything, do not commit/);
   });
 
-  it('E2E Validation drives the product in a browser with the ui_* tools and reports into the review folder', () => {
-    const e2e = composeStagePrompt(stageByName('E2E Validation')!, { skill: null, vars: { ...vars, 'review folder': '/data/reviews/s/c' } });
+  it('E2E Validation drives the product in a browser with the ui_* tools and only reports', () => {
+    const e2e = composeStagePrompt(stageByName('E2E Validation')!, { skill: null, vars });
     expect(e2e).toMatch(/ui_open[\s\S]*ui_snapshot[\s\S]*ui_act[\s\S]*ui_assert[\s\S]*ui_logs[\s\S]*ui_screenshot/);
-    expect(e2e).toMatch(/\/data\/reviews\/s\/c\/e2e\.md/);
-    expect(e2e).toMatch(/do not change a tracked file, do not commit/);
+    expect(e2e).toMatch(/Report only: do not change a tracked file and do not commit/);
     expect(e2e).toMatch(/narrow width[\s\S]*keyboard path[\s\S]*returning user/);
-    expect(e2e).toMatch(/E2E: PASS/);
-    // The chat reply carries the whole report, not only a summary.
-    expect(e2e).toMatch(/complete text of \/data\/reviews\/s\/c\/e2e\.md/);
-    expect(e2e).toMatch(/not a summary/);
     // It obeys the repo's own rules and never touches the app the user is working in.
     expect(e2e).toMatch(/README or AGENTS\.md/);
     expect(e2e).toMatch(/Never attach to, restart or write into the app or the data folder the user is working in/);
@@ -473,7 +468,7 @@ describe('stageView', () => {
       session('z', 'Apply', 'idle', '2026-12-03T10:00:00Z', { archivedAt: '2026-12-03T11:00:00Z' }),
     ]);
     const by = (name: string) => view.actions.find((action) => action.name === name)!;
-    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality', 'Sync', 'Archive']);
+    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code security', 'Code quality', 'Sync', 'Archive']);
     expect(by('Open PR')).toMatchObject({ kind: 'extra', enabled: true, icon: '🔀' });
     expect(by('Apply')).toMatchObject({ enabled: true, waitText: null, followUp: null, lastRun: null });
     expect(by('Propose').followUp?.reason).toBe('Propose is already done for this change, and 1 earlier Propose session exists');
@@ -487,6 +482,16 @@ describe('stageView', () => {
     const asking = stageView(change, [session('q', 'Apply', 'running', '2026-12-04T10:00:00Z', { hasQuestions: true })]);
     expect(asking.activity).toEqual([{ step: 'Apply', state: 'needs', sessionId: 'q', stage: 'Apply' }]);
     expect(asking.actions.find((action) => action.name === 'Apply')?.running).toEqual({ sessionId: 'q', state: 'needs' });
+  });
+
+  it('counts a Checks session as running each check it runs, and only those', () => {
+    const change = at(4, { tasks: { done: 4, total: 4 }, review: APPROVED });
+    const view = stageView(change, [session('k', CHECKS_STAGE, 'running', '2026-12-05T10:00:00Z', { openspec: { change: 'c', stage: CHECKS_STAGE, checks: ['Code review', 'Code security'] } })]);
+    const by = (name: string) => view.actions.find((action) => action.name === name)!;
+    expect(by('Code review').running).toEqual({ sessionId: 'k', state: 'running' });
+    expect(by('Code security').running).toEqual({ sessionId: 'k', state: 'running' });
+    expect(by('Code quality')).toMatchObject({ running: null, enabled: true });
+    expect(by('Archive').enabled).toBe(false);
   });
 
   it('locks Apply behind a review that does not pass, and points Next at the review that unlocks it', () => {

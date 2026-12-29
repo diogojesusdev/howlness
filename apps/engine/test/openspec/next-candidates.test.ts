@@ -49,9 +49,9 @@ describe('next-step rule table', () => {
     expect(score(after('Code review'), 'Run E2E Validation')).toBeGreaterThan(score(quiet, 'Run E2E Validation'));
     expect(score(after('Propose'), 'Run E2E Validation')).toBe(score(quiet, 'Run E2E Validation'));
     expect(checkAction('E2E Validation')).toEqual({ kind: 'openspec_stage', stage: 'E2E Validation' });
-    // The merged check names the stages it runs: either finishing counts.
-    const merged = nextStepCandidates(input({ checks: [check('Code Review', 'fresh', { stages: ['Code quality', 'Code review'] }), check('E2E Validation', 'never')], lastEvent: { kind: 'stage_finished', stage: 'Code review' } }));
-    expect(score(merged, 'Run E2E Validation')).toBeGreaterThan(score(quiet, 'Run E2E Validation'));
+    // A Checks session finishing counts as a check finishing.
+    expect(score(after('Checks'), 'Run E2E Validation')).toBeGreaterThan(score(quiet, 'Run E2E Validation'));
+    expect(checkAction('Code security')).toEqual({ kind: 'openspec_code_security' });
   });
 
   it('offers a check that never ran only once a task is done', () => {

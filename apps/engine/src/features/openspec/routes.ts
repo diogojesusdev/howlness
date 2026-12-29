@@ -193,7 +193,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .post(`${BASE}/changes/:change/checks`, async ({ params, body }): Promise<ChecksRunResult> => {
       const { scope, root } = rootOf(params.id!, params.change);
       const raw = objectBody(body);
-      const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names });
+      const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names, notes: raw.notes });
       if (result.started.length) deps.notify(params.id!, result.started[0]!.openspec?.change ?? null);
       return result;
     })

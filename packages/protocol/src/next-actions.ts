@@ -53,6 +53,7 @@ export const OPENSPEC_STAGE_ACTIONS = {
   openspec_update_change: 'Update change',
   openspec_code_review: 'Code review',
   openspec_code_quality: 'Code quality',
+  openspec_code_security: 'Code security',
   openspec_review: 'Review',
   openspec_open_pr: 'Open PR',
   openspec_sonarqube: 'SonarQube',
@@ -136,7 +137,18 @@ export const NEXT_ACTION_SPECS = {
   openspec_apply: stageSpec('Apply', 'play', 'Start the Apply stage: implement the change\'s tasks (after the proposal is written and reviewed).'),
   openspec_update_change: stageSpec('Update change', 'rotate-cw', 'Start Update change: bring the proposal and specs in line with code that drifted from them.'),
   openspec_code_review: stageSpec('Code review', 'search', 'Start a Code review of the change\'s code in a fresh session; it only reports.'),
-  openspec_code_quality: stageSpec('Code quality', 'sparkles', 'Start Code quality: run the repo\'s linters and tests and fix what the change introduced, uncommitted.'),
+  openspec_code_quality: stageSpec('Code quality', 'sparkles', 'Start Code quality: run the repo\'s linters and tests and report what the change introduced; it changes nothing.'),
+  openspec_code_security: stageSpec('Code security', 'shield-alert', 'Start Code security: look for vulnerabilities the change introduced (injection, secrets, unsafe input, auth); it only reports.'),
+  openspec_checks: {
+    label: 'Run checks',
+    icon: 'list-checks',
+    summary: 'Run several checks of a change at once (Code review, Code quality, Code security, E2E Validation or a custom check) in one Checks session that writes one combined report.',
+    params: {
+      checks: { type: 'string', required: true, max: 400, description: 'Comma-separated check names, e.g. "Code review, Code security".' },
+      ...CHANGE_PARAM,
+      ...NOTES_PARAM,
+    },
+  },
   openspec_review: stageSpec('Review', 'search', 'Start a review of the change\'s proposal (Propose step) in a fresh session.'),
   openspec_open_pr: stageSpec('Open PR', 'git-pull-request', 'Start the Open PR stage: write the PR description and open the pull request.'),
   openspec_sonarqube: stageSpec('SonarQube', 'shield-check', 'Start the SonarQube analysis of the change (only when the folder turned that check on).'),
@@ -201,6 +213,7 @@ export type NextAction =
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
   | { kind: Exclude<OpenSpecStageActionKind, 'openspec_next_stage'>; change?: string; notes?: string }
+  | { kind: 'openspec_checks'; checks: string; change?: string; notes?: string }
   | { kind: 'openspec_next_stage' | 'openspec_open_change' | 'openspec_relink_services'; change?: string }
   | { kind: 'openspec_mark_deployed'; repo: string; change?: string }
   | { kind: 'capability'; target: CapabilityTarget; name: string; state: string; scope_id?: string }
@@ -284,7 +297,8 @@ function actionFields(kind: string, spec: NextActionSpec, raw: Record<string, un
 export type NextEffect =
   | { type: 'message'; text: string }
   | { type: 'session'; prompt: string; title?: string; model?: string; preset?: string; worktree?: boolean }
-  | { type: 'stage'; stage: string; change?: string; notes?: string }
+  /** `checks` is set for the Checks stage: the checks its one session runs in parallel. */
+  | { type: 'stage'; stage: string; change?: string; notes?: string; checks?: string[] }
   /** The stage the change panel recommends next. */
   | { type: 'stage_next'; change?: string }
   | { type: 'open_change'; change?: string }
@@ -349,10 +363,19 @@ export function resolveNextAction(action: NextAction): NextEffect {
     case 'openspec_update_change':
     case 'openspec_code_review':
     case 'openspec_code_quality':
+    case 'openspec_code_security':
     case 'openspec_review':
     case 'openspec_open_pr':
     case 'openspec_sonarqube':
       return { type: 'stage', stage: OPENSPEC_STAGE_ACTIONS[action.kind], ...(action.change ? { change: action.change } : {}), ...(action.notes ? { notes: action.notes } : {}) };
+    case 'openspec_checks':
+      return {
+        type: 'stage',
+        stage: 'Checks',
+        checks: action.checks.split(',').map((name) => name.trim()).filter(Boolean),
+        ...(action.change ? { change: action.change } : {}),
+        ...(action.notes ? { notes: action.notes } : {}),
+      };
     case 'open_session':
       return { type: 'open_session', sessionId: action.session_id };
     case 'send_message':

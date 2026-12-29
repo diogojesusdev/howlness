@@ -1,4 +1,4 @@
-import type { ChangeDetail, ChangeLog, ChangeSummary, CheckState, CodeChange, Invalidation, NextStepCandidate, ReviewVerdict, SessionSummary } from '@howlness/protocol';
+import { STATUS_LABEL, type ChangeDetail, type ChangeLog, type ChangeSummary, type CheckState, type CodeChange, type Invalidation, type NextStepCandidate, type ReviewVerdict, type SessionSummary } from '@howlness/protocol';
 import { attentionFacts } from './invalidations.js';
 import { stateKind } from './stages.js';
 
@@ -37,7 +37,11 @@ export function checkLine(check: CheckState): string {
       ? `up to date (ran ${clock(run.at)})`
       : `OUT OF DATE (the code changed ${clock(run.changedAt)}, after the run at ${clock(run.at)})`;
   const now = check.running ? `, ${check.running.state === 'needs' ? 'running and waiting for the user' : 'running now'}` : '';
-  return `${check.name}: ${state}${now}`;
+  const result = check.result;
+  const found = result
+    ? `; last result: ${STATUS_LABEL[result.status]}${result.status === 'findings' ? ` (${result.counts.high} high, ${result.counts.medium} medium, ${result.counts.low} low)` : ''}${result.report ? `, report ${result.report}` : ''}`
+    : '';
+  return `${check.name}: ${state}${now}${found}`;
 }
 
 export function sessionState(session: SessionSummary): string {

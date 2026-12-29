@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalStageName, scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployMode, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
+import { canonicalStageName, expandCheckNames, scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployMode, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
 import { sanitizeRelatedPrs } from './related-prs.js';
 import { repoTargetKey, sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
-import { canonicalCheckName, sanitizeStageChoice, sanitizeStageSettings, stageByName, type StageDef } from './stages.js';
+import { sanitizeStageChoice, sanitizeStageSettings, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
 
 /**
@@ -148,7 +148,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const legacy = sanitizeRepoTargets(raw.legacyRepos ?? (raw as Record<string, unknown>).repos);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
   // The merged check kept its place when it was renamed: an order saved under the old name now holds the new one.
-  const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
+  const order = Array.isArray(raw.checkOrder) ? expandCheckNames(raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item)) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   const manualDeploys = sanitizeManualDeploys(raw.manualDeploys);
   // The deploy preferences (`deployModes`, `deployWorkflows`, the older `deployOnPush`) are app-wide now: the

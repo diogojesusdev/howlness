@@ -287,6 +287,10 @@ export class HeadlessTurns {
         if (!sessions.stopApproachRun(summary(params.id!).id, params.runId!)) throw new HttpError(404, 'no running approach run with that id');
         return { ok: true };
       })
+      .post('/v1/api/sessions/:id/check-runs/:runId/stop', ({ params }) => {
+        if (!sessions.stopCheckRun(summary(params.id!).id, params.runId!)) throw new HttpError(404, 'no running checks run with that id');
+        return { ok: true };
+      })
       .post('/v1/api/sessions/:id/abort', async ({ params }) => { await sessions.abort(summary(params.id!).id); return { ok: true }; })
       .post('/v1/api/sessions/:id/answer', async ({ params, body }) => {
         const input = jsonBody<{ questionId: string; answer?: string }>(body);

@@ -6,7 +6,8 @@ import { readSchema } from '../../src/features/openspec/schema.js';
 import { EXAMPLE_STAGES } from '../../src/features/openspec/custom.js';
 import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
-import { MERGED_CHECK, type SkillLike } from '../../src/features/openspec/stages.js';
+import { CHECKS_STAGE, type SkillLike } from '../../src/features/openspec/stages.js';
+import { CHECKS_REPORT, readRuns, writeRun } from '../../src/features/openspec/codeState.js';
 import { tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
@@ -56,8 +57,6 @@ function makeRunner(options: { failCreate?: boolean; settings?: Record<string, u
     branch: async () => 'feature/harden-auth',
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
-    // The merged check's operations belong to this test's folder too: the default lives under the shared test data dir.
-    checksFolder: (scopeId, change) => path.join(stateDir, 'checks', scopeId, `${change}.json`),
     archive: (id, isArchived) => {
       archived.push(id);
       const session = sessions.find((item) => item.id === id);
@@ -111,9 +110,15 @@ describe('StageRunner.start', () => {
     expect(created[1]!.launchedBy).toBeNull();
   });
 
-  it('Code review starts on the code-reviewer preset with the strong tier from settings', async () => {
-    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
-    expect(created[0]).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh', skills: [] });
+  it('a check started by name runs in a Checks session on the checker persona, tagged with the checks it runs', async () => {
+    const summary = await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
+    expect(summary.openspec).toEqual({ change: 'harden-auth', stage: CHECKS_STAGE });
+    expect(created[0]).toMatchObject({
+      kind: 'work', presetId: 'checker', title: 'Checks · Code review',
+      openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review'] },
+    });
+    expect(created[0]!.prompt).toContain('Call run_checks once with checks ["code-review"] and change "harden-auth"');
+    expect(created[0]!.prompt).toMatch(/Do not fix anything/);
   });
 
   it('a revisited stage gets the follow-up prompt unless the full one is asked for; notes and an edited prompt are kept', async () => {
@@ -147,8 +152,8 @@ describe('StageRunner.start', () => {
     sessions.length = 0;
 
     // A stage without a choice of its own starts on its tier: the strong tier's model and effort from the settings.
-    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Code review');
-    expect(created[2]).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh' });
+    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Propose');
+    expect(created[2]).toMatchObject({ presetId: 'default', model: 'test/strong-model', thinking: 'xhigh' });
   });
 
   it('uses the scope\'s edited template and skill choice', async () => {
@@ -241,20 +246,26 @@ describe('StageRunner.preview and detail', () => {
   });
 
   it('Next goes through the code checks, then Sync, then Archive once the change is done', async () => {
-    // SonarQube ships on by default and is a check of its own; this test follows the E2E Validation / merged code check pair.
+    // SonarQube ships on by default and is a check of its own; this test follows the built-in checks.
     state.setShipped('SonarQube', false);
     const dir = path.join(root, 'openspec/changes/harden-auth');
     const tasks = path.join(dir, 'tasks.md');
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
     fs.writeFileSync(path.join(dir, 'verify.md'), '# Verify\n\nAll good.\n');
     const next = async () => (await runner.detail(scope, root, schema(), 'harden-auth')).next;
-    // E2E Validation comes first; the two code checks are one operation behind it, offered by their own name.
-    expect(await next()).toMatchObject({ name: 'E2E Validation', text: 'Run code checks', enabled: true, checks: ['E2E Validation', 'Code Review'] });
-    sessions.push(tagged('r', 'Code review', 'idle'), tagged('q', 'Code quality', 'running'));
-    // While a half runs the pair cannot start again: Next still offers it, disabled.
-    expect(await next()).toMatchObject({ name: 'Code Review', enabled: false });
-    sessions[1]!.state = 'idle';
-    // The pair is fresh now, but E2E Validation has still not run: Next keeps to it.
+    // Every check that never ran is offered together: one click runs them all in one Checks session.
+    expect(await next()).toMatchObject({ name: 'E2E Validation', text: 'Run code checks', enabled: true, checks: ['E2E Validation', 'Code review', 'Code security', 'Code quality'] });
+    const three = ['Code review', 'Code security', 'Code quality'];
+    sessions.push({ ...tagged('c', CHECKS_STAGE, 'running'), openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: three } });
+    // While a Checks session runs three of them, Next leads with a running one and can still start the fourth.
+    expect(await next()).toMatchObject({ name: 'Code review', enabled: true });
+    // It ends, and the run records it left make those three fresh: E2E Validation is the one left.
+    sessions[0]!.state = 'idle';
+    const folder = path.join(stateDir, 'reviews', scope.id, 'harden-auth');
+    const ended = new Date(Date.now() + 60_000).toISOString();
+    for (const name of three) {
+      writeRun(folder, { sessionId: 'c', stage: name, startedAt: ended, endedAt: ended, status: 'pass', counts: { high: 0, medium: 0, low: 0 }, code: [], report: 'checks-x.md' }, `c-${name}`);
+    }
     expect(await next()).toMatchObject({ name: 'E2E Validation', text: 'Run E2E Validation', enabled: true });
     sessions.push(tagged('e', 'E2E Validation', 'idle'));
     expect(await next()).toMatchObject({ name: 'Sync', text: 'Sync the specs', enabled: true });
@@ -290,34 +301,61 @@ describe('StageRunner.newChange', () => {
   });
 });
 
-describe('StageRunner: the merged check runs Code quality, then Code review', () => {
-  it('tags each half with its own stage, so the review session reads Code review', async () => {
-    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: [MERGED_CHECK] });
-    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
-    expect(result.queued).toEqual(['Code review']);
-    // The fixer half finished: the review half starts in a session of its own, tagged Code review.
-    sessions[0]!.state = 'idle';
-    const next = await runner.checkFinished(result.started[0]!.id, true);
-    expect(next?.started?.openspec).toEqual({ change: 'harden-auth', stage: 'Code review' });
-    expect(created.map((input) => input.openspec?.stage)).toEqual(['Code quality', 'Code review']);
-    expect(promptsMatchStages()).toBe(true);
-    expect(runner.operationsOf(scope.id, 'harden-auth').at(-1)).toMatchObject({ stages: ['Code quality', 'Code review'], done: ['Code quality'] });
-
-    function promptsMatchStages(): boolean {
-      return created.filter((input) => input.openspec?.stage === 'Code quality').every((input) => input.prompt.includes('Check and fix the code quality'))
-        && created.filter((input) => input.openspec?.stage === 'Code review').every((input) => input.prompt.includes('Review the code written for'));
-    }
+describe('StageRunner: the picked checks run in one Checks session (ADR-0088)', () => {
+  it('starts one session for the picked checks, in stage order, expanding the legacy merged name and refusing unknown ones', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code security', 'Code Review', 'Nope'], notes: 'Look at auth.' });
+    expect(result.started).toHaveLength(1);
+    expect(result.refused).toEqual([{ name: 'Nope', reason: 'Nope is not a code check' }]);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.openspec).toEqual({ change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review', 'Code security', 'Code quality'] });
+    expect(created[0]!.prompt).toContain('checks ["code-review", "code-security", "code-quality"]');
+    expect(created[0]!.prompt).toMatch(/\n\nNotes:\nLook at auth\.$/);
   });
 
-  it('marks no half done and starts no review when the fixer fails or is stopped', async () => {
-    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: [MERGED_CHECK] });
-    sessions[0]!.state = 'interrupted';
-    const next = await runner.checkFinished(result.started[0]!.id, false);
-    expect(next).toMatchObject({ started: null, dropped: ['Code review'] });
-    expect(created.map((input) => input.openspec?.stage)).toEqual(['Code quality']);
-    const operation = runner.operationsOf(scope.id, 'harden-auth').at(-1)!;
-    expect(operation.done).toEqual([]);
-    expect(operation.endedAt).not.toBeNull();
+  it('refuses a check that is running already, and starts the rest', async () => {
+    sessions.push({ ...tagged('c', CHECKS_STAGE, 'running'), openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review'] } });
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code security'] });
+    expect(result.refused).toEqual([{ name: 'Code review', reason: expect.stringMatching(/^Code review is already running/) }]);
+    expect(created[0]!.openspec?.checks).toEqual(['Code security']);
+    expect(await status(runner.runChecks(scope, root, schema(), 'harden-auth', { names: [] }))).toBe(400);
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Code review'))).toBe(409);
+  });
+
+  it('replaces the finished Checks sessions of the change and older runs of the same checks', async () => {
+    sessions.push(
+      { ...tagged('old-checks', CHECKS_STAGE, 'idle'), openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['E2E Validation'] } },
+      tagged('old-review', 'Code review', 'idle'),
+      tagged('applied', 'Apply', 'idle'),
+    );
+    await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review'] });
+    expect(archived.sort()).toEqual(['old-checks', 'old-review']);
+  });
+
+  it('prepares each check on the checker persona and saves one report plus a run record per check', async () => {
+    const saved: string[] = [];
+    const plan = await runner.prepareChecks(scope, root, schema(), 'harden-auth', { checks: ['code-security', 'code-review', 'bogus'], notes: 'Mind the tokens.' }, 'sess1', (change) => saved.push(change));
+    if ('error' in plan) throw new Error(plan.error);
+    expect(plan.unknown).toEqual(['bogus']);
+    expect(plan.checks.map((check) => [check.id, check.preset])).toEqual([['code-review', 'checker'], ['code-security', 'checker']]);
+    expect(plan.checks[1]!.prompt).toContain('You run one check of a parallel checks run: Code security.');
+    expect(plan.checks[1]!.prompt).toContain('Mind the tokens.');
+    expect(plan.checks[1]!.prompt).toMatch(/This is a read-only check: change nothing/);
+    expect(plan.checks[1]!).toMatchObject({ model: 'test/strong-model', effort: 'xhigh' });
+    const sections = plan.checks.map((check, index) => ({
+      id: check.id, name: check.name, icon: check.icon, status: index ? 'findings' as const : 'pass' as const,
+      counts: index ? { high: 1, medium: 0, low: 2 } : { high: 0, medium: 0, low: 0 }, body: 'x',
+    }));
+    const written = await plan.save('# Checks\n', sections as never);
+    const folder = path.join(stateDir, 'reviews', scope.id, 'harden-auth');
+    expect(written?.name).toMatch(CHECKS_REPORT);
+    expect(fs.readFileSync(path.join(folder, written!.name), 'utf8')).toBe('# Checks\n');
+    expect(saved).toEqual(['harden-auth']);
+    const runs = readRuns(folder).sort((a, b) => a.stage.localeCompare(b.stage));
+    expect(runs.map((run) => [run.stage, run.status, run.report])).toEqual([
+      ['Code review', 'pass', written!.name],
+      ['Code security', 'findings', written!.name],
+    ]);
+    expect(runs[1]!.counts).toEqual({ high: 1, medium: 0, low: 2 });
   });
 });
 
@@ -331,6 +369,7 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
     );
     await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
     expect(archived.sort()).toEqual(['old-error', 'old-idle']);
+    expect(created[0]!.openspec?.stage).toBe(CHECKS_STAGE);
   });
 
   it('leaves the older sessions alone when the new one cannot start, and only the same stage replaces them', async () => {
@@ -346,24 +385,15 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
 });
 
 describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3/5.5)', () => {
-  it('E2E Validation starts on the code-reviewer preset with the ui-check skill and writes e2e.md into the review folder', async () => {
-    await runner.start(scope, root, schema(), 'harden-auth', 'E2E Validation');
-    const input = created[0]!;
-    const folder = path.join(stateDir, 'reviews', scope.id, 'harden-auth');
-    expect(input).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh', skills: ['ui-check'], openspec: { change: 'harden-auth', stage: 'E2E Validation' } });
-    expect(input.prompt).toContain(`${folder}/e2e.md`);
-    expect(input.prompt).toMatch(/^Work on change harden-auth/);
-    expect(input.prompt).toMatch(/ui_open[\s\S]*ui_logs/);
-    expect(fs.statSync(folder).isDirectory()).toBe(true);
-  });
-
-  it('Code review writes one file per repo into the review folder', async () => {
-    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
-    const input = created[0]!;
-    const folder = path.join(stateDir, 'reviews', scope.id, 'harden-auth');
-    expect(input.prompt).toContain(`Markdown file in ${folder}`);
-    expect(fs.statSync(folder).isDirectory()).toBe(true);
-    expect(input.mcp).toBeUndefined();
+  it('E2E Validation runs as a check with the ui-check skill and the strong tier, and writes no document of its own', async () => {
+    const plan = await runner.prepareChecks(scope, root, schema(), 'harden-auth', { checks: ['e2e-validation'] }, 'sess1');
+    if ('error' in plan) throw new Error(plan.error);
+    const check = plan.checks[0]!;
+    expect(check).toMatchObject({ name: 'E2E Validation', preset: 'checker', model: 'test/strong-model', effort: 'xhigh', skills: ['ui-check'] });
+    expect(check.prompt).toMatch(/Work on change harden-auth/);
+    expect(check.prompt).toMatch(/ui_open[\s\S]*ui_logs/);
+    expect(check.prompt).not.toContain('e2e.md');
+    expect(check.mcp).toBeUndefined();
   });
 
   it('the Local env stage gets the env folder and the change\'s code repos; K8s env asks for the Kubernetes MCP', async () => {

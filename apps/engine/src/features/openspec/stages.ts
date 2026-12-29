@@ -26,10 +26,11 @@ import { DEFAULT_ARTIFACTS } from './parse.js';
  *
  * Only these stages start a session. Clarify and Design happen inside Propose,
  * Verify inside Apply. Review runs in the Propose step too, but always in a new
- * session: the change is judged without the context that wrote it. E2E Validation,
- * Code review and Code quality run in the Apply step: E2E Validation and Code review start on the
- * `code-reviewer` preset, which is asked not to change the code (E2E Validation drives the product in a browser);
- * Code quality fixes what it finds, uncommitted. Open PR runs on the `pr-description` skill that ships with
+ * session: the change is judged without the context that wrote it. The code checks (E2E Validation, Code review,
+ * Code security, Code quality and custom check stages) run in the Apply step, never as sessions of their own: one
+ * `Checks` session (CHECKS_STAGE) runs the picked ones side by side as read-only sub-agents and writes one combined
+ * report (ADR-0088). Nothing a check finds is fixed by the check: the report is handed to a persona session that judges
+ * and fixes the relevant findings. Open PR runs on the `pr-description` skill that ships with
  * howlness unless the folder has its own.
  */
 
@@ -119,27 +120,31 @@ export const STAGES: StageDef[] = [
       + 'Never attach to, restart or write into the app or the data folder the user is working in; for howlness itself that means its own worktree server (`npm run dev:fake` with that worktree\'s ports), never the installed window.\n'
       + 'Cover the states the change could break as well as the happy path: empty, error, a narrow width, a long value, the keyboard path and a returning user. '
       + 'Assert what the user should see, and read the console and network log (`ui_logs`) for errors before calling a screen verified; take a screenshot where the result is visual.\n'
-      + 'Write what you found to {review folder}/e2e.md, replacing an older file of the same name. That folder is the only place you write: do not change a tracked file, do not commit. '
-      + 'Report findings blocking first, each with what you exercised, at which sizes, what was not reached and the selector or screenshot that shows it, and end the file with `E2E: PASS` or `E2E: FAIL`. '
-      + 'When you are done, reply with the complete text of {review folder}/e2e.md exactly as you wrote it — the whole report, not a summary: the user reads the chat.',
-    context: 'The code is in {target repos}. Write the report of this run to {review folder}/e2e.md again, replacing the older file.',
+      + 'Report only: do not change a tracked file and do not commit. Each failing scenario is a finding, with what you exercised, at which sizes, and the selector or screenshot that shows it; say what was not reached.',
+    context: 'The code is in {target repos}.',
   },
   {
     name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🔍',
-    task: 'Review the code written for {change} in {target repos}: its branch against the default branch, committed and uncommitted, and against the proposal, design, delta specs and tasks.\n'
-      + 'Write each repo\'s review to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; the folder\'s own name when the code is in this folder), '
-      + 'replacing an older file of the same name. That folder is the only place you write. Do not change any code. '
-      + 'Report findings blocking first, each with its file and line, and say what you could not verify. '
-      + 'When you are done, reply with the complete text of every report file you wrote ({review folder}/<repo short name>.md, one per repo) exactly as written — the whole review of each repo, not a summary: the user reads the chat.\n'
+    task: 'Review the code written for {change} in {target repos}: its branch against the default branch, committed and uncommitted, and against the proposal, design, delta specs and tasks. '
+      + 'Correctness first, then risks, missing tests and maintainability. Report only: do not change any code. '
+      + 'Each finding names its repo, file and line; say what you could not verify, and give a verdict (APPROVE, APPROVE_WITH_CHANGES or REVISE).\n'
       + `For Java code (.java files) only, also check it against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
-    context: 'The code is in {target repos}. Write the review of each repo to {review folder}/<repo short name>.md again, replacing the older file.',
+    context: 'The code is in {target repos}.',
+  },
+  {
+    name: 'Code security', step: 'Apply', kind: 'run', words: ['code-security', 'security'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🛡️',
+    task: 'Review the code written for {change} in {target repos} for security problems an attacker could use: its branch against the default branch, committed and uncommitted. '
+      + 'Go through the OWASP Top 10 against the changed code and what it calls: injection (SQL, shell, path traversal), broken authentication or authorization, secrets in code, config or logs, '
+      + 'SSRF and unvalidated URLs, XSS, unsafe deserialization or eval, insecure defaults, weak cryptography, and vulnerable dependencies the change adds (run the package manager\'s audit when there is one). '
+      + 'Severity follows exploitability. Report only: do not change any code. Each finding names its repo, file and line.',
+    context: 'The code is in {target repos}.',
   },
   {
     name: 'Code quality', step: 'Apply', kind: 'run', words: ['code-quality'], tier: 'normal', branch: true, check: true, icon: '✨',
-    task: 'Check and fix the code quality of the code written for {change} in {target repos}: in each repo look at what its branch changes against the default branch, committed or not. '
-      + 'Run the repo\'s own linters, formatters, static analysis and tests and fix what the change introduced, following its conventions. '
-      + 'Keep behaviour and run the tests again. Leave the fixes uncommitted: do not commit, push or open a pull request. Finish with what you fixed per repo and what you left and why.\n'
-      + `For Java code (.java files) only, use the ${JAVA_SKILL} skill and fix every violation in the new code; not for other languages.`,
+    task: 'Check the code quality of the code written for {change} in {target repos}: in each repo look at what its branch changes against the default branch, committed or not. '
+      + 'Run the repo\'s own type checks, linters, formatters in check mode, static analysis and tests, and report what the change introduced that fails them, following its conventions; '
+      + 'then the quality problems no gate catches (duplication, dead code, confusing names, missing error handling). Report only: do not fix anything, do not commit.\n'
+      + `For Java code (.java files) only, check it against the ${JAVA_SKILL} skill and report every violation in the new code by rule ID; not for other languages.`,
     context: 'The code is in {target repos}.',
   },
   {
@@ -157,7 +162,7 @@ export const STAGES: StageDef[] = [
 /** The steps of the bar, each with the stages that run from it (`extras` are one-off jobs that do not move the change on). */
 export const STEPS: Array<{ name: OpenSpecStep; actions: string[]; extras: string[] }> = [
   { name: 'Propose', actions: ['Propose', 'Review'], extras: ['Open PR'] },
-  { name: 'Apply', actions: ['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality'], extras: [] },
+  { name: 'Apply', actions: ['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code security', 'Code quality'], extras: [] },
   { name: 'Archive', actions: ['Sync', 'Archive'], extras: [] },
 ];
 export const STEP_NAMES: OpenSpecStep[] = STEPS.map((step) => step.name);
@@ -172,16 +177,24 @@ export const TASK_STAGES = ['Apply', 'Update change'];
 export const stageByName = (name: string | null | undefined, stages: StageDef[] = STAGES): StageDef | null => stages.find((stage) => stage.name === name) ?? null;
 
 /**
- * Whether a check only reports and never changes the code (Code review and E2E Validation, both on the
- * code-reviewer preset, and any custom check on that preset). Such a run records the code it read and asks the
- * agent to name the commit in its document; its own writes never count as the user's work in progress.
+ * The stage tag of the session that runs a change's code checks side by side (ADR-0088). It is not a stage of its own
+ * (no button, no template): its session's `openspec.checks` names the checks it runs, and for the stage rules it stands
+ * for each of them.
  */
-export const reportingStage = (name: string): boolean => /review|e2e/i.test(name) || stageByName(name)?.preset === CODE_REVIEW_PRESET;
+export const CHECKS_STAGE = 'Checks';
+
+/**
+ * Whether a check only reports and never changes the code. Every code check does since ADR-0088 (they run on the
+ * read-only `checker` persona); the name rule still covers the review stages of older sessions. Such a run records the
+ * code it read; its own writes never count as the user's work in progress.
+ */
+export const reportingStage = (name: string): boolean => name === CHECKS_STAGE || /review|e2e/i.test(name) || stageByName(name)?.preset === CODE_REVIEW_PRESET || !!stageByName(name)?.check;
 /** Stages a user (or a Workspace Master) can start now: hidden ones are left out. `stages` adds custom ones (custom.ts). */
 export const visibleStages = (stages: StageDef[] = STAGES): StageDef[] => stages.filter((stage) => !stage.hidden);
 
 /** The step index of a stage: the bar's own lists first, else the step a custom stage names. */
 export const stepOfAction = (name: string | null | undefined, stages: StageDef[] = STAGES): number => {
+  if (name === CHECKS_STAGE) return STEP_NAMES.indexOf('Apply');
   const own = STEPS.findIndex((step) => step.actions.includes(name ?? '') || step.extras.includes(name ?? ''));
   if (own >= 0) return own;
   const def = name ? stageByName(name, stages) : null;
@@ -294,6 +307,7 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
     case 'Apply': return change.step >= 3 && !reviewGate(change);
     case 'E2E Validation':
     case 'Code review':
+    case 'Code security':
     case 'Code quality': return change.step >= 3;
     case 'Update change':
     case 'Sync': return change.step >= 4;
@@ -307,25 +321,22 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
 
 /**
  * Whether starting `name` now clashes with what runs (`running`: stage names).
- * Two sessions of one stage write the same files, Archive moves the change
- * folder away under any other session, and the code checks (`checks`) run one
- * at a time: a check can change the code another one is reading, which would
- * leave the check that finished first out of date. Everything else may run
- * side by side.
+ * Two sessions of one stage write the same files, and Archive moves the change
+ * folder away under any other session. The code checks only read (ADR-0088), so
+ * they run side by side with each other and with everything else; a check that
+ * is running already is not started twice. `checks` is kept for the callers.
  */
-export const actionClashes = (name: string, running: Set<string> | Map<string, unknown>, checks: string[] = checkStageNames()): boolean =>
+export const actionClashes = (name: string, running: Set<string> | Map<string, unknown>, _checks: string[] = checkStageNames()): boolean =>
   running.has(name)
-  || (name === 'Archive' && running.size > 0)
-  || (checks.includes(name) && checks.some((other) => other !== name && running.has(other)));
+  || (name === 'Archive' && running.size > 0);
 
 /** The names of the code checks among `stages`. */
 export const checkStageNames = (stages: StageDef[] = STAGES): string[] => stages.filter((stage) => stage.check && !stage.hidden).map((stage) => stage.name);
 
 /** Why a clashing `name` waits (for a tooltip or a 409), when it is not its own session that runs. */
-export function clashText(name: string, running: Set<string> | Map<string, unknown>, checks: string[] = checkStageNames()): string {
+export function clashText(name: string, _running: Set<string> | Map<string, unknown>, _checks: string[] = checkStageNames()): string {
   if (name === 'Archive') return 'waits until the other sessions of this change finish: it moves the change folder away under them';
-  const other = checks.find((item) => item !== name && running.has(item));
-  return other ? `waits until ${other} finishes: the checks run one at a time` : 'waits until the other sessions of this change finish';
+  return 'waits until the other sessions of this change finish';
 }
 
 export function actionRevisitable(name: string, change: StageChange | null): boolean {
@@ -343,6 +354,7 @@ export function actionWaitText(name: string, change: StageChange | null, stages:
       : (change?.step ?? -1) >= 2 ? 'needs tasks.md: run Review, which writes the review and the tasks' : 'needs tasks.md (run Propose, then Review)';
     case 'E2E Validation':
     case 'Code review':
+    case 'Code security':
     case 'Code quality': return 'needs code to check: run Apply first';
     case 'Update change':
     case 'Sync': return 'waits until Apply has finished';
@@ -392,7 +404,8 @@ export function nextStepText(stage: StageDef, change: StageChange): string {
     case 'Update change': return 'Update the change';
     case 'E2E Validation': return 'Validate the change through the UI';
     case 'Code review': return 'Review the code';
-    case 'Code quality': return 'Check and fix the code quality';
+    case 'Code security': return 'Check the code for security problems';
+    case 'Code quality': return 'Check the code quality';
     case 'Sync': return 'Sync the specs';
     default: return 'Archive the change';
   }
@@ -723,28 +736,28 @@ export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
 }
 
 /** A session that ended its turn well: not working, not waiting for the user, not failed or stopped. */
-/**
- * The one check the CHECKS strip offers when both code checks exist: the fixer writes the code the verdict then reads, so
- * quality runs first and the review second, as one operation. It is a grouping of two stages, not a stage of its own.
- */
-export const MERGED_CHECK = 'Code Review';
-/** What the merged check was called before it was renamed: a name still sent by an older window or script maps to it. */
-export const LEGACY_MERGED_CHECK = 'Code review & quality';
-export const canonicalCheckName = (name: string): string => (name === LEGACY_MERGED_CHECK ? MERGED_CHECK : name);
-
-/** The two stages the merged check runs, quality first. */
-export const MERGED_PAIR: [string, string] = ['Code quality', 'Code review'];
-
-/** The two stage names the merged check runs, quality first; null when the folder has not got both. */
-export function mergedCheckStages(stages: StageDef[] = STAGES): [string, string] | null {
-  const names = new Set(stages.filter((stage) => stage.check).map((stage) => stage.name));
-  return names.has(MERGED_PAIR[0]) && names.has(MERGED_PAIR[1]) ? [...MERGED_PAIR] : null;
-}
-
 export const stageFinished = (session: SessionSummary): boolean => {
   const kind = stateKind(session);
   return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
 };
+
+/**
+ * The stage names a session works on: its own stage, and for a Checks session (CHECKS_STAGE) also each check it runs,
+ * so a check that runs inside it counts as running for the buttons, the strip and the clashes.
+ */
+export const sessionStages = (session: Pick<SessionSummary, 'openspec'>): string[] => {
+  const stage = session.openspec?.stage;
+  if (!stage) return [];
+  return stage === CHECKS_STAGE ? [stage, ...(session.openspec?.checks ?? [])] : [stage];
+};
+
+/** One stage item per stage a session works on (see `sessionStages`); a session without a stage gives one item with none. */
+export const stageItemsOf = (sessions: SessionSummary[]): StageItem[] =>
+  sessions.flatMap((session): StageItem[] => {
+    const names = sessionStages(session);
+    const kind = stateKind(session);
+    return names.length ? names.map((stage) => ({ sessionId: session.id, stage, kind })) : [{ sessionId: session.id, stage: null, kind }];
+  });
 
 /** A Sync session has finished: the change is past its code checks and a re-run Review, so Archive is next (the Checks strip still shows their real state). */
 export const hasSynced = (sessions: SessionSummary[]): boolean =>
@@ -755,9 +768,8 @@ export const hasSynced = (sessions: SessionSummary[]): boolean =>
  * checks, when one of them can; otherwise it carries the first reason that one waits.
  */
 export function nextOf(raw: { name: string; text: string; checks?: string[] }, actions: StageAction[]): StageNext {
-  // A check made of several stages is offered by its own name, but can start when one of its stages can.
-  const pair = mergedCheckStages();
-  const named = (raw.checks ?? [raw.name]).flatMap((name) => (name === MERGED_CHECK && pair ? [...pair] : [name]));
+  // A run of several checks can start when one of them can.
+  const named = raw.checks ?? [raw.name];
   const own = actions.filter((action) => named.includes(action.name));
   const enabled = own.some((action) => action.enabled);
   return {
@@ -780,12 +792,10 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
   reviewGate: string | null;
 } {
   const live = sessions.filter((session) => !session.archivedAt);
-  // A change's Change Master thinks about the change; it does not work on a step.
-  const items = live
-    .filter((session) => !(session.kind === 'workspace-master' && !session.openspec?.stage))
-    .map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));
+  // A change's Change Master thinks about the change; it does not work on a step. A Checks session works on each check it runs.
+  const items = stageItemsOf(live.filter((session) => !(session.kind === 'workspace-master' && !session.openspec?.stage)));
   const runs = stageRuns(items);
-  // Checks waiting in a one-by-one run count as busy: the queue will start them.
+  // `queued` is what an older caller still passes; checks no longer wait for each other.
   const busyNames = new Set([...runs.keys(), ...queued]);
   const checks = checkStageNames(stages);
   const latest = latestStageSessions(sessions.map((session) => ({

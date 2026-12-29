@@ -320,9 +320,9 @@ export interface OpenSpecSessionTag {
    * stage with different subjects are different things: neither replaces the other.
    */
   subject?: string;
+  /** A Checks session (ADR-0088): the checks its parallel run covers, by name. */
+  checks?: string[];
 }
-
-/** Why a stage would repeat work: its step is done, or earlier sessions of it exist. */
 export interface StageFollowUp {
   done: boolean;
   sessions: number;
@@ -425,6 +425,8 @@ export interface StageStartInput {
   subject?: string;
   /** false: send the full prompt even when the stage already ran. */
   followUp?: boolean;
+  /** A Checks start (ADR-0088): the checks its parallel run covers, by name; absent = the one stage started. */
+  checks?: string[];
 }
 
 export interface StageInfo {
@@ -557,12 +559,14 @@ export interface CheckState {
   icon: string | null;
   run: CheckRun;
   /**
-   * A check made of several stages (the merged Code quality + Code review run): the stage names it runs, in order. Absent
-   * for a check that is one stage.
+   * Engines before ADR-0088 ran Code quality and Code review as one merged check: the stage names it ran, in order.
+   * Kept for an older engine's answer; current engines show each check on its own row.
    */
   stages?: string[];
   /** How many of `stages` have finished in its current or last run. */
   stagesDone?: number;
+  /** What its last run found (ADR-0088), when it ran in a Checks run: status and counts by severity, and the combined report file in the review folder. */
+  result?: { status: import('./checks.js').CheckStatus; counts: import('./checks.js').CheckCounts; report?: string | null } | null;
   enabled: boolean;
   /** Why it cannot start now, or null. */
   waitText: string | null;
@@ -906,7 +910,7 @@ export interface ChecksReport {
   checks: CheckState[];
   order: string[];
   code: CodeChange[];
-  /** Checks waiting for the one before them, in the order they start (checks never run side by side). */
+  /** Always empty since ADR-0088: the picked checks run side by side in one Checks session, nothing waits. */
   queued: string[];
 }
 
@@ -1224,6 +1228,12 @@ export interface ChangeReviewRun {
   stage: string;
   startedAt: string;
   code: ReviewCodeState[];
+  /** When the check ended, for one check of a parallel Checks run (ADR-0088); absent on a stage session's record. */
+  endedAt?: string;
+  status?: import('./checks.js').CheckStatus;
+  counts?: import('./checks.js').CheckCounts;
+  /** The combined report the run wrote into the review folder (`checks-YYYYMMDD-HHMM.md`). */
+  report?: string;
 }
 
 /** `GET …/changes/:change/reviews`: the review folder and its documents, newest first. */
@@ -2869,6 +2879,23 @@ export interface ApproachRunResult {
   apply?: ApproachApplyOutcome;
 }
 
+/** One check of a `check-run` item. */
+export interface CheckRunEntry {
+  id: string;
+  name: string;
+  icon: string;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+  /** Its sub-agent session, once started. */
+  childId?: string;
+  status?: import('./checks.js').CheckStatus;
+  counts?: import('./checks.js').CheckCounts;
+  /** Its one-line summary, once it answered. */
+  summary?: string;
+  costUsd?: number;
+}
+
+export type CheckRunTimelineItem = Extract<TimelineItem, { kind: 'check-run' }>;
+
 export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; /** It joined a running turn: the agent's first reply after it answers it, even when more work follows. */ midTask?: boolean; }
   | {
@@ -2918,6 +2945,26 @@ export type TimelineItem =
       tokensIn?: number;
       tokensOut?: number;
       result?: ApproachRunResult;
+      error?: string;
+    }
+  /**
+   * A parallel checks run (`run_checks`, ADR-0088): each picked check as a read-only sub-agent, live, then one combined
+   * report. Persisted like any other timeline item; updates in place via `timeline.item` events.
+   */
+  | {
+      kind: 'check-run';
+      id: string;
+      at: string;
+      runId: string;
+      /** What was checked: a change name, a branch, "uncommitted changes". */
+      label: string;
+      state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+      checks: CheckRunEntry[];
+      startedAt: string;
+      endedAt?: string;
+      costUsd?: number;
+      /** Where the combined report went: a Workspace artifact, or a file (an OpenSpec change's review folder). */
+      report?: { artifactId?: string; path?: string; name?: string; title?: string };
       error?: string;
     }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
@@ -3967,5 +4014,6 @@ export * from './feedback.js';
 export * from './releases.js';
 export * from './settings-defaults.js';
 export * from './orchestrationPatterns.js';
+export * from './checks.js';
 
 export type { DesktopHeadlessBridge, DesktopHeadlessProgress, HeadlessSendOptions } from './headless-desktop.js';

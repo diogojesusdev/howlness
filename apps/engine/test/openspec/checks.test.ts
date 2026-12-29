@@ -2,25 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SessionSummary } from '@howlness/protocol';
+import type { ChangeReviewRun, SessionSummary } from '@howlness/protocol';
 import {
   actionRunState,
-  MERGED_CHECK,
   supersededSessions,
   CHANGE_SLACK_MS,
   CODE_CHECKS,
   checkNames,
   checksToRun,
-  checksToStart,
   checkStates,
-  displayedChecks,
+  lastCheckRuns,
   lastFinishedRuns,
   branchOfStatus,
-  moveCheck,
-  orderChecks,
   readCodeChange,
 } from '../../src/features/openspec/checks.js';
-import { STAGES, type StageChange } from '../../src/features/openspec/stages.js';
+import { CHECKS_STAGE, STAGES, type StageChange } from '../../src/features/openspec/stages.js';
 import { tempDir } from '../helpers/tmp.js';
 
 const T0 = Date.parse('2026-12-08T10:00:00Z');
@@ -34,9 +30,9 @@ const applying: StageChange = { name: 'c', step: 3, tasks: { done: 1, total: 4 }
 
 describe('check names', () => {
   it('come from the stages flagged as checks, in stage order', () => {
-    expect(CODE_CHECKS).toEqual(['E2E Validation', 'Code review', 'Code quality']);
+    expect(CODE_CHECKS).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality']);
     // A custom check stage (Phase 4) joins by setting the flag.
-    expect(checkNames([...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }])).toEqual(['E2E Validation', 'Code review', 'Code quality', 'SonarQube']);
+    expect(checkNames([...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }])).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube']);
   });
 });
 
@@ -100,8 +96,10 @@ describe('lastFinishedRuns', () => {
 });
 
 describe('checkStates', () => {
-  const pair = ['Code quality', 'Code review'];
   const iso = (ms: number) => new Date(ms).toISOString();
+  const record = (stage: string, endedAt: number, extra: Partial<ChangeReviewRun> = {}): ChangeReviewRun => ({
+    sessionId: 'k', stage, startedAt: iso(endedAt - 60_000), endedAt: iso(endedAt), code: [], status: 'findings', counts: { high: 1, medium: 0, low: 2 }, report: 'checks-20261208-1000.md', ...extra,
+  });
 
   it('is empty until there is code to check, and once the change is archived', () => {
     expect(checkStates({ ...applying, step: 2 }, [])).toEqual([]);
@@ -109,76 +107,54 @@ describe('checkStates', () => {
     expect(checkStates(null, [])).toEqual([]);
   });
 
-  it('offers one check for both code stages, quality first, after E2E Validation as its own row', () => {
+  it('has one row per check in stage order, each never run and able to start', () => {
     const checks = checkStates(applying, []);
-    expect(checks.map((check) => check.name)).toEqual(['E2E Validation', MERGED_CHECK]);
-    expect(checks[0]).toMatchObject({ name: 'E2E Validation', icon: '🧪', run: { kind: 'never' }, enabled: true, running: null });
-    expect(checks[0]!.stages).toBeUndefined();
-    expect(checks[1]).toMatchObject({ name: 'Code Review', icon: '🔍✨', stages: pair, stagesDone: 0, run: { kind: 'never' }, enabled: true, running: null });
+    expect(checks.map((check) => check.name)).toEqual(CODE_CHECKS);
+    expect(checks[0]).toMatchObject({ name: 'E2E Validation', icon: '🧪', run: { kind: 'never' }, result: null, enabled: true, running: null });
+    expect(checks.find((check) => check.name === 'Code security')).toMatchObject({ icon: '🛡️', enabled: true });
   });
 
-  it('is one operation: what the fixer changed inside it does not make its review stale', () => {
-    const operation = { id: 'op', startedAt: iso(T0), endedAt: iso(T0 + 120_000), stages: pair, done: [...pair] };
-    const sessions = [
-      session('cq', 'Code quality', 'idle', T0 + 100_000, { lastTurnEndedAt: iso(T0 + 100_000) }),
-      session('cr', 'Code review', 'idle', T0 + 120_000, { lastTurnEndedAt: iso(T0 + 120_000) }),
-    ];
-    // The fixer wrote code at T0+60s, inside the operation: the pair stays fresh and the review's session is the result.
-    const inside = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [operation]);
-    expect(inside.map((check) => check.name)).toEqual(['E2E Validation', MERGED_CHECK]);
-    expect(inside[1]!.run).toMatchObject({ kind: 'fresh', sessionId: 'cr' });
-    expect(inside[1]!.stagesDone).toBe(2);
-    // A code change after the operation finished marks the whole check out of date.
-    const later = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 180_000 }], [], CODE_CHECKS, STAGES, [], [operation]);
-    expect(later[1]!.run).toMatchObject({ kind: 'stale', sources: ['repo'], sessionId: 'cr' });
+  it('reads each check of a Checks run from its record: when it ended and what it found', () => {
+    const records = [record('Code review', T0), record('Code security', T0, { status: 'pass', counts: { high: 0, medium: 0, low: 0 } })];
+    const sessions = [session('k', CHECKS_STAGE, 'idle', T0, { lastTurnEndedAt: iso(T0), openspec: { change: 'c', stage: CHECKS_STAGE, checks: ['Code review', 'Code security'] } })];
+    const checks = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 - 1000 }], CODE_CHECKS, STAGES, records);
+    const by = (name: string) => checks.find((check) => check.name === name)!;
+    expect(by('Code review')).toMatchObject({ run: { kind: 'fresh', sessionId: 'k' }, result: { status: 'findings', counts: { high: 1, medium: 0, low: 2 }, report: 'checks-20261208-1000.md' } });
+    expect(by('Code security').result).toMatchObject({ status: 'pass' });
+    expect(by('Code quality')).toMatchObject({ run: { kind: 'never' }, result: null });
+    // Code written after the run makes the check out of date; its last result stays on the row.
+    const later = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + CHANGE_SLACK_MS + 1 }], CODE_CHECKS, STAGES, records);
+    expect(later.find((check) => check.name === 'Code review')).toMatchObject({ run: { kind: 'stale', sources: ['repo'] }, result: { status: 'findings' } });
   });
 
-  it('does not read an operation that ended without both halves as an up-to-date run', () => {
-    // The fixer was stopped before the review started: the operation closed early and is no run to judge the pair by.
-    const operation = { id: 'op', startedAt: iso(T0 + 200_000), endedAt: iso(T0 + 260_000), stages: pair, done: [] as string[] };
-    const sessions = [
-      session('cq', 'Code quality', 'interrupted', T0 + 260_000, { lastTurnEndedAt: iso(T0 + 260_000) }),
-      session('cr', 'Code review', 'idle', T0, { lastTurnEndedAt: iso(T0), archivedAt: iso(T0 + 200_000) }),
-    ];
-    const mergedOf = (checks: ReturnType<typeof checkStates>) => checks.find((check) => check.name === MERGED_CHECK)!;
-    const row = mergedOf(checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [operation]));
-    expect(row.run).toMatchObject({ kind: 'stale', at: iso(T0), sessionId: 'cr', sources: ['repo'] });
-    expect(row.stagesDone).toBe(1);
-    // An operation that ran both halves but ended early (the review was refused) is read the same way.
-    const partial = { ...operation, done: ['Code quality'] };
-    const second = mergedOf(checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [partial]));
-    expect(second.run).toMatchObject({ kind: 'stale', at: iso(T0), sessionId: 'cr' });
+  it('does not count a check that failed or was stopped as a run, but still shows what happened', () => {
+    const records = [record('Code review', T0, { status: 'failed', counts: { high: 0, medium: 0, low: 0 } })];
+    const [row] = checkStates(applying, [], [], ['Code review'], STAGES, records);
+    expect(row).toMatchObject({ run: { kind: 'never' }, result: { status: 'failed' } });
   });
 
-  it('falls back to the later of two separate runs when the change has no operation record', () => {
-    const sessions = [
-      session('cq', 'Code quality', 'idle', T0, { lastTurnEndedAt: iso(T0) }),
-      session('cr', 'Code review', 'idle', T0 + 10_000, { lastTurnEndedAt: iso(T0 + 10_000) }),
-    ];
-    const checks = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 5000 }]);
-    const merged = checks.find((check) => check.name === MERGED_CHECK)!;
-    expect(merged.run).toMatchObject({ kind: 'fresh', sessionId: 'cr' });
-    expect(merged.stagesDone).toBe(2);
+  it('takes the newer of a stage session from before and a Checks run', () => {
+    const sessions = [session('cr', 'Code review', 'idle', T0, { lastTurnEndedAt: iso(T0) })];
+    expect(lastCheckRuns(sessions, [record('Code review', T0 + 5000)]).get('Code review')).toEqual({ at: T0 + 5000, sessionId: 'k' });
+    expect(lastCheckRuns(sessions, [record('Code review', T0 - 5000)]).get('Code review')).toEqual({ at: T0, sessionId: 'cr' });
   });
 
-  it('shows the half that is running, counts the halves of the operation and cannot start again', () => {
-    const operation = { id: 'op', startedAt: iso(T0), endedAt: null, stages: pair, done: ['Code quality'] };
-    const [e2e, row] = checkStates(applying, [session('cr', 'Code review', 'running', T0 + 10_000)], [], [], CODE_CHECKS, STAGES, [], [operation]);
-    expect(e2e!.name).toBe('E2E Validation');
-    expect(row).toMatchObject({ enabled: false, stagesDone: 1, running: { sessionId: 'cr', state: 'running' } });
-    expect(row!.waitText).toContain('running');
-    // E2E Validation waits for the running check too: the checks run one at a time.
-    expect(e2e).toMatchObject({ enabled: false, waitText: expect.stringContaining('waits until Code review finishes') });
-    // Waiting for the user counts as running, so the strip says so instead of starting another one.
-    const waiting = checkStates(applying, [session('cq', 'Code quality', 'needs', T0)]).find((check) => check.name === MERGED_CHECK);
-    expect(waiting).toMatchObject({ enabled: false, running: { sessionId: 'cq', state: 'needs' } });
+  it('marks the checks a live Checks session runs as running, and lets the others start beside it', () => {
+    const live = session('k', CHECKS_STAGE, 'running', T0, { openspec: { change: 'c', stage: CHECKS_STAGE, checks: ['Code review'] } });
+    const checks = checkStates(applying, [live]);
+    expect(checks.find((check) => check.name === 'Code review')).toMatchObject({ enabled: false, running: { sessionId: 'k', state: 'running' }, waitText: 'Code review is already running' });
+    expect(checks.find((check) => check.name === 'Code security')).toMatchObject({ enabled: true, running: null });
+    expect(checksToRun(checks).map((check) => check.name)).toEqual(['E2E Validation', 'Code security', 'Code quality']);
+    // Waiting for the user counts as running.
+    const asking = checkStates(applying, [{ ...live, state: 'needs', hasQuestions: true }]);
+    expect(asking.find((check) => check.name === 'Code review')!.running).toEqual({ sessionId: 'k', state: 'needs' });
   });
 
-  it('keeps a custom check stage as its own row beside the merged one', () => {
+  it('keeps a custom check stage as its own row', () => {
     const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
-    const checks = checkStates(applying, [session('sq1', 'SonarQube', 'idle', T0, { lastTurnEndedAt: iso(T0) })], [], [], checkNames(stages), stages);
-    expect(checks.map((check) => check.name)).toEqual(['E2E Validation', MERGED_CHECK, 'SonarQube']);
-    expect(checks[2]).toMatchObject({ run: { kind: 'fresh', sessionId: 'sq1' } });
+    const checks = checkStates(applying, [session('sq1', 'SonarQube', 'idle', T0, { lastTurnEndedAt: iso(T0) })], [], checkNames(stages), stages);
+    expect(checks.map((check) => check.name)).toEqual([...CODE_CHECKS, 'SonarQube']);
+    expect(checks.at(-1)).toMatchObject({ run: { kind: 'fresh', sessionId: 'sq1' } });
   });
 });
 
@@ -213,73 +189,6 @@ describe('supersededSessions', () => {
     expect(supersededSessions(sessions, 'c', ['Runbook'], 'K8s env · planning-ui')).toEqual(['k8s-ui']);
     // A stage run with no subject (the plain stage start) leaves subject-carrying runs alone.
     expect(supersededSessions(sessions, 'c', ['Runbook'])).toEqual([]);
-  });
-});
-
-describe('orderChecks and moveCheck', () => {
-  it('drops unknown and repeated names and appends missing checks in stage order', () => {
-    expect(orderChecks(undefined)).toEqual(['E2E Validation', 'Code review', 'Code quality']);
-    expect(orderChecks(['Code quality', 'Code quality', 'Lint'])).toEqual(['Code quality', 'E2E Validation', 'Code review']);
-    expect(orderChecks('nope')).toEqual(['E2E Validation', 'Code review', 'Code quality']);
-  });
-
-  it('moves a check up or down and stays inside the list', () => {
-    expect(moveCheck([], 'Code quality', -1)).toEqual(['E2E Validation', 'Code quality', 'Code review']);
-    expect(moveCheck([], 'Code review', -1)).toEqual(['Code review', 'E2E Validation', 'Code quality']);
-    expect(moveCheck(['Code quality'], 'Code quality', 1)).toEqual(['E2E Validation', 'Code quality', 'Code review']);
-    expect(moveCheck([], 'Missing', 1)).toEqual(['E2E Validation', 'Code review', 'Code quality']);
-  });
-});
-
-describe('displayed checks and the merged row', () => {
-  const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
-  const names = checkNames(stages);
-
-  it('collapses the merged pair into one row where the first of its stages stands', () => {
-    expect(displayedChecks([], CODE_CHECKS)).toEqual(['E2E Validation', MERGED_CHECK]);
-    expect(displayedChecks([], names, stages)).toEqual(['E2E Validation', MERGED_CHECK, 'SonarQube']);
-    expect(displayedChecks(['SonarQube', 'Code quality'], names, stages)).toEqual(['SonarQube', MERGED_CHECK, 'E2E Validation']);
-  });
-
-  it('reads a saved order holding the merged check name as its two stages, quality first', () => {
-    expect(orderChecks(['SonarQube', MERGED_CHECK, 'E2E Validation'], names)).toEqual(['SonarQube', 'Code quality', 'Code review', 'E2E Validation']);
-    expect(orderChecks(['SonarQube', 'Code review & quality', 'E2E Validation'], names)).toEqual(['SonarQube', 'Code quality', 'Code review', 'E2E Validation']);
-    // Without both stages in this folder there is no merged check: the name is unknown and dropped.
-    expect(orderChecks([MERGED_CHECK, 'SonarQube'], ['E2E Validation', 'SonarQube'])).toEqual(['SonarQube', 'E2E Validation']);
-  });
-
-  it('resolves the orders a row move saves to the rows the strip drew', () => {
-    const rows = (order: string[]) => checkStates(applying, [], [], order, names, stages).map((check) => check.name);
-    expect(rows([])).toEqual(['E2E Validation', MERGED_CHECK, 'SonarQube']);
-    // The merged row moved up: the pair sits where the row is, quality first.
-    expect(rows(['Code quality', 'Code review', 'E2E Validation', 'SonarQube'])).toEqual([MERGED_CHECK, 'E2E Validation', 'SonarQube']);
-    // The merged row moved down, or SonarQube moved up past it: the pair stands last, still one row.
-    expect(rows(['E2E Validation', 'SonarQube', 'Code quality', 'Code review'])).toEqual(['E2E Validation', 'SonarQube', MERGED_CHECK]);
-    // A saved order holding the merged check's own name lands the row the same way.
-    expect(rows([MERGED_CHECK, 'E2E Validation', 'SonarQube'])).toEqual([MERGED_CHECK, 'E2E Validation', 'SonarQube']);
-    expect(rows(['SonarQube', MERGED_CHECK])).toEqual(['SonarQube', MERGED_CHECK, 'E2E Validation']);
-  });
-});
-
-describe('checksToStart', () => {
-  const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
-  const names = checkNames(stages);
-
-  it('starts the merged check as its pair, quality first, beside the other picked checks in the strip order', () => {
-    expect(checksToStart([], [MERGED_CHECK, 'SonarQube'], names, stages)).toEqual(['Code quality', 'Code review', 'SonarQube']);
-    expect(checksToStart(['SonarQube'], [MERGED_CHECK, 'SonarQube'], names, stages)).toEqual(['SonarQube', 'Code quality', 'Code review']);
-    expect(checksToStart([], [MERGED_CHECK], names, stages)).toEqual(['Code quality', 'Code review']);
-    expect(checksToStart([], ['SonarQube', MERGED_CHECK, 'E2E Validation'], names, stages)).toEqual(['E2E Validation', 'Code quality', 'Code review', 'SonarQube']);
-  });
-
-  it('keeps a half picked by its own stage name on its own, in the saved order', () => {
-    expect(checksToStart([], ['Code review', 'Code quality'], names, stages)).toEqual(['Code review', 'Code quality']);
-    expect(checksToStart(['Code quality'], ['Code review', 'Code quality'], names, stages)).toEqual(['Code quality', 'Code review']);
-    expect(checksToStart([], ['Code quality', 'SonarQube'], names, stages)).toEqual(['Code quality', 'SonarQube']);
-  });
-
-  it('takes the legacy merged name as the merged check', () => {
-    expect(checksToStart([], ['Code review & quality', 'SonarQube'], names, stages)).toEqual(['Code quality', 'Code review', 'SonarQube']);
   });
 });
 

@@ -386,6 +386,22 @@ export const BUILTIN_PRESETS: Preset[] = [
       + INSTRUCTIONS_ARE_BINDING,
   },
   {
+    // Not offered to pick: what each check of a parallel checks run (`run_checks`, ADR-0088) and the Checks session that
+    // starts them run on. It reports and never fixes: the report is handed to a persona session for that.
+    id: 'checker',
+    name: 'Checker',
+    description: 'Runs read-only checks on code (review, quality, security, E2E) and reports findings; changes nothing.',
+    builtin: true,
+    hidden: true,
+    color: '#e0af68',
+    excludeTools: ['edit', 'write', 'apply_patch', 'multiedit', 'patch', 'delete', 'move'],
+    systemPromptAppend:
+      'You check code and report; you change nothing. Read the real files, run read-only commands (git, builds, tests, linters, '
+      + 'type checks, audits) and report what you find with file:line and a concrete fix. Do not edit, create, move or delete files, '
+      + 'do not stage, commit or push, and stop any server you start before you answer. Report only what you confirmed in the code. '
+      + INSTRUCTIONS_ARE_BINDING,
+  },
+  {
     // Not offered to pick: what a hook that may not change anything, and a read-only sub-agent, run on. The one preset
     // that is a gate rather than a default, because those callers promise read-only.
     id: 'read-only',

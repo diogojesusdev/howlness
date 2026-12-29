@@ -34,7 +34,7 @@ describe('shipped stages (5.4)', () => {
   it('runs SonarQube by default as a check of the Checks strip, and an explicit off switches it off for good', () => {
     const settings = fakeGlobalSettings();
     const state = new OpenSpecState({ dir: () => path.join(dir, 'state-a'), settings });
-    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code quality', 'SonarQube']);
+    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube']);
     expect(state.shipped()[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: true, defaultOn: true, replaced: false, check: true }));
 
     const def = stageByName('SonarQube', state.stages())!;
@@ -125,12 +125,12 @@ describe('shipped stages (5.2): Local env and K8s env', () => {
     expect(stageByName('Local env', state.stages())).toMatchObject({ kind: 'extra', step: 'Apply', branch: true });
     expect(stageByName('K8s env', state.stages())).toMatchObject({ kind: 'extra', mcp: ['kubernetes'] });
     expect(stageByName('Local env', state.stages())!.mcp).toBeUndefined();
-    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code quality', 'SonarQube']);
+    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube']);
     // Each can be switched off app-wide; the env stages are not checks, so the Checks strip keeps only SonarQube.
     state.setShipped('Local env', false);
     state.setShipped('K8s env', false);
     expect(stageByName('Local env', state.stages())).toBeNull();
     expect(stageByName('K8s env', state.stages())).toBeNull();
-    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code quality', 'SonarQube']);
+    expect(checkNames(state)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube']);
   });
 });
