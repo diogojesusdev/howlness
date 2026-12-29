@@ -1,4 +1,5 @@
-import type { SessionPlan, TimelineItem } from '@howlness/protocol';
+import path from 'node:path';
+import type { SessionPlan, SkillUse, TimelineItem } from '@howlness/protocol';
 import { authorOf, oneLine, transcriptText } from './coordination.js';
 import { filesTouched } from './handoff.js';
 import { describePlan } from './plan.js';
@@ -31,8 +32,14 @@ export function previousConversation(input: {
   of?: string | null;
   /** The session's plan, for a rollover: the goal and todos are what keeps the new context on course. */
   plan?: SessionPlan;
+  /** For a rollover: the session's skill history and picked skills, and its folder, so what it had loaded can be named again. */
+  skillUses?: SkillUse[];
+  pickedSkills?: string[];
+  cwd?: string;
 }): string {
-  if (input.reason === 'rollover') return rolloverRecap({ id: input.id, items: input.items, plan: input.plan, readsTranscript: input.readsTranscript });
+  if (input.reason === 'rollover') {
+    return rolloverRecap({ id: input.id, items: input.items, plan: input.plan, readsTranscript: input.readsTranscript, skillUses: input.skillUses, pickedSkills: input.pickedSkills, cwd: input.cwd });
+  }
   const recap = transcriptText(input.items, { limit: 40 });
   const more = input.readsTranscript ? ` (read_session with session_id ${input.id} and part=transcript reads earlier items)` : '';
   const main = input.reason === 'side' && input.of && input.readsTranscript
@@ -49,6 +56,60 @@ const ROLLOVER_USER_MAX = 1500;
 const ROLLOVER_ASSISTANT_MAX = 2000;
 export const ROLLOVER_TURNS_MAX = 14_000;
 const ROLLOVER_FILES_MAX = 30;
+const ROLLOVER_DOCS_MAX = 15;
+const ROLLOVER_SKILLS_MAX = 10;
+
+const READ_TOOL = /^(read|view|cat|read_file|read_text_file|open_file)$/i;
+const SKILL_FILE = /(^|\/)SKILL\.md$/i;
+
+const toolPath = (item: Extract<TimelineItem, { kind: 'tool' }>): string => {
+  const args = (item.args ?? {}) as Record<string, unknown>;
+  for (const key of ['path', 'file_path', 'filePath', 'file', 'target']) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().replace(/\\/g, '/');
+  }
+  return '';
+};
+
+/**
+ * Skills the agent loaded earlier in the chat, which a fresh context no longer has: those in the skill history, plus
+ * `skill` tool calls and `SKILL.md` reads in the thread (the Copilot CLI's skill use is not in the history). A skill
+ * picked for the session is left out, because every prompt already carries its text.
+ */
+function skillsLoaded(items: TimelineItem[], uses: SkillUse[] | undefined, picked: string[] | undefined): string[] {
+  const names = new Set<string>();
+  for (const use of uses ?? []) names.add(use.name);
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.ok === false) continue;
+    if (/^skill$/i.test(item.name)) {
+      const args = (item.args ?? {}) as Record<string, unknown>;
+      const name = args.skill ?? args.name;
+      if (typeof name === 'string' && name.trim()) names.add(name.trim());
+    } else if (READ_TOOL.test(item.name)) {
+      const file = toolPath(item);
+      if (SKILL_FILE.test(file)) names.add(file.split('/').slice(-2, -1)[0] ?? '');
+    }
+  }
+  for (const name of picked ?? []) names.delete(name);
+  names.delete('');
+  return [...names];
+}
+
+/** Docs the agent read earlier (markdown, `*.instructions.md`, anything under `docs/` or `openspec/`), paths only, latest last. */
+function referenceDocsRead(items: TimelineItem[], cwd: string | undefined): string[] {
+  const seen = new Set<string>();
+  const root = cwd ? cwd.replace(/\\/g, '/').replace(/\/$/, '') : '';
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.ok === false || !READ_TOOL.test(item.name)) continue;
+    const file = toolPath(item);
+    if (!file || SKILL_FILE.test(file) || /(^|\/)node_modules\//.test(file)) continue;
+    if (!/\.mdx?$/i.test(file) && !/(^|\/)(docs|openspec)\//.test(file)) continue;
+    const shown = root && file.toLowerCase().startsWith(`${root.toLowerCase()}/`) ? path.posix.normalize(file.slice(root.length + 1)) : file;
+    seen.delete(shown);
+    seen.add(shown);
+  }
+  return [...seen];
+}
 
 const clip = (value: string, max: number): string => {
   const text = value.trim();
@@ -96,7 +157,7 @@ function conversationTurns(items: TimelineItem[]): string[][] {
  * it is older than the window), and the files the agent wrote, then the latest turns. Tool calls and outputs, and
  * howlness's own reminders, are left out; `read_session` reads them on demand.
  */
-export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?: SessionPlan; readsTranscript: boolean }): string {
+export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?: SessionPlan; readsTranscript: boolean; skillUses?: SkillUse[]; pickedSkills?: string[]; cwd?: string }): string {
   const turns = conversationTurns(input.items);
   const window = turns.slice(-ROLLOVER_TURNS);
   const sections: string[] = [];
@@ -110,6 +171,15 @@ export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?:
   if (files.length) {
     const shown = files.slice(-ROLLOVER_FILES_MAX);
     sections.push(`Files edited or created so far${files.length > shown.length ? ` (the latest ${shown.length} of ${files.length})` : ''}:\n${shown.map((file) => `- ${file}`).join('\n')}`);
+  }
+  const docs = referenceDocsRead(input.items, input.cwd);
+  if (docs.length) {
+    const shown = docs.slice(-ROLLOVER_DOCS_MAX);
+    sections.push(`Reference docs read earlier (paths only; read again what you still need):\n${shown.map((file) => `- ${file}`).join('\n')}`);
+  }
+  const skills = skillsLoaded(input.items, input.skillUses, input.pickedSkills);
+  if (skills.length) {
+    sections.push(`Skills loaded earlier, whose instructions are not in this context: ${skills.slice(-ROLLOVER_SKILLS_MAX).join(', ')}. Load again any that still apply (the skill tool, or its SKILL.md) before editing.`);
   }
   let kept = window.map((turn) => turn.join('\n'));
   while (kept.length > 1 && kept.join('\n\n').length > ROLLOVER_TURNS_MAX) kept = kept.slice(1);

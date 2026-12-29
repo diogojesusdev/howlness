@@ -5027,7 +5027,7 @@ export class SessionHost {
       record.copilotPersona = persona.id;
       if (record.copilotRecap) {
         const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
-        prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: mcp, of: record.sideOf, plan: live.meta.plan }) + prompt;
+        prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: mcp, of: record.sideOf, plan: live.meta.plan, ...this.#recapSkills(record) }) + prompt;
         record.copilotRecap = false;
         record.copilotRecapReason = null;
         record.copilotRewound = false;
@@ -5041,7 +5041,7 @@ export class SessionHost {
       // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
       // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
       const reason = record.piRecapReason ?? 'switch';
-      prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: true, of: record.sideOf, plan: live.meta.plan }) + prompt;
+      prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: true, of: record.sideOf, plan: live.meta.plan, ...this.#recapSkills(record) }) + prompt;
       record.piRecap = false;
       record.piRecapReason = null;
       this.#save();
@@ -5893,6 +5893,11 @@ export class SessionHost {
     return items;
   }
 
+  /** What a rollover recap needs to name what the thread had loaded: the skill history, the skills every prompt re-sends, and the folder. */
+  #recapSkills(record: SessionRecord): { skillUses?: SkillUse[]; pickedSkills?: string[]; cwd?: string } {
+    return { skillUses: record.skillUses, pickedSkills: record.skills, cwd: record.cwd };
+  }
+
   /**
    * Smart compact (ADR-0088): before a prompt, when the session is large and its prompt cache has gone cold (a lead also
    * when the context is simply big), the model's conversation starts over. Nothing is summarised by a model: the next
@@ -5927,6 +5932,8 @@ export class SessionHost {
     live.lastWorkspace = undefined;
     live.lastApprovals = undefined;
     live.promptsSinceGuidance = 0;
+    // The fresh thread never saw an earlier mode, so the next prompt announces the current one as if it were the first.
+    record.modeAnnounced = undefined;
     record.updatedAt = nowIso();
     const item: TimelineItem = { kind: 'compaction', id: timelineItemId('c'), at: nowIso(), rollover: true };
     this.#timeline.append(record.id, item);

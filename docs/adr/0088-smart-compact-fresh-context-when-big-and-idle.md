@@ -33,11 +33,19 @@ The new context starts from a **conversation-only recap** (`rolloverRecap`), sen
 1. the **goal and plan** (`describePlan`) when there is one;
 2. the user's **opening request**, pinned, when it is older than the window (capped at 1,200 characters);
 3. the **files edited or created** so far;
-4. the **latest 6 turns** word for word, oldest first, each clipped and the whole capped so a pasted giant cannot re-bloat the
+4. the **reference docs read** earlier, as paths only (markdown files, `*.instructions.md`, anything under `docs/` or
+   `openspec/`; the latest 15, never their contents), so the model knows which ADRs, specs or convention files it relied on;
+5. the **skills loaded earlier** (from the skill history and `skill` tool calls or `SKILL.md` reads in the thread), minus the
+   ones picked for the session, whose text every prompt already carries, with one line telling the model to load again any
+   that still apply before editing;
+6. the **latest 6 turns** word for word, oldest first, each clipped and the whole capped so a pasted giant cannot re-bloat the
    context;
-5. a `read_session(session_id, part="transcript")` pointer when the model has that tool.
+7. a `read_session(session_id, part="transcript")` pointer when the model has that tool.
 
-Tool calls and their output, and howlness's own internal reminders, are left out of the recap.
+Tool calls and their output, and howlness's own internal reminders, are left out of the recap. The rollover also clears the
+session's "mode announced" mark, so the fresh thread gets the mode text as a first announcement and not as a change from a mode
+it never saw. (The mode text was already sent on every turn, so this only avoids a stale "earlier mode instructions no longer
+apply" line.)
 
 The user's thread is **unchanged**: every message stays, and one quiet divider (`— fresh context started —`, a `compaction`
 item flagged `rollover`) marks the point. It does not count in the session's `compactions` metric, which stays the number of
@@ -72,5 +80,7 @@ one.
 - The thresholds are constants in `apps/engine/src/rollover.ts`; changing them is a small edit, but changing who is excluded
   or what the recap carries needs this ADR revisited.
 - `compactions` counts only model-context compactions; the number of rollovers is the number of dividers in the thread.
+- The skill and doc lists name what was loaded; they do not carry it. Skill text comes back only if the model loads it again
+  (a later change can re-send pinned skills verbatim).
 - Real Copilot and PI backends have not been exercised for this yet beyond fakes; the first rollovers on a real session
   deserve a look.

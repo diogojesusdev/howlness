@@ -123,6 +123,25 @@ describe('Smart compact before a prompt', () => {
     expect(dividers(r)).toBe(0);
   }, 30_000);
 
+  it('re-announces the mode and names the skills and reference docs the old context had loaded', async () => {
+    const r = await rig();
+    const at = new Date().toISOString();
+    r.record.skills = ['picked-one'];
+    r.record.skillUses = [{ at, name: 'picked-one', how: 'picked' }, { at, name: 'conventions', how: 'read' }];
+    r.record.modeAnnounced = 'autopilot';
+    r.timeline.append(r.record.id, { kind: 'tool', id: 't1', at, callId: 'c1', name: 'view', title: 'view', args: { path: `${dataDir}\\docs\\adr\\0001-queue.md` }, resultText: 'SECRET-DOC-BODY', ok: true });
+    r.goCold(120_000, 11 * 60_000);
+    await r.send('Add CSV output.');
+    expect(r.opened).toHaveLength(2);
+    expect(r.record.modeAnnounced).toBe(r.record.mode ?? 'normal');
+    expect(r.prompts[1]).not.toContain('Earlier mode instructions no longer apply');
+    expect(r.prompts[1]).toContain('Skills loaded earlier');
+    expect(r.prompts[1]).toContain('conventions');
+    expect(r.prompts[1]).toContain('- docs/adr/0001-queue.md');
+    expect(r.prompts[1]).not.toContain('SECRET-DOC-BODY');
+    expect(r.prompts[1]).not.toMatch(/Skills loaded earlier[^\n]*picked-one/);
+  }, 30_000);
+
   it('does nothing when switched off, and switches back on', async () => {
     const r = await rig();
     const off = await r.host.configure(r.record.id, { smartCompact: false });

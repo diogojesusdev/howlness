@@ -94,4 +94,48 @@ describe('the recap of a rollover', () => {
     expect(block).toContain('(cut, 50000 characters)');
     expect(block.length).toBeLessThan(ROLLOVER_TURNS_MAX + ROLLOVER_OPENING_MAX + 3000);
   });
+
+  it('lists the docs it read as paths only, newest last, capped, without skill files or source files', () => {
+    const items: TimelineItem[] = [user(1, 'Start')];
+    for (let n = 1; n <= 20; n += 1) items.push(tool(n, 'view', { path: `C:\\repo\\docs\\adr\\${String(n).padStart(4, '0')}-x.md` }, 'DOC-BODY'));
+    items.push(
+      tool(30, 'read', { file_path: 'C:\\repo\\.github\\instructions\\ts.instructions.md' }, 'DOC-BODY'),
+      tool(31, 'read', { path: 'openspec/changes/a/spec' }, 'DOC-BODY'),
+      tool(32, 'read', { path: '.claude/skills/ui/SKILL.md' }, 'DOC-BODY'),
+      tool(33, 'read', { path: 'src/app.ts' }, 'DOC-BODY'),
+      tool(34, 'edit', { path: 'docs/edited.md' }, 'ok'),
+      reply(1),
+    );
+    const block = previousConversation({ id: 's1', items, reason: 'rollover', readsTranscript: true, cwd: 'C:\\repo' });
+    const listed = block.split('Reference docs read earlier')[1]!.split('\n\n')[0]!.split('\n').filter((line) => line.startsWith('- '));
+    expect(listed).toHaveLength(15);
+    expect(listed.slice(-2)).toEqual(['- .github/instructions/ts.instructions.md', '- openspec/changes/a/spec']);
+    expect(listed[0]).toBe('- docs/adr/0008-x.md');
+    expect(block).not.toContain('skills/ui/SKILL.md');
+    expect(block).not.toContain('src/app.ts');
+    expect(listed).not.toContain('- docs/edited.md');
+    expect(block).not.toContain('DOC-BODY');
+    expect(recap([user(1), reply(1)])).not.toContain('Reference docs read');
+  });
+
+  it('names the skills it loaded before, except those every prompt already carries', () => {
+    const items: TimelineItem[] = [
+      user(1),
+      tool(1, 'skill', { skill: 'code-review' }, 'loaded'),
+      tool(2, 'view', { path: '/home/me/.copilot/skills/writing/SKILL.md' }, 'BODY'),
+      tool(3, 'skill', { skill: 'code-review' }, 'loaded'),
+      reply(1),
+    ];
+    const at2 = '2026-12-17T10:00:00.000Z';
+    const block = previousConversation({
+      id: 's1', items, reason: 'rollover', readsTranscript: true,
+      skillUses: [{ at: at2, name: 'ui', how: 'picked' }, { at: at2, name: 'conventions', how: 'read' }, { at: at2, name: 'conventions', how: 'read' }],
+      pickedSkills: ['ui'],
+    });
+    const line = block.split('\n').find((entry) => entry.startsWith('Skills loaded earlier'))!;
+    expect(line).toContain('conventions, code-review, writing.');
+    expect(line).not.toMatch(/\bui\b/);
+    expect(line).toContain('before editing');
+    expect(recap([user(1), reply(1)])).not.toContain('Skills loaded earlier');
+  });
 });
