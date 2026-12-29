@@ -79,9 +79,13 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
     close: () => undefined,
     dispose: () => undefined,
   });
+  const timeline = new TimelineStore();
+  const hub = new EventHub();
+  const notices: Array<{ level: string; text: string }> = [];
+  hub.subscribe((event) => { if (event.type === 'notice') notices.push({ level: event.level, text: event.text }); });
   const host = new SessionHost({
-    hub: new EventHub(),
-    timeline: new TimelineStore(),
+    hub,
+    timeline,
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: {
       get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'auto', denyPatterns: ['forbidden-word', 'git reset --hard'], alwaysAllow: [] } }),
@@ -105,7 +109,7 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
   await created.settled;
   const id = created.record.id;
   const state = () => host.summary(host.records().find((record) => record.id === id)!).state;
-  return { host, id, agentPrompts, checks, state };
+  return { host, id, agentPrompts, checks, state, notices, items: () => timeline.list(id) };
 }
 
 const CANCELLED = 'Operation cancelled by user.';
@@ -138,6 +142,23 @@ describe('the note a refused Copilot call queues', () => {
       { command: 'rm -rf dist ..', answer: 'deny' },
       { command: 'npm run clean', answer: 'allow_once' },
     ]);
+    await r.host.dispose();
+  }, 30_000);
+
+  it('is the howlness note it is, not an agentic hook, and a refused turn is told to the user once', async () => {
+    const r = await rig(async (call, prompt) => {
+      if (prompt.includes('Fix the build.')) {
+        await call('forbidden-word now');
+        await call('rm -rf dist ..');
+        return CANCELLED;
+      }
+    });
+    await r.host.message(r.id, 'Fix the build.', []);
+    await waitFor(() => r.agentPrompts.length >= 3 && r.state() === 'idle');
+    const followUp = r.items().find((item) => item.kind === 'user' && item.text.includes('was refused'));
+    expect(followUp).toMatchObject({ kind: 'user', from: 'app' });
+    expect(r.notices.filter((notice) => notice.level === 'error')).toHaveLength(1);
+    expect(r.notices.filter((notice) => notice.level === 'warn')).toEqual([]);
     await r.host.dispose();
   }, 30_000);
 

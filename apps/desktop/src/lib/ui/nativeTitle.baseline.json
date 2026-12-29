@@ -12,7 +12,6 @@
   "components/Composer.svelte": 2,
   "components/GroupBar.svelte": 1,
   "components/HookEditor.svelte": 2,
-  "components/HookRow.svelte": 3,
   "components/ImagePreview.svelte": 1,
   "components/ImportReview.svelte": 1,
   "components/LaunchedSessions.svelte": 2,

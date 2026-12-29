@@ -4,6 +4,7 @@ import { confirmAction } from './ui/confirm.svelte';
 import { picksFromSession } from './picks';
 import { sessionCreateBody, type SessionCreatePayload } from './sessionCreate';
 import { withBack, type SessionBack } from './sessionBack';
+import { parseRefusalNotice, refusalDetail } from './refusal';
 import type {
   AddressedStatus,
   MessageOrigin,
@@ -128,12 +129,27 @@ const EMPTY_METRICS: SessionMetrics = {
 export interface Toast {
   id: number;
   level: 'info' | 'warn' | 'error';
+  /** The whole message when there is no `title`; otherwise the long form, kept for screen readers and tests. */
   text: string;
+  /** What happened, in a few plain words. With it the toast is a title, an optional detail line and the session. */
+  title?: string;
+  /** One short line under the title: the call that was blocked and why. */
+  detail?: string;
+  /** The session it happened in, named under the message. */
+  session?: string;
+  /** A toast with a key replaces an older one with the same key, so a repeat does not stack. */
+  key?: string;
   /** One button in the message: Undo, for something that was done at once because it can be taken back. */
   action?: ToastAction;
 }
 
 export interface ToastAction { label: string; run: () => void }
+
+/** How long a message that can be acted on or must be read stays; the rest are only noticed. */
+const TOAST_LONG_MS = 16000;
+const TOAST_SHORT_MS = 4500;
+/** What is left after the pointer or focus leaves a toast it was holding. */
+const TOAST_AFTER_HOLD_MS = 5000;
 
 /** Everything the chat view shows for one session, kept so returning to it is instant. */
 interface ChatSnapshot {
@@ -1134,7 +1150,7 @@ export class Store {
         return;
       }
       case 'notice': {
-        this.toast(event.level, event.text);
+        this.#sessionToast(event.level, event.text, event.sessionId);
         return;
       }
       case 'timeline.item': {
@@ -1147,7 +1163,7 @@ export class Store {
         return;
       }
       case 'hook.notify': {
-        this.toast('info', `${event.hook}: ${event.text}`);
+        this.#sessionToast('info', `${event.hook}: ${event.text}`, event.sessionId);
         this.#notify(event.sessionId, `Agentic hook · ${event.hook}`, event.text);
         return;
       }
@@ -3359,18 +3375,64 @@ export class Store {
   // ---------- toasts ----------
 
   toast(level: Toast['level'], text: string, action?: ToastAction): void {
+    this.showToast({ level, text, action });
+  }
+
+  /** A message from a session: it names the session and, when the user is elsewhere, offers to go there. */
+  #sessionToast(level: Toast['level'], text: string, sessionId: string): void {
+    const target = store.session(sessionId) ?? this.session(sessionId);
+    const here = store.tab === 'workspace' && store.sessionId === sessionId;
+    const refusal = level === 'info' ? null : parseRefusalNotice(text);
+    this.showToast({
+      level,
+      text,
+      ...(refusal ? { title: refusal.title, detail: refusalDetail(refusal), key: `refusal:${sessionId}` } : {}),
+      ...(target && !here ? { session: target.title } : {}),
+      action: target && !here
+        ? { label: 'Open session', run: () => { store.tab = 'workspace'; void store.openSessionFromCard(target.scopeId, target.id); } }
+        : undefined,
+    });
+  }
+
+  showToast(spec: Omit<Toast, 'id'>): void {
     // Only the app store's toasts are on screen.
-    if (this.remote) return store.toast(level, text, action);
+    if (this.remote) return store.showToast(spec);
+    const { text, action, key } = spec;
     // One event can be told twice, the second time with more around it: the fuller message replaces the other.
     if (this.toasts.some((toast) => toast.text !== text && toast.text.includes(text) && !action)) return;
     const id = ++this.#toastId;
-    this.toasts = [...this.toasts.filter((toast) => toast.action || !text.includes(toast.text)), { id, level, text, action }];
+    this.toasts = [
+      ...this.toasts.filter((toast) => !(key && toast.key === key) && (toast.action || !text.includes(toast.text))),
+      { ...spec, id },
+    ];
+    for (const gone of this.#toastTimers.keys()) if (!this.toasts.some((toast) => toast.id === gone)) this.#clearToastTimer(gone);
     // A message that can still be acted on stays long enough to read it and decide.
-    setTimeout(() => this.dropToast(id), level === 'error' || action ? 9000 : 4500);
+    this.#startToastTimer(id, spec.level === 'error' || action ? TOAST_LONG_MS : TOAST_SHORT_MS);
+  }
+
+  /** While the pointer or focus is on a toast it stays; it goes a few seconds after they leave. */
+  holdToast(id: number, held: boolean): void {
+    if (this.remote) return store.holdToast(id, held);
+    if (!this.toasts.some((toast) => toast.id === id)) return;
+    if (held) this.#clearToastTimer(id);
+    else this.#startToastTimer(id, TOAST_AFTER_HOLD_MS);
   }
 
   dropToast(id: number): void {
+    this.#clearToastTimer(id);
     this.toasts = this.toasts.filter((toast) => toast.id !== id);
+  }
+
+  #toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  #startToastTimer(id: number, ms: number): void {
+    this.#clearToastTimer(id);
+    this.#toastTimers.set(id, setTimeout(() => this.dropToast(id), ms));
+  }
+
+  #clearToastTimer(id: number): void {
+    clearTimeout(this.#toastTimers.get(id));
+    this.#toastTimers.delete(id);
   }
 }
 

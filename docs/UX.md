@@ -107,6 +107,15 @@ the thing being read get emphasis.
   does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
+- **A refused tool call is told once, in plain words.** The log shows one row in the chapter column ("Auto approval blocked
+  a tool call", then `read env.json — why`), the toast is the same two lines plus the session it came from, and neither
+  carries full paths, backticks or the CLI's own wording (that is one click away under Details). One refused turn is one
+  toast, never a warning and then an error. howlness's own "take another way" follow-up is labelled `howlness`; only a
+  real agentic hook is labelled `Agentic hook`. A hook row is one quiet line (a denied one opens itself, so its way to
+  switch it off stays in view) and opens into a sunken panel.
+- **A toast that comes from a session has an `Open session` button** unless that session is already the one in front.
+  A toast with an error or a button stays 16 s and waits while the pointer or focus is on it (then 5 s more); a plain
+  one stays 4.5 s.
 - **A folded rail section shows the most urgent session inside.** A folded workspace row, Other group, PR reviews group
   or No workspace head carries one `StateMark` for what its sessions add up to: needs (a question, or the permission
   shield when one asks for a tool permission), then failed (an error or an interrupted turn), then running; nothing when

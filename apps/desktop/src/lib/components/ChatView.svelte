@@ -61,6 +61,8 @@ import MessageDetails from './MessageDetails.svelte';
 import { isLane } from '../agentLanes';
 import MessageFrom from './MessageFrom.svelte';
 import SessionTalk from './SessionTalk.svelte';
+import AutoMessage from './AutoMessage.svelte';
+import { parseRefusedTurn } from '../refusal';
 import { talkAnswers, talkOut } from '../sessionTalk';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import RewindDialog from './RewindDialog.svelte';
@@ -1868,6 +1870,8 @@ const kindLabel = $derived(session && !lead && !stage
                 <div><Button size="sm" action="quote" onclick={() => quoteInPrompt(item.text, 'agent', item.id)}>Quote in prompt</Button></div>
               {/snippet}
             </SessionTalk>
+          {:else if item.kind === 'user' && (item.from === 'hook' || (item.from === 'app' && !item.sender)) && !cancelledFor(item.id)}
+            <AutoMessage text={item.text} from={item.from} open={!!openedMsgs[item.id]} onToggle={() => toggleMsg(item.id)} onQuote={() => quoteInPrompt(item.text, 'agent', item.id)} />
           {:else if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
@@ -2037,6 +2041,29 @@ const kindLabel = $derived(session && !lead && !stage
           {:else if item.kind === 'note'}
             <div class="ws-faint small hl-compaction">{item.text}</div>
           {:else if item.kind === 'error'}
+            {@const refusal = parseRefusedTurn(item.text)}
+            {#if refusal}
+              <!-- A refused turn: who blocked what, in a line. The agent already took another way when anything follows
+                   it, so Retry stays only on the last row. The CLI's own wording is one click away. -->
+              <section class="hl-refusal">
+                <div class="hl-refusal-main">
+                  <span class="hl-refusal-mark"><Icon name="shield-alert" size={14} /></span>
+                  <div class="hl-refusal-body">
+                    <div class="hl-refusal-top">
+                      <span class="hl-refusal-title">{refusal.title}</span>
+                      {#if visibleTimeline.at(-1)?.id === item.id && !running}
+                        <Button size="sm" action="refresh" busy={retrying} disabled={retrying} onclick={retry}>Retry</Button>
+                      {/if}
+                    </div>
+                    {#each refusal.calls as call, index (index)}
+                      <div class="hl-refusal-call"><span class="hl-refusal-what">{call.call}</span>{#if call.call && call.why}<span class="hl-refusal-dash">—</span>{/if}{call.why}</div>
+                    {/each}
+                    <button type="button" class="hl-refusal-more" aria-expanded={!!openedMsgs[item.id]} onclick={() => toggleMsg(item.id)}>{openedMsgs[item.id] ? 'Hide details' : 'Details'}</button>
+                    {#if openedMsgs[item.id]}<div class="hl-refusal-full">{item.text}</div>{/if}
+                  </div>
+                </div>
+              </section>
+            {:else}
             <div class="banner banner-error small hl-error-banner">
               <span>{item.text}</span>
               <Button size="sm" class={` ${retrying ? 'is-busy' : ''}`} disabled={retrying} onclick={retry}>
@@ -2044,6 +2071,7 @@ const kindLabel = $derived(session && !lead && !stage
                 Retry
               </Button>
             </div>
+            {/if}
           {/if}
           </div>
         {/snippet}
@@ -2577,7 +2605,22 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-stopped { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: var(--type-control); color: var(--muted); }
   .hl-chat-updating { position: absolute; z-index: var(--layer-raised); top: 8px; left: 50%; transform: translateX(-50%);  padding: 2px 10px; border: 1px solid var(--border); background: var(--surface-panel); font-size: var(--type-hint); color: var(--muted); pointer-events: none; }
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
-  .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: var(--prose-measure); margin-inline: auto; }
+  /* A refused turn: the same middle column as a chapter, with the red mark that says the agent was stopped. */
+  .hl-refusal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--prose-measure)) minmax(0, 1fr); margin-top: 8px; }
+  .hl-refusal-main { grid-column: 2; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 10px; min-width: 0; color: var(--muted); font: var(--type-control)/1.45 var(--sans); }
+  :global(.hl-chapter-steps) .hl-refusal { display: block; margin-top: 2px; }
+  .hl-refusal-mark { display: grid; place-items: center; height: 22px; color: var(--error); }
+  .hl-refusal-body { min-width: 0; display: grid; gap: 1px; }
+  .hl-refusal-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 22px; }
+  .hl-refusal-title { color: var(--text); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  .hl-refusal-call { overflow-wrap: anywhere; }
+  .hl-refusal-what { color: var(--text); }
+  .hl-refusal-dash { margin-inline: .4em; color: var(--faint); }
+  .hl-refusal-more { justify-self: start; padding: 0; border: 0; background: none; color: var(--faint); font: var(--type-hint) var(--sans); cursor: pointer; }
+  .hl-refusal-more:hover { color: var(--text); }
+  .hl-refusal-more:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+  .hl-refusal-full { margin-top: 4px; padding: 8px 12px; background: var(--surface-sunken); color: var(--muted); font: var(--type-hint)/1.5 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
   .ws-bubble-cancelled { opacity: .72; border-style: dashed; }
   .hl-original-label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; }
   /* The empty-chat card of a clean Workspace Master or Change Master: what the role looks after, then a few things to

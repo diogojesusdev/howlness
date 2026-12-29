@@ -530,8 +530,13 @@ interface LiveSession {
   approvedStarts?: string[];
   /** Notes agentic hooks left for the agent, sent with its next prompt (the Copilot CLI cannot take them mid-turn). */
   hookNotes?: string[];
-  /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
-  hookFollowUp?: string[];
+  /**
+   * A note for the Copilot agent after a refused call, sent once the CLI has ended the turn. `hook` marks the one an
+   * agentic hook asked for; the others are howlness's own refusals (auto approval, the policy, a preset), which are not hooks.
+   */
+  hookFollowUp?: Array<{ text: string; hook: boolean }>;
+  /** Copilot: the warnings of refusals in the running turn, held until the turn shows whether it ended on them (one notice, not two). */
+  refusalNotices?: string[];
   /** Follow-ups sent after a turn the CLI ended on a refusal, since the user last wrote: capped, so a stubborn agent cannot loop. */
   refusalFollowUps?: number;
   /** A finalization check or before-agent-output hook is trying to settle the turn. */
@@ -3318,6 +3323,8 @@ export class SessionHost {
       /** The page's own id for this prompt: echoed on the queued item or the timeline item that replaces its optimistic row. */
       clientId?: string;
       canStart?: () => boolean;
+      /** The note howlness sends after it refused a call: it keeps the count of follow-ups in a row, as a hook's does. */
+      afterRefusal?: boolean;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -3328,7 +3335,7 @@ export class SessionHost {
     ({ text, attachments } = this.numberAttachments(sessionId, attachments, text));
     const live = await this.#ensureLive(record);
     if (options.canStart && !options.canStart()) throw fail('This turn was cancelled before it could start.', 409);
-    if (options.from !== 'hook') live.refusalFollowUps = 0;
+    if (options.from !== 'hook' && !options.afterRefusal) live.refusalFollowUps = 0;
     if (!options.from && !options.sender) {
       this.#remember(record);
       this.#backgroundWakes.delete(sessionId);
@@ -5137,8 +5144,18 @@ export class SessionHost {
     const sent = live.refusalFollowUps ?? 0;
     if (sent >= MAX_REFUSAL_FOLLOW_UPS) return;
     live.refusalFollowUps = sent + 1;
+    this.#sendFollowUp(live.record.id, followUp, true);
+  }
+
+  /**
+   * The log says who wrote a follow-up: "agentic hook" only when every note is a hook's. A refusal by howlness itself is
+   * from the app — not `internal`, which would hide the turn the agent answers it in.
+   */
+  #sendFollowUp(sessionId: string, followUp: Array<{ text: string; hook: boolean }>, afterRefusal: boolean): void {
+    const text = followUp.map((note) => note.text).join('\n');
+    const options = followUp.every((note) => note.hook) ? { from: 'hook' as const, afterRefusal } : { from: 'app' as const, afterRefusal };
     setTimeout(() => {
-      this.message(live.record.id, followUp.join('\n'), [], { from: 'hook' }).catch(() => undefined);
+      this.message(sessionId, text, [], options).catch(() => undefined);
     }, 0).unref?.();
   }
 
@@ -5159,6 +5176,7 @@ export class SessionHost {
     live.turnFrom = start?.from;
     live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false, internal: start?.from === 'internal' };
     live.turnDenials = [];
+    live.refusalNotices = [];
     live.approvedStarts = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
     if (start?.from !== 'app' && start?.from !== 'internal') {
@@ -5374,6 +5392,7 @@ export class SessionHost {
       reason: aborted ? 'aborted' : 'done',
       ...(quiet ? { quiet: true } : {}),
     });
+    this.#flushRefusalNotices(live, true);
     this.#publishSummary(live.record);
     live.settleResolve?.();
     live.settleResolve = null;
@@ -5394,11 +5413,7 @@ export class SessionHost {
     const record = live.record;
     const followUp = live.hookFollowUp ?? [];
     live.hookFollowUp = [];
-    if (followUp.length) {
-      setTimeout(() => {
-        this.message(record.id, followUp.join('\n'), [], { from: 'hook' }).catch(() => undefined);
-      }, 0).unref?.();
-    }
+    if (followUp.length) this.#sendFollowUp(record.id, followUp, false);
     if (!this.#hooks || record.hookRun) return;
     const reply = live.silentPlanTurn ? record.lastResult ?? '' : live.lastText;
     if (!live.silentPlanTurn) {
@@ -5612,6 +5627,7 @@ export class SessionHost {
       type: 'run.end', sessionId: live.record.id, runId, reason: 'error', error: message,
       ...(live.silentPlanTurn ? { quiet: true } : {}),
     });
+    this.#flushRefusalNotices(live, !isRefusedTurnError(message));
     this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: message });
     this.#publishSummary(live.record);
     const reject = live.settleReject;
@@ -6833,7 +6849,27 @@ export class SessionHost {
    * a note for the agent's next turn. The user's own "deny" on a card queues none: they decided to stop it.
    */
   #queueRefusalNote(live: LiveSession, toolName: string, args: Record<string, unknown>, reason: string): void {
-    (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason.replace(/\.\s*$/, '')}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`);
+    (live.hookFollowUp ??= []).push({
+      text: `Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason.replace(/\.\s*$/, '')}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`,
+      hook: false,
+    });
+  }
+
+  /**
+   * A refusal's warning. The Copilot CLI ends a turn on a refusal and `#failRun` then tells the user once, with the
+   * session to open, so a warning is held until the turn shows it went on without ending (a PI turn has no such end).
+   */
+  #noticeRefusal(live: LiveSession, text: string): void {
+    if (live.copilot) (live.refusalNotices ??= []).push(text);
+    else this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
+  }
+
+  /** `show`: the turn went on or failed otherwise, so its refusals are news; a refused turn is told once by its error. */
+  #flushRefusalNotices(live: LiveSession, show: boolean): void {
+    const held = live.refusalNotices ?? [];
+    live.refusalNotices = [];
+    if (!show) return;
+    for (const text of new Set(held)) this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
   }
 
   /** `ownTool`: the engine's own MCP tool this call is, judged under its own name. */
@@ -6865,7 +6901,7 @@ export class SessionHost {
       const text = denial;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${denialForUser(text)}`);
       this.#queueRefusalNote(live, toolName, args, text);
-      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denialForUser(text) });
+      this.#noticeRefusal(live, denialForUser(text));
       return 'deny';
     }
     const hooked = ownTool ? {} : await this.#hooksBeforeTool(live, toolName, args);
@@ -6874,8 +6910,11 @@ export class SessionHost {
       // the CLI has ended the turn (it ends a turn after a refusal), so the agent makes it again (AGENTIC-HOOKS.md §1.1).
       const reason = hooked.denyReason ?? `an agentic hook wants this call made with these arguments instead: ${JSON.stringify(hooked.args)}`;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
-      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${hooked.deny ?? reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`);
-      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: `Agentic hook: ${reason}` });
+      (live.hookFollowUp ??= []).push({
+        text: `Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${hooked.deny ?? reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`,
+        hook: true,
+      });
+      this.#noticeRefusal(live, `Agentic hook: ${reason}`);
       return 'deny';
     }
     // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
@@ -6895,12 +6934,7 @@ export class SessionHost {
       const reason = denialReason(toolName, args, policy);
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}. ${policyFix(reason)}`);
       this.#queueRefusalNote(live, toolName, args, reason);
-      this.#hub.publish({
-        type: 'notice',
-        sessionId: live.record.id,
-        level: 'warn',
-        text: `The approval policy blocked this tool (${toolName}): ${reason}.`,
-      });
+      this.#noticeRefusal(live, `The approval policy blocked this tool (${toolName}): ${reason}.`);
       return 'deny';
     }
     const title = permissionPreview(request.toolCall) || request.toolCall.title || toolName;
@@ -7467,7 +7501,7 @@ export class SessionHost {
       this.#hookNotes(live, hooked.context);
       if (hooked.deny) {
         live.turnDenials?.push(`\`${oneLine(request.title, 160)}\`: ${hooked.deny.reason}`);
-        this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: `Agentic hook: ${hooked.deny.reason}` });
+        this.#noticeRefusal(live, `Agentic hook: ${hooked.deny.reason}`);
         return 'deny';
       }
       if (hooked.allow) return 'allow_once';

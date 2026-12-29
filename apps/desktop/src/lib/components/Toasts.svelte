@@ -7,11 +7,22 @@ import Icon from './Icon.svelte';
 
 <div class="hl-toasts" aria-live="polite">
   {#each store.toasts as toast (toast.id)}
-    <div class="hl-toast {toast.level}" role="status">
+    <div
+      class="hl-toast {toast.level}"
+      role="status"
+      onpointerenter={() => store.holdToast(toast.id, true)}
+      onpointerleave={() => store.holdToast(toast.id, false)}
+      onfocusin={() => store.holdToast(toast.id, true)}
+      onfocusout={() => store.holdToast(toast.id, false)}
+    >
       <span class="hl-toast-mark">
         <Icon name={toast.level === 'error' ? 'circle-alert' : toast.level === 'warn' ? 'triangle-alert' : 'info'} size={14} />
       </span>
-      <span class="hl-toast-text">{toast.text}</span>
+      <div class="hl-toast-body">
+        <span class="hl-toast-text" class:title={!!toast.title}>{toast.title ?? toast.text}</span>
+        {#if toast.detail}<span class="hl-toast-detail">{toast.detail}</span>{/if}
+        {#if toast.session}<span class="hl-toast-session">{toast.session}</span>{/if}
+      </div>
       {#if toast.action}
         <Button size="sm" class="hl-toast-act" onclick={() => { const act = toast.action!; store.dropToast(toast.id); act.run(); }}>{toast.action.label}</Button>
       {/if}
@@ -28,13 +39,13 @@ import Icon from './Icon.svelte';
     z-index: var(--layer-toast);
     display: grid;
     gap: 6px;
-    max-width: 420px;
+    width: min(420px, calc(100vw - 28px));
   }
   .hl-toast {
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 6px 6px 6px 11px;
+    padding: 8px 6px 8px 11px;
     background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
@@ -42,8 +53,12 @@ import Icon from './Icon.svelte';
   }
   .hl-toast.error { border-color: var(--error); }
   .hl-toast.warn { border-color: var(--warn); }
-  .hl-toast-mark { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--muted); margin-top: 1px; }
+  .hl-toast-mark { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--muted); }
   .hl-toast.error .hl-toast-mark { color: var(--error); }
   .hl-toast.warn .hl-toast-mark { color: var(--warn); }
-  .hl-toast-text { flex: 1; overflow-wrap: anywhere; }
+  .hl-toast-body { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .hl-toast-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+  .hl-toast-text.title { font-weight: 600; -webkit-line-clamp: 2; line-clamp: 2; }
+  .hl-toast-detail { color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .hl-toast-session { color: var(--faint); font-size: var(--type-hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

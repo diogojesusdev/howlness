@@ -25,10 +25,6 @@
   "lib/components/FindBar.svelte": {
     "zIndex": 1
   },
-  "lib/components/HookRow.svelte": {
-    "colour": 3,
-    "fontSize": 1
-  },
   "lib/components/ImportReview.svelte": {
     "colour": 1
   },

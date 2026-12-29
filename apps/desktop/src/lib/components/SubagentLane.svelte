@@ -127,7 +127,7 @@ function openSession(): void {
   {#if item.kind === 'tool'}<ToolCard {item} root={child?.cwd ?? root} />
   {:else if item.kind === 'thinking'}<Thinking id={item.id} text={item.text} />
   {:else if item.kind === 'assistant'}<Markdown text={item.text} history agentLinks />
-  {:else if item.kind === 'hook'}<HookRow {item} />
+  {:else if item.kind === 'hook'}<HookRow {item} nested />
   {:else if item.kind === 'error'}<div class="hl-lane-error">{item.text}</div>
   {:else if item.kind === 'approval' && item.approval.decision}<ApprovalCard approval={item.approval} root={child?.cwd ?? root} onDecide={() => undefined} />
   {:else if item.kind === 'question' && item.question.answeredAt}<div class="hl-lane-asked">Asked: {item.question.question}{#if item.question.answer}<br />Answer: {item.question.answer}{/if}</div>{/if}

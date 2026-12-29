@@ -79,6 +79,16 @@ export function outcomeLabel(outcome: HookOutcomeKind): string {
   return labels[outcome];
 }
 
+/** What a hook did, as the log's row says it after the hook's name ("Guard blocked it"). */
+export function outcomeVerb(outcome: HookOutcomeKind, detail?: string): string {
+  if (outcome === 'failed' && /^timed out/i.test(detail ?? '')) return 'timed out';
+  const verbs: Record<HookOutcomeKind, string> = {
+    allowed: 'allowed it', denied: 'blocked it', asked: 'asked you', changed: 'changed it', redo: 'sent it back', rewritten: 'rewrote it',
+    noted: 'added a note', acted: 'acted', nothing: 'changed nothing', skipped: 'was skipped', failed: 'did not run',
+  };
+  return verbs[outcome];
+}
+
 /** The label of the mode a hook runs in (its own, or the one `auto` picks). */
 export function modeLabel(hook: Pick<HookDefinition, 'runAs' | 'prompt' | 'tools'>): string {
   return hookRunMode(resolveRunAs(hook))?.label ?? '';
