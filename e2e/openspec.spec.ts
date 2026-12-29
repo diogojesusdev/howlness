@@ -118,6 +118,7 @@ test('Code asks the proposal for repos, and merges what REPOS.md names with it',
   const scopeId = await addScope(root);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openScope(page, path.basename(root));
+  await pickChange(page, 'harden-auth');
   // The column still shows the change, though Propose has not written its proposal.
   const panel = openspecPanel(page);
   await expect(panel.locator('.os-change-title')).toHaveText('harden-auth', { timeout: 30_000 });
@@ -272,13 +273,13 @@ test('the rail gives every open change its own group, and "New change…" in the
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, path.basename(stagesDir));
+  await pickChange(page, 'add-dark-mode');
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   // The old Change row, its dropdown and the column's own picker are gone: the rail's groups are the way to a change.
   await expect(panel.getByRole('button', { name: '+ New change' })).toHaveCount(0);
   await expect(panel.getByRole('combobox', { name: 'Change' })).toHaveCount(0);
 
-  await pickChange(page, 'add-dark-mode');
   // Every open change keeps its own group, side by side, and a header click picks that change.
   await expect(changeGroup(page, 'add-dark-mode')).toBeVisible();
   await expect(changeGroup(page, 'gated-change')).toBeVisible();
