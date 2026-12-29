@@ -465,7 +465,8 @@ export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
   const nextRow = page.getByRole('button', { name: 'Next workspace', exact: true });
   await pendingRow.click();
   await expect(pendingRow).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('button', { name: 'Open workspace', exact: true })).toHaveClass(/active/);
+  // It is open at once, while the engine still makes the session it opens on.
+  await expect(pendingRow).toHaveClass(/active/);
   await expect.poll(() => requests).toBe(1);
   await pendingRow.click();
   await expect(pendingRow).toHaveAttribute('aria-expanded', 'true');
