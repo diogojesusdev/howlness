@@ -80,7 +80,7 @@ function readsPublicPage(input: Record<string, unknown>, context: TaintContext):
 /**
  * A call auto runs without asking the classifier: an edit (or patch) inside the session's own folders that touches no
  * protected file, a shell command that plainly only reads or is ordinary project work there (tests, type check, linter,
- * build; ADR-0091), or reading a public page. Never when untrusted content made the call ask. Read-only tools do not get
+ * build; ADR-0095), or reading a public page. Never when untrusted content made the call ask. Read-only tools do not get
  * this far (the policy allows them in `safe` already).
  */
 export function skipsClassifier(call: AutoApproveCall, context: TaintContext): boolean {

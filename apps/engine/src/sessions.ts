@@ -1547,7 +1547,7 @@ export class SessionHost {
   #hooks: HookEngine | null = null;
   /** Blocks of the `auto` mode's classifier per session, so a stuck agent hands over to the card (ADR-0057). */
   #autoTally = new AutoApproveTally();
-  /** What it allowed already, so a repeated call does not wait for the same answer again (ADR-0091). */
+  /** What it allowed already, so a repeated call does not wait for the same answer again (ADR-0095). */
   #autoAllowed = new AllowedCalls();
 
   /** Turns agentic hooks on: from now on every trigger point asks the engine. */

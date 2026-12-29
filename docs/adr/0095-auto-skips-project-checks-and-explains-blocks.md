@@ -1,4 +1,4 @@
-# ADR-0091: Auto runs the project's own checks unasked, and a block names its rule and a safer way
+# ADR-0095: Auto runs the project's own checks unasked, and a block names its rule and a safer way
 
 - **Status:** Accepted
 - **Date:** 2026-12-29

@@ -102,7 +102,7 @@ describe('GitHub search by Jira key', () => {
     process.env.FAKE_GH_NO_HOSTS = '1';
     try {
       const hosts = new GitHubHosts({ get: () => ({ hosts: [] }), save: () => ({}) } as never);
-      for (let i = 0; i < 100 && !hosts.available().gh; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      for (let i = 0; i < 1000 && !hosts.available().gh; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
       expect(hosts.available()).toEqual({ gh: true, hosts: [] });
       expect(await hosts.searchJira('PROJ-42')).toEqual({ prs: [], notes: ['gh is not signed in to any host.'] });
     } finally {

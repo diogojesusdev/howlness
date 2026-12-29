@@ -3,7 +3,7 @@ import { isRiskyCommand, readsOnly, simpleCommands } from './read-only-command.j
 
 /**
  * Whether a shell command is ordinary project work (its tests, type check, linter, formatter, build or dev server) in the
- * session's own folders, so the `auto` approval mode runs it without asking the classifier (ADR-0091). The classifier
+ * session's own folders, so the `auto` approval mode runs it without asking the classifier (ADR-0095). The classifier
  * never sees what such a script does, only its name, so asking about `npm test` cost a wait and decided nothing.
  *
  * It is an allow list like `isReadOnlyCommand`: anything it does not know is judged. Installs, commits, pushes and
