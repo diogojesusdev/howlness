@@ -3,9 +3,9 @@ import type { AppState, Scope, SessionSummary } from '@howlness/protocol';
 /**
  * Changes the user made that show before the engine has confirmed them (docs/UX.md, "Optimistic and immediate").
  *
- * An edit is put on the state at once and stays "pending" until a state read that started after the engine's answer has
- * landed. In between, any state or session the engine sends (which may still be the old one) gets the pending edits put
- * on it again, so a row the user just moved never jumps back and forth. When the engine refuses, the edit is undone.
+ * An edit is put on the state at once, and put again on every state the engine wrote before it had the change, so a row
+ * the user just moved never jumps back and forth. A state read that started after the engine said yes is the truth, also
+ * where it differs (a title it shortened). When the engine refuses, the edit is undone.
  */
 export interface Edit<S> {
   /** Puts the change on a state. It runs again on every newer state, so it must give the same result each time. */
@@ -15,7 +15,9 @@ export interface Edit<S> {
 }
 
 export class PendingEdits<S> {
-  #edits: Edit<S>[] = [];
+  /** `confirmed`: when the engine said yes, on the count `now()` gives; null while it has not. */
+  #edits: Array<{ edit: Edit<S>; confirmed: number | null }> = [];
+  #clock = 0;
   #lines = new Map<string, Promise<unknown>>();
   #state: () => S | null;
 
@@ -23,13 +25,21 @@ export class PendingEdits<S> {
     this.#state = state;
   }
 
-  /** Puts every pending edit on a state the engine just sent. */
-  reapply(state: S): void {
-    for (const edit of this.#edits) edit.apply(state);
+  /** The moment a state read starts, for `reapply`. */
+  now(): number {
+    return this.#clock;
+  }
+
+  /**
+   * Puts the edits on a state the engine sent that it may not have had yet: all of them, or for a read that started at
+   * `since` the ones the engine had not confirmed by then.
+   */
+  reapply(state: S, since = -1): void {
+    for (const { edit, confirmed } of this.#edits) if (confirmed === null || confirmed > since) edit.apply(state);
   }
 
   #drop(edit: Edit<S>): void {
-    this.#edits = this.#edits.filter((other) => other !== edit);
+    this.#edits = this.#edits.filter((other) => other.edit !== edit);
   }
 
   /**
@@ -38,7 +48,8 @@ export class PendingEdits<S> {
    * the engine's error once the edit is undone.
    */
   async run<T>(line: string, edit: Edit<S>, send: () => Promise<T>, settled?: () => Promise<unknown> | void): Promise<T> {
-    this.#edits.push(edit);
+    const entry: { edit: Edit<S>; confirmed: number | null } = { edit, confirmed: null };
+    this.#edits.push(entry);
     const now = this.#state();
     if (now) edit.apply(now);
     const before = this.#lines.get(line);
@@ -46,6 +57,7 @@ export class PendingEdits<S> {
     this.#lines.set(line, sent);
     try {
       const result = await sent;
+      entry.confirmed = this.#clock += 1;
       void Promise.resolve(settled?.()).catch(() => undefined).finally(() => this.#drop(edit));
       return result;
     } catch (error) {

@@ -15,7 +15,7 @@ function rig() {
   const edits = new PendingEdits<State>(() => state);
   const calls: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
   const send = () => new Promise<void>((resolve, reject) => { calls.push({ resolve, reject }); });
-  return { edits, calls, send, get state() { return state; }, receive(next: State) { edits.reapply(next); state = next; } };
+  return { edits, calls, send, get state() { return state; }, receive(next: State, since?: number) { edits.reapply(next, since); state = next; } };
 }
 const ids = (items: Array<{ id: string }>) => items.map((item) => item.id).join('');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -34,12 +34,18 @@ describe('PendingEdits', () => {
     const r = rig();
     let arrived = () => {};
     const sent = r.edits.run('session:a', sessionEdit(r.state, 'a', { title: 'New' }), r.send, () => new Promise<void>((resolve) => { arrived = resolve; }));
-    r.receive(fresh());
+    const before = r.edits.now();
+    r.receive(fresh(), before);
     expect(r.state.sessions[0]!.title).toBe('New');
     r.calls[0]!.resolve();
     await sent;
-    r.receive(fresh());
+    // A read that started before the engine said yes, answered after it.
+    r.receive(fresh(), before);
     expect(r.state.sessions[0]!.title).toBe('New');
+    // One that started after it is the truth, whatever it says.
+    const shortened = { ...fresh(), sessions: [session('a', 'Ne…')] };
+    r.receive(shortened, r.edits.now());
+    expect(r.state.sessions[0]!.title).toBe('Ne…');
     arrived();
     await tick();
     r.receive(fresh());

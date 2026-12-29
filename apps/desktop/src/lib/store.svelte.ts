@@ -518,6 +518,7 @@ export class Store {
    */
   async loadState(confirming = false): Promise<void> {
     const read = (this.#stateReads += 1);
+    const since = this.#edits.now();
     const incoming = await this.api.get<AppState>('/api/state');
     // Reads can overlap: an older answer that arrives late would put back what a newer one already changed.
     if (read < this.#shownRead) return;
@@ -536,7 +537,7 @@ export class Store {
     this.#stopStateRetry();
     this.#stateAt = Date.now();
     const state = decision.state;
-    this.#edits.reapply(state);
+    this.#edits.reapply(state, since);
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
     this.sideSessions = Object.fromEntries((state.sideChats ?? []).flatMap((chat) => (chat.sideOf ? [[chat.sideOf, chat]] : [])));

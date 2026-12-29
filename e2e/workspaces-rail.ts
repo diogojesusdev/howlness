@@ -329,8 +329,9 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   await expect(input).toBeVisible();
   expect(saved).toEqual([]);
   await confirm.click();
+  // The new name shows before the engine has it.
   await expect(header).toHaveText('Saved name');
-  expect(saved).toEqual(['Saved name']);
+  await expect.poll(() => saved).toEqual(['Saved name']);
   input = await start();
   await input.fill('Escape name');
   await input.press('Escape');
@@ -346,7 +347,7 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   await input.fill('Keyboard name');
   await input.press('Enter');
   await expect(header).toHaveText('Keyboard name');
-  expect(saved).toEqual(['Saved name', 'Keyboard name']);
+  await expect.poll(() => saved).toEqual(['Saved name', 'Keyboard name']);
 }
 
 /** A header click toggles once, including while opening an inactive workspace; revisits reuse reads. */
