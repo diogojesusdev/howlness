@@ -134,8 +134,7 @@ test('a session link opens the linked session, and the metrics line counts token
   await openScope(page, workspace);
   await startSession(page, `[links] ${target.id}`);
 
-  // The reply's related sessions are one card per session (RelatedSessions), not the old .hl-links row. A turn that is
-  // still running draws its own group ("Related sessions · this turn so far"), so name the finished one exactly.
+  // The reply's related sessions are one card per session (RelatedSessions), drawn once the turn has ended.
   const links = page.getByRole('group', { name: 'Related sessions', exact: true });
   await expect(links).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');

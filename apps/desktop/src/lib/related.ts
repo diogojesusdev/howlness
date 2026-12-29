@@ -1,5 +1,6 @@
 import type { SessionSummary, TimelineItem } from '@howlness/protocol';
 import { launchedState, type LaunchedState } from './orchestration';
+import { startsTurn } from './processGroups';
 
 /**
  * "Related sessions" under an agent response: the sessions it launched or messaged, the ones it linked with
@@ -27,8 +28,8 @@ export const RELATION_LABEL: Record<Relation, string> = {
 };
 
 /**
- * Key of the related card for a turn that is still going (or stopped) after its last reply: the card is drawn at the
- * bottom of the conversation instead of under a reply that more work already followed.
+ * Key of the related card for a turn that ended without a reply, or with work after its last one (it was stopped, say):
+ * the card is drawn at the bottom of the conversation instead of under a reply that more work already followed.
  */
 export const LIVE_TURN = 'live-turn';
 
@@ -103,13 +104,13 @@ export function mentionedIds(text: string, known: Iterable<string>): string[] {
 const mentionScan = new WeakMap<TimelineItem, { known: string; ids: string[] }>();
 
 /**
- * For each turn (the stretch after a user message), the sessions to show under its last assistant message:
+ * For each turn (the stretch after a user message, with the messages that joined it on the way), the sessions to show under its last assistant message:
  * started or messaged by `self` during the turn, the ones a `links` item or a session tool call of the turn names,
  * plus the ones the replies mention. Returns assistant item id → refs, best relation first. The last turn's card is
- * keyed `LIVE_TURN` instead while it has no reply yet, or tool calls or thinking came after its last reply: the turn
- * is still working (waiting on sessions, say), and the card belongs at the bottom, not above that later work.
+ * keyed `LIVE_TURN` instead when it ended with no reply, or tool calls or thinking came after its last reply. While
+ * the last turn is `running` it has no card at all: the sessions come with its final response.
  */
-export function buildRelated(items: TimelineItem[], self: SessionSummary, sessions: SessionSummary[]): Map<string, RelatedRef[]> {
+export function buildRelated(items: TimelineItem[], self: SessionSummary, sessions: SessionSummary[], running = false): Map<string, RelatedRef[]> {
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const result = new Map<string, RelatedRef[]>();
   const known = sessions.filter((session) => session.scopeId === self.scopeId && session.id !== self.id).map((session) => session.id);
@@ -154,33 +155,30 @@ export function buildRelated(items: TimelineItem[], self: SessionSummary, sessio
   };
   let startAt = 0;
   items.forEach((item, index) => {
-    if (item.kind !== 'user') return;
+    if (!startsTurn(item)) return;
     if (index > start) flush(index, startAt, time(item.at), false);
     start = index;
     startAt = time(item.at);
   });
-  flush(items.length, startAt, Infinity, true);
+  if (!running) flush(items.length, startAt, Infinity, true);
   return result;
 }
 
 /**
- * The `links` items a later assistant reply of the same turn covers: that reply's related card already names their
- * sessions, so the row itself is not drawn a second time. A `links` item with no reply after it (the turn is still
- * running, or it stopped before answering) keeps its own row.
+ * The `links` items not drawn as a row of their own: a later assistant reply of the same turn names their sessions in
+ * its related card, or the turn is still `running` and its related sessions wait for the final response. One with no
+ * reply after it (the turn stopped before answering) keeps its own row.
  */
-export function linksUnderReply(items: readonly TimelineItem[]): Set<string> {
+export function linksUnderReply(items: readonly TimelineItem[], running = false): Set<string> {
   const covered = new Set<string>();
-  items.forEach((item, index) => {
-    if (item.kind !== 'links') return;
-    for (let next = index + 1; next < items.length; next += 1) {
-      const later = items[next];
-      if (!later || later.kind === 'user') return;
-      if (later.kind === 'assistant') {
-        covered.add(item.id);
-        return;
-      }
-    }
-  });
+  // From the end, so one pass knows whether a reply follows.
+  let replyFollows = running;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!;
+    if (item.kind === 'assistant') replyFollows = true;
+    else if (item.kind === 'links' && replyFollows) covered.add(item.id);
+    else if (startsTurn(item)) replyFollows = false;
+  }
   return covered;
 }
 

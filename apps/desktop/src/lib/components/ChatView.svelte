@@ -28,7 +28,8 @@ import { toChapters, type Chapter } from '../chapters';
 import { planBeforeUsers } from '../planState';
 import { groupTimeline } from '../processGroups';
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
-import { followsSession, rememberFollow, rememberTop, savedTop } from '../followState.svelte';
+import { followsSession, rememberFollow, rememberPlace, savedPlace } from '../followState.svelte';
+import { FIRST_ROWS, hiddenRows, MORE_ROWS, type DrawnRows } from '../threadWindow';
 import { resetChatFolds, runFolds } from '../foldState.svelte';
 import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte';
 import { messageDraft } from '../drafts.svelte';
@@ -257,10 +258,43 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 // The plan is read from the whole timeline: the turns the thread folds away may have ticked it off.
 const plans = $derived(planBeforeUsers(store.timeline));
 const entries = $derived(toChapters(groupTimeline(visibleTimeline, visibleTurnRunning, true), toolRoot, plans));
+let drawn = $state.raw<DrawnRows>({ sessionId: null, count: FIRST_ROWS });
+/** Rows at the top of the thread still to be drawn: a long one is drawn from its end (see `threadWindow`). */
+const undrawn = $derived(hiddenRows(entries.length, store.sessionId, drawn));
+const drawnEntries = $derived(undrawn ? entries.slice(undrawn) : entries);
+
+/** Draws more rows above the ones on screen, which stay where they are. */
+async function drawRows(more: number): Promise<void> {
+  if (!undrawn) return;
+  const row = scroller?.querySelector<HTMLElement>('.hl-thread > *');
+  const before = row?.getBoundingClientRect().top ?? 0;
+  drawn = { sessionId: store.sessionId, count: entries.length - undrawn + more };
+  await tick();
+  if (!scroller || !row?.isConnected) return;
+  const moved = row.getBoundingClientRect().top - before;
+  if (Math.abs(moved) < 1) return;
+  scroller.scrollTop += moved;
+  lastTop = scroller.scrollTop;
+}
+/** Draws the whole thread: anything that looks a row up in the page (find, a jump) needs all of them there. */
+const drawAll = (): Promise<void> => drawRows(Infinity);
+
+$effect(() => {
+  if (!undrawn) {
+    // Whole once is whole for good: rows that arrive later never push the first ones out.
+    if (entries.length && (drawn.sessionId !== store.sessionId || drawn.count !== Infinity)) drawn = { sessionId: store.sessionId, count: Infinity };
+    return;
+  }
+  const idle = requestIdleCallback(() => void drawRows(MORE_ROWS), { timeout: 400 });
+  return () => cancelIdleCallback(idle);
+});
+
 /** What other sessions answered to the messages this one sent. */
 const answers = $derived(talkAnswers(store.timeline));
-const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
-/** While the turn runs, only the related sessions its own messages do not show already. */
+/** Related sessions and next steps come with the turn's final response: nothing of a turn that still works is drawn. */
+const turnOpen = $derived(running || session?.state === 'needs');
+const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? [], turnOpen) : new Map());
+/** A turn that ended without a reply: only the related sessions its own messages do not show already. */
 const relatedLive = $derived.by(() => {
   const shown = new Set(entries.flatMap((entry) => (entry.kind === 'talk' ? [talkOut(entry.item).to] : [])));
   return ((relatedAfter.get(LIVE_TURN) ?? []) as RelatedRef[]).filter((ref) => !shown.has(ref.id));
@@ -278,7 +312,7 @@ const trailingNextStart = $derived.by(() => {
   return start;
 });
 /** `links` rows the turn's final reply already covers with its own related card. */
-const coveredLinks = $derived(linksUnderReply(store.timeline));
+const coveredLinks = $derived(linksUnderReply(store.timeline, turnOpen));
 $effect(() => {
   void store.sessionId;
   resetChatFolds();
@@ -483,17 +517,24 @@ $effect(() => {
 $effect(() => {
   const id = store.sessionId;
   positionOwner = null;
-  const wanted = untrack(() => (followsSession(id) ? null : savedTop(id)));
+  const wanted = untrack(() => (followsSession(id) ? null : savedPlace(id)));
   let tries = 0;
   let frame = 0;
   const place = () => {
     const box = scroller;
-    if (box && wanted !== null && box.scrollHeight - box.clientHeight < wanted && tries++ < 30) {
-      frame = requestAnimationFrame(place);
-      return;
-    }
-    if (box && wanted !== null) {
-      box.scrollTop = wanted;
+    if (box && wanted) {
+      // The same rows as then: the place counts from the end, so only the rows down to it have to be there.
+      const same = !wanted.whole || wanted.rows === entries.length;
+      if (undrawn && (!same || box.scrollHeight < wanted.fromEnd + box.clientHeight)) {
+        void drawRows(same ? FIRST_ROWS : Infinity).then(() => { if (store.sessionId === id) frame = requestAnimationFrame(place); });
+        return;
+      }
+      const top = same ? box.scrollHeight - wanted.fromEnd : wanted.top;
+      if ((!entries.length || (!undrawn && box.scrollHeight - box.clientHeight < top)) && tries++ < 30) {
+        frame = requestAnimationFrame(place);
+        return;
+      }
+      box.scrollTop = top;
       lastTop = box.scrollTop;
     }
     positionOwner = id;
@@ -514,7 +555,9 @@ function onScroll() {
   // the thread to the bottom before the quoted message arrives.
   setFollow(quoteJumping && nextFollow ? false : nextFollow);
   lastTop = scroller.scrollTop;
-  if (positionOwner === store.sessionId) rememberTop(store.sessionId, scroller.scrollTop);
+  if (positionOwner === store.sessionId) {
+    rememberPlace(store.sessionId, { top: scroller.scrollTop, fromEnd: scroller.scrollHeight - scroller.scrollTop, rows: entries.length, whole: !undrawn });
+  }
   scrollTop = scroller.scrollTop;
   atBottom = distance <= BOTTOM_SLACK;
 }
@@ -621,6 +664,8 @@ $effect(() => {
   const box = scroller;
   const geometry = markGeometry;
   void entries;
+  // Rows are still being drawn above: the prompts have no place to be measured yet.
+  if (undrawn) return;
   if (!box || marks.length < 2) {
     markOffsets = [];
     threadHeight = 0;
@@ -669,7 +714,8 @@ const activeMark = $derived.by(() => {
   return Math.min(found, total - 1);
 });
 
-function jumpToPrompt(id: string) {
+async function jumpToPrompt(id: string) {
+  await drawAll();
   const node = scroller?.querySelector<HTMLElement>(`[data-prompt-id="${CSS.escape(id)}"]`);
   if (!scroller || !node) return;
   const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
@@ -678,7 +724,12 @@ function jumpToPrompt(id: string) {
 }
 
 async function decide(approvalId: string, decision: 'allow_once' | 'allow_session' | 'allow_always' | 'deny') {
-  await store.decide(approvalId, decision);
+  try {
+    await store.decide(approvalId, decision);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
 }
 
 async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: MessageQuote[] = [], mode: 'queue' | 'steer' = 'queue') {
@@ -809,12 +860,13 @@ function flash(item: HTMLElement): void {
 }
 
 /** A quote chip was clicked: scroll the thread to the message it came from and flash it. */
-function gotoItem(event: Event) {
+async function gotoItem(event: Event) {
   const { id, text, excludeId } = (event as CustomEvent<{ id?: string; text?: string; excludeId?: string }>).detail ?? {};
   if (!scroller) {
     store.toast('info', 'That message is not in this conversation any more.');
     return;
   }
+  await drawAll();
   const holders = [...scroller.querySelectorAll<HTMLElement>('[data-find-id]')].filter((holder) => !!holder.dataset.findId);
   let holder = id ? holders.find((item) => item.dataset.findId === id) ?? null : null;
   if (!holder && text) {
@@ -836,8 +888,9 @@ function gotoItem(event: Event) {
 }
 
 $effect(() => {
-  window.addEventListener(GOTO_ITEM_EVENT, gotoItem);
-  return () => window.removeEventListener(GOTO_ITEM_EVENT, gotoItem);
+  const goto = (event: Event) => void gotoItem(event);
+  window.addEventListener(GOTO_ITEM_EVENT, goto);
+  return () => window.removeEventListener(GOTO_ITEM_EVENT, goto);
 });
 
 async function retry() {
@@ -930,9 +983,9 @@ async function saveEdit(item: { id: string }) {
   const value = editingText.trim();
   if (!value || queueBusy) return;
   queueBusy = item.id;
+  editingId = null;
   try {
     await store.editQueued(item.id, value);
-    editingId = null;
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -1154,6 +1207,8 @@ async function archive() {
   actionBusy = 'archive';
   try {
     await store.archiveSession(session.id, true);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     actionBusy = null;
   }
@@ -1166,6 +1221,8 @@ async function remove() {
   actionBusy = 'delete';
   try {
     await store.deleteSession(session.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     actionBusy = null;
   }
@@ -1268,6 +1325,7 @@ async function jumpToSubagent(childId: string): Promise<void> {
     void store.selectSession(childId);
     return;
   }
+  await drawAll();
   await tick();
   const el = document.getElementById(`hl-sa-${childId}`);
   if (!el) return;
@@ -1342,8 +1400,14 @@ async function compactNow() {
 }
 
 async function saveRename() {
-  if (session && renameText.trim()) await store.renameSession(session.id, renameText.trim());
   renaming = false;
+  const title = renameText.trim();
+  if (!session || !title || title === session.title) return;
+  try {
+    await store.renameSession(session.id, title);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 // ---------- find in session ----------
@@ -1368,6 +1432,7 @@ async function revealHit(index: number) {
   const talk = entries.find((entry) => entry.kind === 'talk' && entry.ids.includes(hit.itemId));
   if (talk) runFolds.set(`talk:${talk.kind === 'talk' ? talk.id : ''}`, true);
   openedMsgs = { ...openedMsgs, [hit.itemId]: true };
+  await drawAll();
   await tick();
   const found = scroller ? scanRanges(scroller, findQuery).get(hit.itemId) : undefined;
   const target = found?.[Math.min(hit.nth, found.length - 1)];
@@ -1408,6 +1473,7 @@ function stepFind(step: 1 | -1) {
 function openFind() {
   if (draft || !session) return;
   findOpen = true;
+  void drawAll();
   void tick().then(() => { findInput?.focus(); findInput?.select(); });
 }
 
@@ -1781,7 +1847,7 @@ const kindLabel = $derived(session && !lead && !stage
       <!-- Beside a diff the room is for the conversation: a plan shows there only while it is being worked on. -->
       {#if store.reviewChat?.sessionId !== session.id || session.state === 'running'}<PlanPanel />{/if}
     {:else}
-      <div class="hz-id"><h2>No session selected</h2></div>
+      <div class="hz-id"><h2>{store.chatLoad === 'loading' ? scope?.label ?? '' : 'No session selected'}</h2></div>
     {/if}
   </div>
 
@@ -2085,8 +2151,8 @@ const kindLabel = $derived(session && !lead && !stage
           </div>
         {/snippet}
 
-        {#each entries as entry, index (entry.kind === 'item' ? rowKey(entry.item) : `${entry.kind}:${entry.id}`)}
-          {#if liveRefs.length && index === trailingNextStart}
+        {#each drawnEntries as entry, index (entry.kind === 'item' ? rowKey(entry.item) : `${entry.kind}:${entry.id}`)}
+          {#if liveRefs.length && index + undrawn === trailingNextStart}
             {#each liveRefs as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
           {/if}
           {#if entry.kind === 'item' && entry.answer}
@@ -2111,7 +2177,7 @@ const kindLabel = $derived(session && !lead && !stage
         {/if}
 
         {#if relatedLive.length}
-          <RelatedSessions refs={relatedLive} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
+          <RelatedSessions refs={relatedLive} note="Related sessions" />
         {/if}
 
         {#if running && internalTurn && subagentsLive.length > 0}

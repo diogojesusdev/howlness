@@ -96,7 +96,7 @@ import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/s
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
 import {
-  AUTO_APPROVE_SECOND_LOOK, AUTO_APPROVE_SECOND_LOOK_MS, AUTO_APPROVE_SYSTEM, AutoApproveTally, autoApproveTimeoutMs, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
+  AUTO_APPROVE_SECOND_LOOK, AUTO_APPROVE_SECOND_LOOK_MS, AUTO_APPROVE_SYSTEM, AllowedCalls, AutoApproveTally, autoApproveTimeoutMs, blockedReason, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
   skipsClassifier, type AutoApproveCall, type AutoDecision, type AutoVerdict,
 } from './auto-approve.js';
 import { hostsIn, insideWritable, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
@@ -169,7 +169,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial, denialForUser } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, masterShellDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type PermissionDecision } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, approvalGuidance, callPaths, denialReason, describeTool, editsOwnTaskList, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, masterShellDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset, type ApprovalOutcome, type PermissionDecision } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -596,6 +596,12 @@ const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const SUMMARY_COALESCE_MS = 250;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
+/** Where a refusal's reason goes when howlness itself answers the call (its MCP tools), so the agent reads it in the tool's error. */
+interface ToldRefusal { reason: string | null }
+const USER_DENIED = 'the user denied it on the approval card';
+const refusedInBand = (what: 'call' | 'command', told: ToldRefusal): string =>
+  `This ${what} was refused: ${(told.reason ?? 'the approval settings do not allow it').replace(/\.\s*$/, '')}. Do not retry it as it was; `
+  + (told.reason === USER_DENIED ? 'explain what you would need, or ask.' : 'take another way, or ask the user to run it or to approve it.');
 /** Turns in a row the engine restarts, after the CLI ended one on a refused call, to hand the agent the refusal's note. */
 const MAX_REFUSAL_FOLLOW_UPS = 3;
 /** Tools that change files: a successful call fires the `file-changed` hooks. */
@@ -1541,6 +1547,8 @@ export class SessionHost {
   #hooks: HookEngine | null = null;
   /** Blocks of the `auto` mode's classifier per session, so a stuck agent hands over to the card (ADR-0057). */
   #autoTally = new AutoApproveTally();
+  /** What it allowed already, so a repeated call does not wait for the same answer again (ADR-0091). */
+  #autoAllowed = new AllowedCalls();
 
   /** Turns agentic hooks on: from now on every trigger point asks the engine. */
   setHooks(engine: HookEngine | null): void {
@@ -1872,12 +1880,21 @@ export class SessionHost {
     const target = await this.#autoApproverModel(record.backend ?? 'openrouter');
     if (!target) return fellBack('Auto approval has no model to use on this backend, so it is asking you.');
     const starter = record.parentId ?? record.launchedBy;
+    const said = this.#timeline.list(record.id);
+    const starterSaid = starter && starter !== record.id && this.#records.has(starter) ? this.#timeline.list(starter) : [];
+    // A call that throws work away or names a protected file is judged every time.
+    const repeatable = !heldForJudgement(call.toolName, call.input, this.#policyFor(record));
+    const words = AllowedCalls.words(said, starterSaid);
+    if (repeatable && this.#autoAllowed.has(record.id, call, words)) {
+      this.#autoTally.allowed(record.id);
+      return { verdict: 'allow' };
+    }
     const prompt = classifierPrompt({
       call,
-      conversation: classifierConversation(this.#timeline.list(record.id), {
+      conversation: classifierConversation(said, {
         subagent: !!record.parentId,
         stage: !!record.openspec?.stage,
-        parent: starter && starter !== record.id && this.#records.has(starter) ? this.#timeline.list(starter) : [],
+        parent: starterSaid,
         parentStage: !!(starter && this.#records.get(starter)?.openspec?.stage),
       }),
       instructions: instructionFiles(record.cwd),
@@ -1886,6 +1903,7 @@ export class SessionHost {
     const allow = (): AutoDecision => {
       this.#autoTally.allowed(record.id);
       this.#countAuto('allowed');
+      if (repeatable) this.#autoAllowed.add(record.id, call, words);
       return { verdict: 'allow' };
     };
     // Only an allow is final on the quick check. A block, a failure or an unclear answer gets the careful second look, so
@@ -1900,7 +1918,7 @@ export class SessionHost {
     this.#autoTally.blocked(record.id);
     this.#countAuto('blocked');
     this.#appendNote(record.id, `Auto approval blocked ${oneLine(call.title, 160)}: ${careful.verdict.reason}`);
-    return { verdict: 'block', reason: careful.verdict.reason };
+    return { verdict: 'block', reason: blockedReason(careful.verdict) };
   }
 
   /** Whether an `ask` in this session gets a real answer: from the classifier, or from a person on a card. */
@@ -4610,14 +4628,14 @@ export class SessionHost {
         const live = this.#live.get(record.id);
         if (!live?.running || live.stopBy) throw new Error('MCP tools can only be called during a turn.');
         const run = live.runId;
+        const told: ToldRefusal = { reason: null };
         const answer = await this.#copilotToolApproval(live, {
           sessionId: record.id,
           toolCall: { toolCallId: shortId('mcp'), name: `${server.name}-${tool}`, title: `${server.name}-${tool}`, kind: 'other', rawInput: toolArgs },
           options: [],
-        }, null);
-        if (answer === 'deny' || live.runId !== run || live.stopBy) {
-          throw new Error('the call was refused by the user or their approval settings. Do not make it another way.');
-        }
+        }, null, told);
+        if (live.runId !== run || live.stopBy) throw new Error('the turn this call belonged to has ended, so it did not run.');
+        if (answer === 'deny') throw new Error(refusedInBand('call', told));
         return gateway.call(server, tool, toolArgs, signal);
       },
     };
@@ -4639,14 +4657,14 @@ export class SessionHost {
       return;
     }
     const run = live.runId;
+    const told: ToldRefusal = { reason: null };
     const answer = await this.#copilotToolApproval(live, {
       sessionId,
       toolCall: { toolCallId: shortId('mcp'), name: `${MCP_SERVER_NAME}-start_command`, title: command, kind: 'execute', rawInput: args },
       options: [],
-    }, null);
-    if (answer === 'deny' || live.runId !== run || live.stopBy) {
-      throw new Error('the command was refused by the user or their approval settings. Do not run it another way.');
-    }
+    }, null, told);
+    if (live.runId !== run || live.stopBy) throw new Error('the turn this command belonged to has ended, so it did not run.');
+    if (answer === 'deny') throw new Error(refusedInBand('command', told));
   }
 
   /** The engine's MCP endpoint for this session (artifact, session and OpenSpec tools), once the engine listens. */
@@ -7088,11 +7106,26 @@ export class SessionHost {
     for (const text of new Set(held)) this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
   }
 
-  /** `ownTool`: the engine's own MCP tool this call is, judged under its own name. */
+  /**
+   * Refuses a call on the Copilot backend and gets the reason to the agent: in the tool's own error where howlness runs
+   * the call (`told`), else as the next turn, since the CLI ends the turn on a refusal and has no field for a reason.
+   */
+  #refuseCopilotCall(live: LiveSession, toolName: string, args: Record<string, unknown>, shown: string, reason: string, told?: ToldRefusal): 'deny' {
+    if (told) {
+      told.reason = reason;
+      return 'deny';
+    }
+    live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${shown}`);
+    this.#queueRefusalNote(live, toolName, args, reason);
+    return 'deny';
+  }
+
+  /** `ownTool`: the engine's own MCP tool this call is, judged under its own name. `told`: the caller answers the agent itself. */
   async #copilotToolApproval(
     live: LiveSession,
     request: CopilotPermissionRequest,
     ownTool: string | null,
+    told?: ToldRefusal,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     const policy = this.#policyFor(live.record);
     // The engine's own MCP tools: the CLI guesses a kind from the name (rename_session → move, todo_write → edit,
@@ -7117,16 +7150,19 @@ export class SessionHost {
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
       const text = denial;
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${denialForUser(text)}`);
-      this.#queueRefusalNote(live, toolName, args, text);
       this.#noticeRefusal(live, denialForUser(text));
-      return 'deny';
+      return this.#refuseCopilotCall(live, toolName, args, denialForUser(text), text, told);
     }
     const hooked = ownTool ? {} : await this.#hooksBeforeTool(live, toolName, args);
     if (hooked.deny || hooked.args) {
       // ACP can only allow or reject: a hook that changes the call refuses it and hands the corrected call over once
       // the CLI has ended the turn (it ends a turn after a refusal), so the agent makes it again (AGENTIC-HOOKS.md §1.1).
       const reason = hooked.denyReason ?? `an agentic hook wants this call made with these arguments instead: ${JSON.stringify(hooked.args)}`;
+      if (told) {
+        told.reason = hooked.deny ?? reason;
+        this.#noticeRefusal(live, `Agentic hook: ${reason}`);
+        return 'deny';
+      }
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
       (live.hookFollowUp ??= []).push({
         text: `Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${hooked.deny ?? reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`,
@@ -7150,10 +7186,8 @@ export class SessionHost {
     }
     if (decision === 'deny') {
       const reason = denialReason(toolName, args, policy);
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}. ${policyFix(reason)}`);
-      this.#queueRefusalNote(live, toolName, args, reason);
       this.#noticeRefusal(live, `The approval policy blocked this tool (${toolName}): ${reason}.`);
-      return 'deny';
+      return this.#refuseCopilotCall(live, toolName, args, `${reason}. ${policyFix(reason)}`, reason, told);
     }
     const title = permissionPreview(request.toolCall) || request.toolCall.title || toolName;
     // A card a hook asked for stays a card (ADR-0057).
@@ -7166,9 +7200,7 @@ export class SessionHost {
     }
     if (auto?.verdict === 'block') {
       const reason = `auto approval blocked it: ${auto.reason ?? 'it looked risky'}`;
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
-      this.#queueRefusalNote(live, toolName, args, reason);
-      return 'deny';
+      return this.#refuseCopilotCall(live, toolName, args, reason, reason, told);
     }
     const reason = [taint, auto?.reason].filter(Boolean).join(' ');
     const answer = await this.#requestApproval(live, {
@@ -7179,6 +7211,8 @@ export class SessionHost {
       callId: request.toolCall.toolCallId ?? 'copilot-call',
       ...(reason ? { reason } : {}),
     });
+    if (typeof answer === 'object') return this.#refuseCopilotCall(live, toolName, args, answer.refused, answer.refused, told);
+    if (answer === 'deny' && told) told.reason = USER_DENIED;
     if (answer !== 'deny') noteHosts(live.taint, taintTool, args);
     // In auto, "always" for a shell tool cannot reach the CLI: it would stop asking, and auto keeps judging each command.
     if (answer === 'allow_always' && policy.mode === 'auto' && SHELL.has(toolName)) return 'allow_once';
@@ -7709,18 +7743,17 @@ export class SessionHost {
 
   // ---------- approvals ----------
 
-  async #requestApproval(live: LiveSession | null, request: PermissionRequest): Promise<ApprovalDecision> {
+  async #requestApproval(live: LiveSession | null, request: PermissionRequest): Promise<ApprovalOutcome> {
     if (!live) return 'deny';
     // A hook's hidden run has nobody to answer a card: what would ask is refused (AGENTIC-HOOKS.md H13).
-    if (live.record.hookRun) return 'deny';
+    if (live.record.hookRun) return { refused: 'it needs an approval, and a hook run has nobody to ask' };
     if (this.#hooks?.any('approval-requested', live.record.scopeId)) {
       const tool = this.#hookTool(request.toolName, request.input);
       const hooked = await this.#fireHooks(live.record, { trigger: 'approval-requested', tool, text: `${tool.command ?? ''}\n${request.title}` });
       this.#hookNotes(live, hooked.context);
       if (hooked.deny) {
-        live.turnDenials?.push(`\`${oneLine(request.title, 160)}\`: ${hooked.deny.reason}`);
         this.#noticeRefusal(live, `Agentic hook: ${hooked.deny.reason}`);
-        return 'deny';
+        return { refused: `an agentic hook refused it: ${hooked.deny.reason}` };
       }
       if (hooked.allow) return 'allow_once';
     }
@@ -8153,6 +8186,7 @@ export class SessionHost {
     if (!record) return;
     if (leadRole(record)) throw fail(LEAD_KEPT, 409);
     this.#autoTally.forget(sessionId);
+    this.#autoAllowed.forget(sessionId);
     // A cascade can never take a lead either: a lead is kept whatever points at it.
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);

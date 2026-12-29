@@ -23,6 +23,9 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 /** The four answers the approval card offers. */
 export type ApprovalAnswer = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
 
+/** A card's answer, or a refusal nobody clicked (a hook, a run with nobody to ask) with its reason, so the agent is not told the user said no. */
+export type ApprovalOutcome = ApprovalAnswer | { refused: string };
+
 /** The modes a session can be pinned to, in order of how much they ask. */
 export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'auto', 'all']);
 
@@ -351,8 +354,8 @@ export function approvalGuidance(policy: ApprovalPolicy, folders: string[]): str
   const where = folders.length ? ` (${folders.join(', ')})` : '';
   const lines: Record<ApprovalPolicy['mode'], string[]> = {
     auto: [
-      `Runs at once: reading, searching, commands that only read, and edits inside this session's folders${where}.`,
-      'Checked by a model and normally allowed: building, testing, linting, project scripts, declared dependencies, local commits, pushing your own branch, a pull request the user asked for, reading application logs and looking at local processes.',
+      `Runs at once: reading, searching, commands that only read, edits inside this session's folders${where}, and the project's own tests, type checks, linters, builds and dev servers there, run as plain commands.`,
+      'Checked by a model and normally allowed: other project scripts, declared dependencies, local commits, pushing your own branch, a pull request the user asked for, reading application logs and looking at local processes.',
       'Refused unless the user asked for that very action: git reset --hard, git clean, force pushes, deleting work that was there before, reading .env values, credential files or private keys, '
         + 'changing things outside the project, pushing to a shared branch, publishing or deploying, skipping hooks or checks, running code downloaded from the internet.',
       'If the task needs one of those, ask the user for exactly that step before you build on it, or do the rest first and leave it to the end. A clear yes from the user clears it.',

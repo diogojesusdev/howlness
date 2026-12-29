@@ -44,7 +44,12 @@ async function submit(answers: QuestionAnswer[]): Promise<void> {
   onDone();
 }
 async function decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
-  await api.post(`${base}/approval`, { approvalId, decision });
+  try {
+    await api.post(`${base}/approval`, { approvalId, decision });
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
   approvals = approvals.filter((approval) => approval.id !== approvalId);
   if (!approvals.length) onDone();
 }

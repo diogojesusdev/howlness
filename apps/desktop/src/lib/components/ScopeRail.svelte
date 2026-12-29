@@ -624,9 +624,9 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   const warning = working > 0 ? `Includes ${workingText(working)}, still in progress.\n\n` : '';
   if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `${warning}Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
   bulkBusy = scope.id;
+  stopSelecting();
   try {
     await store.deleteSessions(ids);
-    stopSelecting();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -641,10 +641,10 @@ async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
   const working = workingPicked(sessions);
   if (working > 0 && !(await confirmAction({ title: `Archive ${ids.length} session${ids.length === 1 ? '' : 's'} from ${scope.label}?`, body: `Includes ${workingText(working)}, still in progress. Archived sessions leave the list and stop their background commands.`, action: 'Archive', icon: 'archive', tone: 'danger' }))) return;
   bulkBusy = scope.id;
+  stopSelecting();
   try {
     const done = await store.archiveSessions(ids);
     if (done < ids.length) store.toast('warn', `${done} of ${ids.length} sessions archived; the others cannot be archived.`);
-    stopSelecting();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -936,38 +936,32 @@ async function finishRename(id: string) {
     renaming = null;
     return;
   }
-  busyId = id;
+  // The new name shows at once; when the engine refuses it, the old one comes back with the reason.
+  renaming = null;
   try {
     await store.renameScope(id, text);
-    if (renaming === id) renaming = null;
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    if (busyId === id) busyId = null;
   }
 }
 
 async function remove(id: string, label: string) {
   menu = null;
   if (!(await confirmAction({ title: `Remove the workspace “${label}”?`, body: 'Its folder, sessions and worktrees stay on disk. Its artifacts and its own settings in howlness are deleted.', action: 'Remove workspace', tone: 'danger' }))) return;
-  busyId = id;
   try {
     await store.removeScope(id);
-  } finally {
-    busyId = null;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
 
 /** Takes a repo out of its multi-repo workspace: it stays in the rail as a normal workspace, sessions and all. */
 async function leaveGroup(group: Scope, member: Scope) {
   menu = null;
-  busyId = member.id;
   try {
     await store.setMultiRepoMembers(group.id, (group.members ?? []).filter((id) => id !== member.id));
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    if (busyId === member.id) busyId = null;
   }
 }
 

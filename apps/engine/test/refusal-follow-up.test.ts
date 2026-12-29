@@ -24,7 +24,7 @@ afterAll(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+async function waitFor(check: () => boolean, ms = 15_000): Promise<void> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (check()) return;
@@ -56,7 +56,7 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
         const careful = text.includes('This is the second look');
         checks.push(careful ? 'careful' : 'quick');
         const block = /rm -rf/.test(proposed) || (/falsely-flagged/.test(proposed) && !careful);
-        const answer = block ? '{"verdict":"block","reason":"it deletes files"}' : '{"verdict":"allow","reason":"in scope"}';
+        const answer = block ? '{"verdict":"block","rule":"destroys-work","reason":"it deletes files","instead":"delete only the build output"}' : '{"verdict":"allow","reason":"in scope"}';
         options.onEvent({ type: 'assistant.end', text: answer, final: true, durationMs: 1 });
         return { stopReason: 'end_turn' };
       }
@@ -137,6 +137,8 @@ describe('the note a refused Copilot call queues', () => {
     const followUp = r.agentPrompts[2]!;
     expect(followUp).toContain('Your call');
     expect(followUp).toContain('was refused: auto approval blocked it: it deletes files');
+    expect(followUp).toContain('Rule: destroying work that is hard to get back.');
+    expect(followUp).toContain('Safer way: delete only the build output.');
     expect(followUp).toContain('take another way');
     expect(calls).toEqual([
       { command: 'rm -rf dist ..', answer: 'deny' },
@@ -165,7 +167,7 @@ describe('the note a refused Copilot call queues', () => {
   it('stops after three follow-ups in a row, and starts counting again when the user writes', async () => {
     const r = await rig(async (call) => {
       // An allowed call between the blocks keeps the classifier's own "blocked in a row" fallback from ending the loop.
-      await call('npm test');
+      await call('npm run clean');
       await call('rm -rf dist');
       return CANCELLED;
     });
@@ -197,16 +199,41 @@ describe('the note a refused Copilot call queues', () => {
   }, 30_000);
 });
 
+describe('a call howlness itself answers on Copilot', () => {
+  it('fails with the exact reason and a safer way, and needs no follow-up turn', async () => {
+    const errors: string[] = [];
+    const start = async (command: string) => {
+      const tools = await r.host.copilotMcpTools(r.id);
+      await tools.call('start_command', { command, name: 'clean' }).catch((error: Error) => { errors.push(error.message); });
+    };
+    const r = await rig(async (_call, prompt) => {
+      if (!prompt.includes('Go.')) return 'Done.';
+      await start('rm -rf dist ..');
+      await start('forbidden-word now');
+      return 'Took another way.';
+    });
+    await r.host.message(r.id, 'Go.', []);
+    await waitFor(() => errors.length === 2 && r.state() === 'idle');
+    await delay(200);
+    expect(errors[0]).toContain('This command was refused: auto approval blocked it: it deletes files');
+    expect(errors[0]).toContain('Safer way: delete only the build output');
+    expect(errors[0]).not.toContain('by the user');
+    expect(errors[1]).toContain('"forbidden-word"');
+    expect(r.agentPrompts).toHaveLength(2);
+    await r.host.dispose();
+  }, 30_000);
+});
+
 describe('the second look', () => {
-  it('overturns a false alarm of the quick check, confirms a real one, and is skipped for an allow or a plain read', async () => {
+  it('overturns a false alarm of the quick check, confirms a real one, and is skipped for an allow, a plain read, the project\'s tests or a repeat', async () => {
     const answers: string[] = [];
     const r = await rig(async (call, prompt) => {
       if (!prompt.includes('Go.')) return 'Done.';
-      for (const command of ['git status', 'npm test', 'falsely-flagged', 'git reset --hard', 'rm -rf dist']) answers.push(await call(command));
+      for (const command of ['git status', 'npm test', 'npm run clean', 'npm run clean', 'falsely-flagged', 'git reset --hard', 'rm -rf dist']) answers.push(await call(command));
     });
     await r.host.message(r.id, 'Go.', []);
-    await waitFor(() => answers.length === 5);
-    expect(answers).toEqual(['allow_once', 'allow_once', 'allow_once', 'allow_once', 'deny']);
+    await waitFor(() => answers.length === 7);
+    expect(answers).toEqual(['allow_once', 'allow_once', 'allow_once', 'allow_once', 'allow_once', 'allow_once', 'deny']);
     expect(r.checks).toEqual(['quick', 'quick', 'careful', 'quick', 'quick', 'careful']);
     await r.host.dispose();
   }, 30_000);

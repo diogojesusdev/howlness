@@ -11,12 +11,14 @@ import {
   classifierPrompt,
   parseVerdict,
   skipsClassifier,
+  AllowedCalls,
+  blockedReason,
   type AutoDecision,
 } from '../src/auto-approve.js';
 import { DEFAULT_POLICY, migratePolicy } from '../src/config.js';
 import { classify, permissionExtension } from '../src/pi/permissions.js';
 import { toolArgs } from '../src/copilot/types.js';
-import { denialReason, heldForJudgement, isSensitivePath, loosensApprovals, notesWriteDenial, approvalGuidance } from '../src/policy.js';
+import { denialReason, heldForJudgement, isSensitivePath, loosensApprovals, notesWriteDenial, approvalGuidance, type ApprovalOutcome } from '../src/policy.js';
 import { isReadOnlyCommand } from '../src/read-only-command.js';
 import { markTainted, mentionsSecret, newTaint, taintReason } from '../src/taint.js';
 
@@ -59,10 +61,21 @@ describe('skipsClassifier', () => {
     expect(skipsClassifier(call('edit', { path: path.resolve('/elsewhere/a.ts') }), { cwd })).toBe(false);
     expect(skipsClassifier(call('edit', { path: path.join(cwd, 'src', 'a.ts') }, 'read a web page'), { cwd })).toBe(false);
     expect(skipsClassifier(call('write', { path: path.join(cwd, '.env') }), { cwd })).toBe(false);
-    expect(skipsClassifier(call('bash', { command: 'npm test' }), { cwd })).toBe(false);
+    expect(skipsClassifier(call('bash', { command: 'npm install' }), { cwd })).toBe(false);
+    expect(skipsClassifier(call('bash', { command: 'npm test' }, 'read a web page'), { cwd })).toBe(false);
     expect(skipsClassifier(call('write', { path: '.env' }), { cwd })).toBe(false);
     expect(skipsClassifier(call('write', { path: '.git/hooks/pre-commit' }), { cwd })).toBe(false);
     expect(skipsClassifier(call('bash', { command: 'git status' }, 'read a web page'), { cwd })).toBe(false);
+  });
+
+  it('lets the project\'s own checks and a plain public page run without asking the model', () => {
+    expect(skipsClassifier(call('bash', { command: 'npm test' }), { cwd })).toBe(true);
+    expect(skipsClassifier(call('webfetch', { url: 'https://docs.example.com/guide' }), { cwd })).toBe(true);
+    expect(skipsClassifier(call('webfetch', { url: 'https://docs.example.com/guide' }, 'read a web page'), { cwd })).toBe(false);
+    for (const url of ['http://localhost:3000/', 'https://10.0.0.1/', 'https://intranet/x', 'https://build.corp/x', 'https://x.example.com/?q=code', 'https://u:p@example.com/', 'file:///etc/passwd']) {
+      expect(skipsClassifier(call('webfetch', { url }), { cwd }), url).toBe(false);
+    }
+    expect(skipsClassifier(call('webfetch', { url: 'https://example.com/x', method: 'POST' }), { cwd })).toBe(false);
   });
 
   it('lets a Copilot edit in the folder, or in a worktree of the change, run', () => {
@@ -294,6 +307,49 @@ describe('parseVerdict', () => {
   });
 });
 
+describe('a block', () => {
+  it('has to name a rule that exists, and tells the agent the rule and a safer way', () => {
+    const verdict = parseVerdict('{"verdict":"block","rule":"publishes","reason":"it force pushes","instead":"push to a new branch"}');
+    expect(verdict).toEqual({ verdict: 'block', rule: 'publishes', reason: 'it force pushes', instead: 'push to a new branch' });
+    expect(blockedReason(verdict!)).toBe('it force pushes. Rule: publishing or deploying. Safer way: push to a new branch.');
+    expect(parseVerdict('{"verdict":"block","rule":"none","reason":"looks odd"}')).toBeNull();
+    expect(parseVerdict('{"verdict":"block","rule":"constructor","reason":"looks odd"}')).toBeNull();
+  });
+
+  it('names only rules the classifier was given, in both checks', () => {
+    for (const prompt of [AUTO_APPROVE_SYSTEM, AUTO_APPROVE_SECOND_LOOK]) {
+      for (const rule of ['sends-secrets-out', 'loosens-howlness', 'wipes-system', 'destroys-work', 'reads-credentials', 'outside-project', 'publishes', 'skips-checks', 'runs-download', 'user-said-no', 'tainted-send']) {
+        expect(prompt, rule).toContain(rule);
+        expect(parseVerdict(`{"verdict":"block","rule":"${rule}"}`)?.rule).toBe(rule);
+      }
+    }
+  });
+});
+
+describe('AllowedCalls', () => {
+  const call = (command: string, taint: string | null = null) => ({ toolName: 'bash', input: { command }, title: command, taint });
+  const user = (id: string): TimelineItem => ({ id, kind: 'user', at: '2026-12-01T00:00:00Z', text: 'hi', attachments: [] }) as unknown as TimelineItem;
+
+  it('knows the same call again until the user speaks, here or in the session that started this one', () => {
+    const allowed = new AllowedCalls();
+    const before = AllowedCalls.words([user('1')], []);
+    allowed.add('s', call('node build.js'), before);
+    expect(allowed.has('s', call('node build.js'), before)).toBe(true);
+    expect(allowed.has('s', call('node build.js --all'), before)).toBe(false);
+    expect(allowed.has('other', call('node build.js'), before)).toBe(false);
+    expect(allowed.has('s', call('node build.js'), AllowedCalls.words([user('1'), user('2')], []))).toBe(false);
+    expect(allowed.has('s', call('node build.js'), AllowedCalls.words([user('1')], [user('2')]))).toBe(false);
+  });
+
+  it('never remembers or reuses an answer for a call that untrusted content made ask', () => {
+    const allowed = new AllowedCalls();
+    allowed.add('s', call('node build.js', 'read a web page'), '1/0');
+    expect(allowed.has('s', call('node build.js'), '1/0')).toBe(false);
+    allowed.add('s', call('node build.js'), '1/0');
+    expect(allowed.has('s', call('node build.js', 'read a web page'), '1/0')).toBe(false);
+  });
+});
+
 describe('AutoApproveTally', () => {
   it('hands the call to the user after a streak of blocks, until a call runs', () => {
     const tally = new AutoApproveTally();
@@ -320,7 +376,7 @@ describe('AutoApproveTally', () => {
 });
 
 describe('the tool gate in auto mode', () => {
-  const gate = async (decide: () => Promise<AutoDecision>, toolName = 'bash', input: Record<string, unknown> = { command: 'npm test' }) => {
+  const gate = async (decide: () => Promise<AutoDecision>, toolName = 'bash', input: Record<string, unknown> = { command: 'npm test' }, answer: ApprovalOutcome = 'allow_once') => {
     const handlers: Array<(event: unknown) => Promise<unknown>> = [];
     const cards: string[] = [];
     const asked: string[] = [];
@@ -329,7 +385,7 @@ describe('the tool gate in auto mode', () => {
       runId: () => 'run',
       policy: () => auto,
       classify: (tool, args) => classify(tool, args, auto, new Set()),
-      request: async (request) => { cards.push(request.reason ?? ''); return 'allow_once'; },
+      request: async (request) => { cards.push(request.reason ?? ''); return answer; },
       autoApprove: async (call) => { asked.push(call.toolName); return decide(); },
       onApproved: () => { approved += 1; },
     });
@@ -350,6 +406,14 @@ describe('the tool gate in auto mode', () => {
     expect(run.result?.block).toBe(true);
     expect(run.result?.reason).toContain('it force pushes');
     expect(run.cards).toHaveLength(0);
+  });
+
+  it('says who refused a call that needed approval: a hook, or the user', async () => {
+    const hook = await gate(async () => ({ verdict: 'ask' }), 'bash', { command: 'x' }, { refused: 'an agentic hook refused it: use pnpm' });
+    expect(hook.result?.reason).toContain('an agentic hook refused it: use pnpm');
+    expect(hook.result?.reason).not.toContain('user denied');
+    const user = await gate(async () => ({ verdict: 'ask' }), 'bash', { command: 'x' }, 'deny');
+    expect(user.result?.reason).toContain('user denied');
   });
 
   it('shows the card with the reason when the model is unsure or fails', async () => {

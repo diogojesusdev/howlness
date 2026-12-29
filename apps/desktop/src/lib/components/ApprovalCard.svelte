@@ -30,10 +30,14 @@ let showDetails = $state(false);
 
 const shown = $derived(approvalText(approval, root));
 
-async function decide(decision: ApprovalDecision) {
+/** Whether the answer reached the engine; the page says why when it did not, and the card asks again. */
+async function decide(decision: ApprovalDecision): Promise<boolean> {
   busy = decision;
   try {
     await onDecide(decision);
+    return true;
+  } catch {
+    return false;
   } finally {
     busy = null;
   }
@@ -41,8 +45,7 @@ async function decide(decision: ApprovalDecision) {
 
 async function denyWithReason() {
   const reason = why.trim();
-  await decide('deny');
-  if (reason) await onExplain?.(`I refused this step (${shown.phrase}): ${reason}`);
+  if (await decide('deny') && reason) await onExplain?.(`I refused this step (${shown.phrase}): ${reason}`);
 }
 
 const resolved = $derived(!!approval.decision);

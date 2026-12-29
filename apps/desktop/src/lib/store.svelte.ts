@@ -105,6 +105,7 @@ import { ChatCache } from './chatCache';
 import { askedMeanwhile, chatLoadState, type ChatLoad } from './chatLoad';
 import { sharedInstance } from './sharedInstance';
 import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
+import { orderScopesEdit, PendingEdits, removeScopeEdit, removeSessionEdit, renameScopeEdit, scopeMembersEdit, sessionEdit } from './optimistic';
 import { messageDraft } from './drafts.svelte';
 import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { buildSessionIndex } from './sessionIndex';
@@ -361,8 +362,11 @@ export class Store {
   chatFailed = $state<string | null>(null);
   /** The conversation on screen is the last copy and the engine has not answered with the current one for a moment. */
   chatUpdating = $state(false);
+  /** A workspace opened for the first time, while the engine makes the session it opens on. */
+  openingScope = $state<string | null>(null);
   /** Whether the open session's conversation is here yet: an empty thread only means "empty" once it is `ready`. */
   get chatLoad(): ChatLoad {
+    if (this.openingScope && this.openingScope === this.scopeId && !this.sessionId) return 'loading';
     return chatLoadState(this.sessionId, this.chat !== null, this.chatFailed);
   }
   /** Text snippets the user selected in the thread and attached to the next message. */
@@ -502,12 +506,22 @@ export class Store {
     else this.loading = false;
   }
 
+  /** State reads started, and the newest one whose answer is shown. */
+  #stateReads = 0;
+  #shownRead = 0;
+  /** What the user changed that the engine has not confirmed yet: shown at once, undone when it refuses. */
+  #edits = new PendingEdits<AppState>(() => this.app);
+
   /**
    * Reads the engine state. `confirming` marks a read whose empty answer is believed: the retry that follows a
    * refused one, and the reads a user action asked for (`refreshState`). See `nextAppState`.
    */
   async loadState(confirming = false): Promise<void> {
+    const read = (this.#stateReads += 1);
     const incoming = await this.api.get<AppState>('/api/state');
+    // Reads can overlap: an older answer that arrives late would put back what a newer one already changed.
+    if (read < this.#shownRead) return;
+    this.#shownRead = read;
     const decision = nextAppState(this.app, incoming, { settled: this.#emptySettled, confirming });
     if (decision.retry) {
       const shown = this.app?.scopes.length ?? 0;
@@ -522,6 +536,7 @@ export class Store {
     this.#stopStateRetry();
     this.#stateAt = Date.now();
     const state = decision.state;
+    this.#edits.reapply(state);
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
     this.sideSessions = Object.fromEntries((state.sideChats ?? []).flatMap((chat) => (chat.sideOf ? [[chat.sideOf, chat]] : [])));
@@ -1285,6 +1300,8 @@ export class Store {
     const index = this.app.sessions.findIndex((item) => item.id === session.id);
     if (index >= 0) this.app.sessions[index] = session;
     else this.app.sessions = [...this.app.sessions, session];
+    // The engine may have written this summary before it got the user's change.
+    this.#edits.reapply(this.app);
     if (this.sessionId === session.id) {
       this.picks = picksFromSession(this.picks, session);
     }
@@ -1408,7 +1425,20 @@ export class Store {
       await open(known);
       return known;
     }
-    const { session } = await this.api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/workspace-master`, {});
+    if (railRequest) {
+      // The first time, the engine makes the Workspace Master: the workspace is open meanwhile, its chat loading.
+      this.#selectScopeId(scopeId, 'keep');
+      this.#railWorkspaceRequest = railRequest;
+      this.sessionId = null;
+      this.draft = null;
+      this.scopeView = 'sessions';
+      this.resetChat();
+      this.openingScope = scopeId;
+      if (!this.remote) localStorage.setItem('howlness.scope', scopeId);
+      void this.loadGit(scopeId).catch(() => undefined);
+    }
+    const { session } = await this.api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/workspace-master`, {})
+      .finally(() => { if (this.openingScope === scopeId) this.openingScope = null; });
     this.upsertSession(session);
     await open(session);
     void this.refreshState();
@@ -1511,11 +1541,11 @@ export class Store {
 
   /** The row already changed expansion. Only the newest pending row selection may open its workspace. */
   async openWorkspaceFromRail(id: string): Promise<void> {
+    if (this.#railWorkspaceRequest?.id === id) return;
     if (this.scopeId === id) {
       this.#railWorkspaceRequest = null;
       return;
     }
-    if (this.#railWorkspaceRequest?.id === id) return;
     // A multi-repo workspace has no Workspace Master (ADR-0062): its row only opens it.
     if (this.app?.scopes.find((scope) => scope.id === id)?.members) {
       await this.selectScope(id, 'keep');
@@ -2397,18 +2427,34 @@ export class Store {
     await this.api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/steer`, {});
   }
 
+  /** Shows a change of the queue at once and puts the old queue back when the engine refuses it. */
+  async #changeQueue(sessionId: string, change: (items: QueuedMessage[]) => QueuedMessage[], send: () => Promise<{ queue: QueuedMessage[] }>): Promise<void> {
+    const before = this.queueItems;
+    const shown = change(before);
+    this.queueItems = shown;
+    // The engine publishes the queue whenever it moves on: what it said meanwhile is newer than either copy.
+    const mine = this.queueItems;
+    try {
+      const { queue } = await send();
+      if (this.sessionId === sessionId) this.queueItems = queue;
+    } catch (error) {
+      if (this.sessionId === sessionId && this.queueItems === mine) this.queueItems = before;
+      throw error;
+    }
+  }
+
   async editQueued(itemId: string, text: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    const result = await this.api.put<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`, { text });
-    this.queueItems = result.queue;
+    await this.#changeQueue(id, (items) => items.map((item) => (item.id === itemId ? { ...item, text } : item)),
+      () => this.api.put<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`, { text }));
   }
 
   async removeQueued(itemId: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    const result = await this.api.del<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`);
-    this.queueItems = result.queue;
+    await this.#changeQueue(id, (items) => items.filter((item) => item.id !== itemId),
+      () => this.api.del<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`));
   }
 
   /** Moves a queued message to a slot (0 is the next to run); a slot it already holds stays off the wire. */
@@ -2418,8 +2464,8 @@ export class Store {
     const ids = this.queueItems.map((item) => item.id);
     const next = movedInQueue(ids, itemId, position);
     if (next.every((other, index) => other === ids[index])) return;
-    const result = await this.api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids: next });
-    this.queueItems = result.queue;
+    await this.#changeQueue(id, (items) => next.flatMap((wanted) => items.find((item) => item.id === wanted) ?? []),
+      () => this.api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids: next }));
   }
 
   /** Re-send the last prompt after a failure. */
@@ -2716,15 +2762,46 @@ export class Store {
   }
 
   async decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
-    if (!this.sessionId) return;
-    await this.api.post(`/api/sessions/${this.sessionId}/approval`, { approvalId, decision });
-    this.approvals = this.approvals.filter((a) => a.id !== approvalId);
+    const id = this.sessionId;
+    if (!id) return;
+    const asked = this.approvals.find((approval) => approval.id === approvalId);
+    const card = () => this.timeline.find((entry) => entry.kind === 'approval' && entry.approval.id === approvalId);
+    const show = (value: ApprovalDecision | undefined) => {
+      const item = card();
+      if (item?.kind === 'approval') item.approval.decision = value;
+    };
+    this.approvals = this.approvals.filter((approval) => approval.id !== approvalId);
+    show(decision);
+    try {
+      await this.api.post(`/api/sessions/${id}/approval`, { approvalId, decision });
+    } catch (error) {
+      // Not delivered: the card asks again.
+      if (this.sessionId === id) {
+        show(undefined);
+        if (asked && !this.approvals.some((approval) => approval.id === approvalId)) this.approvals = [...this.approvals, asked];
+      }
+      throw error;
+    }
   }
 
   async renameSession(id: string, title: string): Promise<void> {
-    await this.api.post(`/api/sessions/${id}/rename`, { title });
-    await this.refreshState();
+    if (!this.app) return;
+    await this.#edits.run(`session:${id}`, sessionEdit(this.app, id, { title }), () => this.api.post(`/api/sessions/${id}/rename`, { title }), () => this.refreshState());
   }
+
+  /**
+   * Leaves a session that is being archived or deleted, at once. When the engine then refuses it, `back` opens it
+   * again, unless the user has gone somewhere else meanwhile.
+   */
+  #leave(ids: string[]): { back: (refused: string[]) => void } {
+    const open = this.sessionId;
+    const scopeId = this.scopeId;
+    if (!open || !ids.includes(open)) return { back: () => undefined };
+    void this.#returnAfter(ids).catch(() => undefined);
+    const epoch = this.navEpoch;
+    return { back: (refused) => { if (scopeId && refused.includes(open) && this.navEpoch === epoch) void this.openSession(scopeId, open); } };
+  }
+
   /** Opens the session the user was in before `removed` (else the workspace's most recently active one), or none. */
   async #returnAfter(removed: string[]): Promise<void> {
     const next = sessionReturn({ history: this.#sessionHistory, removed, sessions: this.app?.sessions ?? [], scopeId: this.scopeId });
@@ -2734,11 +2811,18 @@ export class Store {
 
   async archiveSession(id: string, archived: boolean): Promise<void> {
     const worktree = archived ? this.session(id)?.worktree ?? null : null;
-    await this.api.post(`/api/sessions/${id}/archive`, { archived });
-    await this.refreshState();
+    if (!this.app) return;
+    const sent = this.#edits.run(`session:${id}`, sessionEdit(this.app, id, { archivedAt: archived ? new Date().toISOString() : null }),
+      () => this.api.post(`/api/sessions/${id}/archive`, { archived }), () => this.refreshState());
+    const left = archived ? this.#leave([id]) : null;
+    try {
+      await sent;
+    } catch (error) {
+      left?.back([id]);
+      throw error;
+    }
     // A request to focus something in a session the user put away can never be honoured the way it was asked.
     if (archived) this.dropFocus(id);
-    if (archived && this.sessionId === id) await this.#returnAfter([id]);
     // The legacy tool's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
     if (archived) this.toast('info', 'Session archived.', { label: 'Undo', run: () => void this.archiveSession(id, false).then(() => { const back = this.session(id); if (back) void this.openSession(back.scopeId, id); }) });
     if (worktree && await confirmAction({
@@ -2759,22 +2843,14 @@ export class Store {
    * Resolves with how many were archived.
    */
   async archiveSessions(ids: string[]): Promise<number> {
+    const app = this.app;
+    if (!app) return 0;
     const unique = [...new Set(ids.filter(Boolean))];
-    let archived = 0;
-    for (const id of unique) {
-      try {
-        await this.api.post(`/api/sessions/${id}/archive`, { archived: true });
-        archived += 1;
-        this.dropFocus(id);
-      } catch {
-        // A lead is kept: the rest still go.
-      }
-    }
-    await this.refreshState();
-    if (this.sessionId && unique.includes(this.sessionId)) {
-      await this.#returnAfter(unique);
-    }
-    return archived;
+    const archivedAt = new Date().toISOString();
+    // A lead is kept, and its row comes back: the rest still go.
+    const { done } = await this.#changeSessions(unique, (id) => sessionEdit(app, id, { archivedAt }), (id) => this.api.post(`/api/sessions/${id}/archive`, { archived: true }));
+    for (const id of done) this.dropFocus(id);
+    return done.length;
   }
 
   /** Removes a session's worktree; the engine refuses (and says why) when work would be lost. */
@@ -2798,6 +2874,21 @@ export class Store {
     this.composerPrefill = { sessionId, text };
   }
 
+  /** One change for several sessions: all of them show it at once, the engine gets them one by one, and it reads the state once. */
+  async #changeSessions(ids: string[], edit: (id: string) => Parameters<PendingEdits<AppState>['run']>[1], send: (id: string) => Promise<unknown>): Promise<{ done: string[]; errors: string[] }> {
+    let settle = () => {};
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    const sent = ids.map((id) => this.#edits.run('sessions', edit(id), () => send(id), () => settled));
+    const left = this.#leave(ids);
+    const results = await Promise.allSettled(sent);
+    void this.refreshState().finally(settle);
+    left.back(ids.filter((_, index) => results[index]!.status === 'rejected'));
+    return {
+      done: ids.filter((_, index) => results[index]!.status === 'fulfilled'),
+      errors: results.flatMap((result) => (result.status === 'rejected' ? [result.reason instanceof Error ? result.reason.message : String(result.reason)] : [])),
+    };
+  }
+
   async deleteSession(id: string): Promise<void> {
     await this.deleteSessions([id]);
   }
@@ -2808,18 +2899,30 @@ export class Store {
    */
   async deleteSessions(ids: string[]): Promise<void> {
     const unique = [...new Set(ids.filter(Boolean))];
-    if (unique.length === 0) return;
-    for (const id of unique) await this.api.del(`/api/sessions/${id}`);
-    for (const id of unique) this.dropFocus(id);
-    // The sessions are already gone on the engine; the state still lists them, so pick the next open before reloading.
-    if (this.sessionId && unique.includes(this.sessionId)) await this.#returnAfter(unique);
-    for (const id of unique) this.#chats.delete(id);
-    await this.refreshState();
+    const app = this.app;
+    if (unique.length === 0 || !app) return;
+    const { done, errors } = await this.#changeSessions(unique, (id) => removeSessionEdit(app, id), (id) => this.api.del(`/api/sessions/${id}`));
+    for (const id of done) {
+      this.dropFocus(id);
+      this.#chats.delete(id);
+    }
+    if (errors.length) throw new Error(unique.length > 1 ? `${errors.length} of ${unique.length} sessions were not deleted: ${errors[0]}` : errors[0]);
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<void> {
-    const settings = await this.api.post<Settings>('/api/settings', patch);
-    if (this.app) this.app.settings = settings;
+    // Plain values (a switch, a choice) show at once; keys and nested settings, which the engine rewrites, wait for its answer.
+    const shown = this.app?.settings as Record<string, unknown> | undefined;
+    const plain = Object.entries(patch).filter(([key, value]) => shown && key in shown && ['string', 'number', 'boolean'].includes(typeof value));
+    const before = plain.map(([key]) => [key, shown![key]] as const);
+    const put = (values: ReadonlyArray<readonly [string, unknown]>) => { if (this.app) Object.assign(this.app.settings, Object.fromEntries(values)); };
+    put(plain);
+    try {
+      const settings = await this.api.post<Settings>('/api/settings', patch);
+      if (this.app) this.app.settings = settings;
+    } catch (error) {
+      put(before);
+      throw error;
+    }
   }
 
   /**
@@ -2863,11 +2966,12 @@ export class Store {
   }
 
   async removeScope(id: string): Promise<void> {
-    await this.api.del(`/api/scopes/${id}`);
-    await this.refreshState();
-    if (this.scopeId === id) {
+    if (!this.app) return;
+    const wasOpen = this.scopeId === id;
+    const sent = this.#edits.run('scopes', removeScopeEdit(this.app, id), () => this.api.del(`/api/scopes/${id}`), () => this.refreshState());
+    if (wasOpen) {
       const next = this.app?.scopes.find((scope) => !scope.internal && !scope.background) ?? null;
-      if (next) await this.selectScope(next.id);
+      if (next) void this.selectScope(next.id).catch(() => undefined);
       else {
         this.#selectScopeId(null);
         this.sessionId = null;
@@ -2875,11 +2979,18 @@ export class Store {
         this.resetChat();
       }
     }
+    const epoch = this.navEpoch;
+    try {
+      await sent;
+    } catch (error) {
+      if (wasOpen && this.navEpoch === epoch) void this.selectScope(id);
+      throw error;
+    }
   }
 
   async renameScope(id: string, label: string): Promise<void> {
-    await this.api.post(`/api/scopes/${id}/rename`, { label });
-    await this.refreshState();
+    if (!this.app) return;
+    await this.#edits.run('scopes', renameScopeEdit(this.app, id, label), () => this.api.post(`/api/scopes/${id}/rename`, { label }), () => this.refreshState());
   }
 
   /** A multi-repo workspace over repos already added: its own folder holds its sessions and shared instructions. */
@@ -2892,13 +3003,13 @@ export class Store {
 
   /** Sets which repos a multi-repo workspace holds; a repo taken out becomes an ordinary workspace again. */
   async setMultiRepoMembers(id: string, members: string[]): Promise<void> {
-    await this.api.put(`/api/scopes/${id}/members`, { members });
-    await this.refreshState();
+    if (!this.app) return;
+    await this.#edits.run('scopes', scopeMembersEdit(this.app, id, members), () => this.api.put(`/api/scopes/${id}/members`, { members }), () => this.refreshState());
   }
 
   async reorderScopes(ids: string[]): Promise<void> {
-    const scopes = await this.api.post<Scope[]>('/api/scopes/order', { ids });
-    if (this.app) this.app.scopes = scopes;
+    if (!this.app) return;
+    await this.#edits.run('scopes', orderScopesEdit(this.app, ids), () => this.api.post<Scope[]>('/api/scopes/order', { ids }), () => this.refreshState());
   }
 
   // ---------- git ----------

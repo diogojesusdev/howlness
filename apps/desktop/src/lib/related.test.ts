@@ -130,6 +130,27 @@ describe('buildRelated while a turn is still working', () => {
     expect(related.get('a1')).toEqual([{ id: 'worker-1', relation: 'followed' }]);
   });
 
+  it('shows nothing of a turn that still runs, also not above a message that joined it, and all of it at its end', () => {
+    const items: TimelineItem[] = [user('u0', '2026-01-01T09:00:00Z'), tool('t0', '2026-01-01T09:01:00Z', 'read_session', { session_id: 'worker-2' }, 'ok'), assistant('a0', '2026-01-01T09:02:00Z'),
+      user('u1', '2026-01-01T10:00:00Z'),
+      tool('t1', '2026-01-01T10:01:00Z', 'wait_for_session', { session_id: 'worker-1' }),
+      { kind: 'links', id: 'l1', at: '2026-01-01T10:01:30Z', sessionIds: ['worker-2'] },
+      assistant('a1', '2026-01-01T10:02:00Z', 'On it.'),
+      { kind: 'user', id: 'u2', at: '2026-01-01T10:03:00Z', text: 'also this', midTask: true },
+      assistant('a2', '2026-01-01T10:04:00Z', 'Sure.')];
+    expect([...buildRelated(items, self, sessions, true).keys()]).toEqual(['a0']);
+    expect([...linksUnderReply(items, true)]).toEqual(['l1']);
+    const ended = buildRelated(items, self, sessions);
+    expect([...ended.keys()]).toEqual(['a0', 'a2']);
+    expect(ended.get('a2')).toEqual([{ id: 'worker-2', relation: 'linked' }, { id: 'worker-1', relation: 'followed' }]);
+  });
+
+  it('hides the row of a linked session while the turn runs, reply or not', () => {
+    const items: TimelineItem[] = [user('u1', '2026-01-01T10:00:00Z'), { kind: 'links', id: 'l1', at: '2026-01-01T10:01:30Z', sessionIds: ['worker-2'] }];
+    expect([...linksUnderReply(items, true)]).toEqual(['l1']);
+    expect(linksUnderReply(items).size).toBe(0);
+  });
+
   it('keeps an earlier turn\'s card under its last reply', () => {
     const items: TimelineItem[] = [user('u1', '2026-01-01T10:00:00Z'), assistant('a1', '2026-01-01T10:01:00Z'),
       tool('t1', '2026-01-01T10:02:00Z', 'wait_for_session', { session_id: 'worker-1' }),

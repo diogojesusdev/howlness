@@ -410,6 +410,9 @@ the thing being read get emphasis.
   followed its last answer. Its blocks are shown once each in the order written, even from a folded process step or
   lifted prose, skipping hidden repeated replies; the reply's own tail carries the generation time, not the
   References header. A `title:` line is read with or without a `---` separator, defaulting to "References".
+- **Related sessions and next steps come with the final response.** While a turn runs or waits on the user, none of its related
+  sessions, linked sessions or next steps are drawn, also not above a message that joined the turn on the way; the tool rows and
+  the log still name the sessions the work touches. A turn that ended without a reply shows them at the bottom of the thread.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
@@ -669,7 +672,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   background command explain themselves on hover (`Term.svelte`): never replace them with a softer synonym, and never call
   a sub-agent a session.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
-  same frame (pressed state, spinner via `busy`).
+  same frame (pressed state, spinner via `busy`). Moving, renaming, archiving, deleting or removing something, answering a
+  permission and changing the queue show their result at once too (`lib/optimistic.ts`); when the engine refuses, the change is
+  undone and a toast says why. What cannot be undone is still asked about first.
+- **A long conversation opens at its end.** Its newest rows are drawn first and the ones above follow while the page is idle
+  (`lib/threadWindow.ts`), without moving what is on screen. Anything that looks a row up in the page draws them all first.
 - **A new session's draft row becomes the session, in place.** While a session is being composed the rail's "New
   session" row stands where the session will appear (its change's group, Other, or the top of the list). Sending its
   first prompt turns that same row into the real session row; while the engine creates it there is never a second

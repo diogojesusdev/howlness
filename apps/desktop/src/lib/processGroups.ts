@@ -16,6 +16,9 @@ export type TimelineEntry =
     active: boolean;
   };
 
+/** A message that starts a turn. One that joined the running turn (ADR-0053) does not: the turn's final response is still to come. */
+export const startsTurn = (item: TimelineItem): boolean => item.kind === 'user' && !item.midTask;
+
 /** Which step groups the reader folded, by group id. Only their clicks write here. */
 export type FoldOverrides = Readonly<Record<string, boolean>>;
 
@@ -204,6 +207,9 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
   items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
 
   const entries: TimelineEntry[] = [];
+  // Next steps are offered with the turn's final response, wherever in the turn the agent proposed them. A message that
+  // joined the turn on the way does not end it, so they wait past it, and the ones offered after it replace them.
+  let nextSteps: TimelineItem[] = [];
   starts.forEach((start, turn) => {
     const last = turn + 1 === starts.length;
     const end = last ? items.length : starts[turn + 1];
@@ -233,14 +239,12 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
       run = [];
     };
     const turnFirst = entries.length;
-    // Next steps are offered after the answer, wherever in the turn the agent proposed them; a running turn has no
-    // answer yet, so it shows them once it ends.
-    const nextSteps: TimelineItem[] = [];
+    const offered: TimelineItem[] = [];
     turnItems.forEach((item, index) => {
       if (repeated.has(item.id)) return;
       if (quietBookkeeping && item.kind === 'tool' && item.ok !== false && LEARNING_TOOLS.has(ownName(item.name))) return;
       if (item.kind === 'next') {
-        nextSteps.push(item);
+        offered.push(item);
         return;
       }
       const inAnswer = index >= answerStart || lifted.has(item.id);
@@ -259,7 +263,11 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
       } else entries.push({ kind: 'item', item });
     });
     flush();
-    if (!live) for (const item of nextSteps) entries.push({ kind: 'item', item });
+    if (offered.length) nextSteps = offered;
+    if (last ? !running : startsTurn(items[end]!)) {
+      for (const item of nextSteps) entries.push({ kind: 'item', item });
+      nextSteps = [];
+    }
     // Only the work still going is live: a group that a question, an approval or a note ended is finished, so it says
     // "Worked for …" rather than spinning on under its answered question.
     if (live) {

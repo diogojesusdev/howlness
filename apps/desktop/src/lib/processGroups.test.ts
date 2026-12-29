@@ -220,6 +220,17 @@ describe('groupTimeline', () => {
     expect(shape(groupTimeline([user(), tool(), next(), say('so far')], true))).toEqual(['user', 'process:2']);
   });
 
+  it('holds next steps past a message that joined the turn, until its final response', () => {
+    const next = (nextId: string): TimelineItem => ({ kind: 'next', id: nextId, at, steps: [] });
+    const joined = (): TimelineItem => ({ ...user('also this'), midTask: true } as TimelineItem);
+    const turn = [user(), tool(), say('first'), next('n1'), joined(), tool(), say('second')];
+    expect(shape(groupTimeline(turn, true))).not.toContain('next');
+    expect(shape(groupTimeline(turn)).slice(-2)).toEqual(['assistant', 'next']);
+    // Offered again after the message: only the later ones are shown.
+    const offered = groupTimeline([...turn, next('n2')]).flatMap((entry) => (entry.kind === 'item' && entry.item.kind === 'next' ? [entry.item.id] : []));
+    expect(offered).toEqual(['n2']);
+  });
+
   it('draws one next block after the answer when a hidden internal turn revised it, and still draws one only it offered', () => {
     const steps = (label: string) => [{ label, hint: label, prompt: label, action: { kind: 'send_prompt' as const, prompt: label } }];
     const revised: TimelineItem = { kind: 'next', id: 'n_revised', at, steps: steps('Revised') };

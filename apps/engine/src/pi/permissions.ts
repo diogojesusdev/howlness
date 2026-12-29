@@ -6,7 +6,7 @@ import {
   gatedToolName,
   heldForJudgement,
   notesWriteDenial,
-  type ApprovalAnswer,
+  type ApprovalOutcome,
   type PermissionDecision,
   type PermissionRequest,
 } from '../policy.js';
@@ -27,7 +27,7 @@ export function permissionExtension(options: {
   /** The policy in force: a function is read at every call, so a mode changed while the session is open binds it. */
   policy: import('@howlness/protocol').ApprovalPolicy | (() => import('@howlness/protocol').ApprovalPolicy);
   classify: (toolName: string, input: Record<string, unknown>) => PermissionDecision;
-  request: (request: PermissionRequest) => Promise<ApprovalAnswer>;
+  request: (request: PermissionRequest) => Promise<ApprovalOutcome>;
   /**
    * The `auto` mode's classifier (ADR-0057): asked instead of the card for a call that would ask, or that untrusted
    * content makes ask. `ask` (it failed, or blocked too often) shows the card after all, with the reason on it.
@@ -94,7 +94,7 @@ export function permissionExtension(options: {
       if (auto?.verdict === 'block') {
         return {
           block: true,
-          reason: `Auto approval blocked this call: ${auto.reason ?? 'it looked risky'}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`,
+          reason: `Auto approval blocked this call: ${(auto.reason ?? 'it looked risky').replace(/\.\s*$/, '')}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`,
         };
       }
       const reason = [taint, auto?.reason].filter(Boolean).join(' ');
@@ -106,6 +106,7 @@ export function permissionExtension(options: {
         callId,
         ...(reason ? { reason } : {}),
       });
+      if (typeof answer === 'object') return { block: true, reason: `This call was refused: ${answer.refused.replace(/\.\s*$/, '')}. Do not retry it as it was; take another way.` };
       if (answer === 'deny') {
         return {
           block: true,

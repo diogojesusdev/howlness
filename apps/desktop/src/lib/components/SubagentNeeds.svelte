@@ -24,7 +24,12 @@ let { childId, approvals, questions, root = '', child = null, reload }: {
 
 const post = (path: string, body: unknown) => store.api.post(`/api/sessions/${childId}/${path}`, body);
 async function decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
-  await post('approval', { approvalId, decision });
+  try {
+    await post('approval', { approvalId, decision });
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
   await reload();
 }
 async function answer(answers: QuestionAnswer[], submit: boolean): Promise<void> {

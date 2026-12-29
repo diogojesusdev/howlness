@@ -67,7 +67,8 @@ function gitReads(args: string[]): boolean {
   return false;
 }
 
-function reads(words: string[]): boolean {
+/** Whether one simple command only reads. */
+export function readsOnly(words: string[]): boolean {
   const name = words[0]!.toLowerCase();
   const args = words.slice(1);
   if (PLAIN.has(name)) return true;
@@ -86,10 +87,13 @@ function reads(words: string[]): boolean {
 /** A network path (opening one signs in to that machine), a PowerShell drive such as `env:`, a credential folder, or a wildcard over dot files. */
 const RISKY_WORD = /^(?:\\\\|\/\/)|(?:^|[=,:])(?:env|function|variable|cert|hk\w+|registry|microsoft\.\w+[\w.\\]*):|(?:^|[\\/])\.(?:ssh|aws|gnupg|azure|kube|docker)(?:$|[\\/])|(?:^|[\\/])\.[^\\/]*[*?[]/i;
 
+/** Whether a simple command names a secret, a credential folder or a network path in any of its words. */
+export const isRiskyCommand = (words: string[], mentionsSecret: (text: string) => boolean): boolean => words.some((word) => RISKY_WORD.test(word)
+  // `HEAD:.env`, `.e\nv` and `*.pem` name the file as much as the plain name does.
+  || [word, word.replace(/\\/g, ''), word.replace(/[*?]/g, ''), ...word.split(/[:,=]/)].some(mentionsSecret));
+
 export function isReadOnlyCommand(command: string, mentionsSecret: (text: string) => boolean): boolean {
   const commands = simpleCommands(command);
   if (!commands?.length) return false;
-  return commands.every((words) => reads(words) && words.every((word) => !RISKY_WORD.test(word)
-    // `HEAD:.env`, `.e\nv` and `*.pem` name the file as much as the plain name does.
-    && ![word, word.replace(/\\/g, ''), word.replace(/[*?]/g, ''), ...word.split(/[:,=]/)].some(mentionsSecret)));
+  return commands.every((words) => readsOnly(words) && !isRiskyCommand(words, mentionsSecret));
 }
