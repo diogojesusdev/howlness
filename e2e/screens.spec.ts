@@ -153,7 +153,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
     ['Jira', ['Jira defaults']],
     ['Skills', []], ['Personas', []], ['MCP servers', []], ['CLI tools', []], ['Agentic hooks', ['Agentic hooks']],
     ['Permissions', ['Permissions']],
-    ['OpenSpec', ['OpenSpec stages', 'Stages Configuration']],
+    ['OpenSpec', ['OpenSpec stages']],
     ['Memory: about you', []],
     ['App', ['Text size', 'About']],
   ] as const) {

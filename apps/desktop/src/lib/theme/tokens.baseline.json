@@ -79,9 +79,6 @@
   "lib/openspec/PrCommentsModal.svelte": {
     "zIndex": 1
   },
-  "lib/openspec/StageSettingsTable.svelte": {
-    "colour": 1
-  },
   "lib/openspec/StepMenu.svelte": {
     "zIndex": 1
   },

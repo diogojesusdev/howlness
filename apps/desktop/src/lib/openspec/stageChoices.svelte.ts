@@ -3,9 +3,8 @@ import { store } from '../store.svelte';
 import { fetchGlobalStageSettings, saveGlobalStageSettings } from './openspec.svelte';
 
 /**
- * The global persona, model, effort and context of each OpenSpec stage, for the backend Settings shows. Settings →
- * OpenSpec edits them in two places (the table of every stage, and an open stage of Stages Configuration), so both read
- * and save through this one copy and a pick made in one shows in the other at once.
+ * The global persona, model, effort and context of each OpenSpec stage, for the backend Settings shows. The Stages card
+ * of Settings → OpenSpec reads and saves them through this one copy, and reloads it when the list of stages changes.
  */
 class StageChoices {
   data = $state<OpenSpecGlobalStageSettings | null>(null);

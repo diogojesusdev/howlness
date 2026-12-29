@@ -28,7 +28,6 @@ import { getViewPreference, openInBrowser, setViewPreference, type ViewPreferenc
 import Icon from './Icon.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
-import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
 import { backendAutoApprover, backendDefaults, backendRunbookGenerator, updateBackendAutoApprover, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
@@ -654,9 +653,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
     </Field>
   </Card>
   {:else if section === 'openspec'}
-  <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="Models per stage">
-    <GlobalStageSettings backend={targetBackend} models={targetModels} />
-  </Card>
   <OpenSpecSettingsTab backend={targetBackend} models={targetModels} />
   {:else if section === 'app'}
   <Card as="section" aria-label="Text size" icon="zoom-in" title="Text size">

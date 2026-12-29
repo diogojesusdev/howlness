@@ -420,8 +420,9 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
 `templates` (edited prompts by stage), `skills`, `customStages`, `shippedStages`, `stageSettings` and the older
 `stageDefaults`. `OpenSpecScopeSettings` no longer holds prompts, skills or custom stages; its old copies are moved
 into the app-wide maps once at startup (the most recently written scope file wins a conflict). Settings → OpenSpec has
-the new **Validate** card (one OpenSpec workspace at a time) and **Stages Configuration** (the built-in and shipped
-stage prompts, optional-stage switches and custom stages, with no per-folder or per-library split). The workspace's
+the new **Validate** card (one OpenSpec workspace at a time) and **Stages** (every stage's persona, model, effort and
+context in one row, with the built-in and shipped stage prompts under it, optional-stage switches and custom stages,
+with no per-folder or per-library split). The workspace's
 OpenSpec artifacts tab has no Validate / Settings / Memory tools any more; the workspace's own Memories tab is
 unchanged. `GET/PUT /api/openspec/config` carries this app-wide configuration; `GET/PUT /scopes/:id/openspec/settings`
 now only carries the workspace's `stageSettings` and `checkOrder`.

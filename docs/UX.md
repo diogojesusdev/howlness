@@ -524,7 +524,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   unusable backend or no usable model is an error), and the TopBar Settings button shows the worst with every issue in
   its tooltip. Healthy Settings show nothing.
 - **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage personas, models, efforts, context sizes,
-  prompts, skills, custom stages and optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
+  prompts, skills, custom stages and optional-stage switches serve every OpenSpec workspace from the one **Stages** card
+  (each stage's persona, model, effort and context sit in its row, its prompt and skill open under its name; the same
+  four are never asked in a second place); there is no
   per-folder / library split. The workspace's OpenSpec artifacts tab keeps only files (no Validate / Settings / Memory
   tools): validation lives in the same Settings tab, and a workspace's memories stay in its own Memories tab.
 - **A tab's warnings tuck under its icon.** The workspace Source control tab's marks (uncommitted, unpushed, open

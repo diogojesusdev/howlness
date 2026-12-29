@@ -15,18 +15,16 @@ import Spinner from '../components/Spinner.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import { store } from '../store.svelte';
 import { fetchOpenSpecConfig, saveOpenSpecConfig } from './openspec.svelte';
-import StageSettingsTable from './StageSettingsTable.svelte';
+import StageChoiceCells from './StageChoiceCells.svelte';
 import { stageChoices } from './stageChoices.svelte';
 import { FALLBACK_STAGE_ICON, stageIconName } from './stageStyle';
 import './openspec.css';
 
 /**
- * Settings → OpenSpec → Stages Configuration: the prompt template, skill,
- * persona, model, effort and context of every stage, the optional stages that
- * ship with howlness, and the user's own stages. Everything here is app-wide:
- * every OpenSpec workspace starts its stage sessions with these choices. The
- * persona, model, effort and context are the ones the table of every stage
- * above shows (`stageChoices`).
+ * Settings → OpenSpec → Stages: one card for every stage. Each row of a step (Propose, Apply, Archive) holds the
+ * stage's persona, model, effort and context, saved as they are picked; the stage name opens its prompt template and
+ * skill beneath. Below come the optional stages that ship with howlness and the user's own stages. Everything here is
+ * app-wide: every OpenSpec workspace starts its stage sessions with these choices (`stageChoices` holds the picks).
  */
 let { backend, models }: { backend: BackendId; models: ModelInfo[] } = $props();
 
@@ -60,6 +58,10 @@ let custom = $state<CustomDraft | null>(null);
 
 $effect(() => {
   void load();
+});
+
+$effect(() => {
+  void stageChoices.load(backend);
 });
 
 async function load(): Promise<void> {
@@ -102,12 +104,6 @@ $effect(() => {
   if (open && config && !config.stages.some((stage) => stage.name === open)) open = null;
   if (custom && config && custom.original && !config.customStages.some((stage) => stage.name === custom!.original)) custom = null;
 });
-
-/** The persona a stage starts as, when it is not the Default one. */
-function personaOf(stage: StageInfo): string {
-  const id = stageChoices.data?.stageSettings[stage.name]?.presetId ?? stage.presetId ?? 'default';
-  return id === 'default' ? '' : store.presets.find((preset) => preset.id === id)?.name ?? id;
-}
 
 function edit(stage: StageInfo): void {
   if (open === stage.name) {
@@ -207,39 +203,44 @@ async function removeCustom(stage: CustomStage): Promise<void> {
 }
 </script>
 
-<Card as="section" aria-label="Stages Configuration" icon="workflow" title="Stages Configuration">
+<Card as="section" aria-label="OpenSpec stages" icon="workflow" title="Stages">
   {#snippet actions()}
-    {#if saving}<Spinner size={11} /><span class="ws-faint small" role="status">Saving…</span>{/if}
+    {#if saving || stageChoices.busy}<Spinner size={11} /><span class="ws-faint small" role="status">Saving…</span>{/if}
   {/snippet}
   <p class="ws-faint small">
-    The persona, model, effort, context, prompt and skill each stage starts with, for every OpenSpec workspace. Click a
-    stage to change them; a stage without an edit uses the default prompt that ships with howlness.
+    What each stage starts with, for every OpenSpec workspace: its persona, model, effort and context here, and its
+    prompt and skill under its name. A stage without an edit uses the default prompt that ships with howlness.
   </p>
   {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
+  {#if stageChoices.error}<div class="os-banner err small" role="alert">{stageChoices.error}</div>{/if}
 
-  {#if loading && !config}
+  {#if (loading && !config) || (!stageChoices.data && !stageChoices.error && config)}
     <Loading what="the stages" />
   {:else if config}
     <div class="sc-groups">
       {#each groups as group (group.step)}
         <section class="sc-group" aria-label={`${group.step} stages`}>
-          <h4 class="sc-step">{group.step}</h4>
+          <div class="sc-row sc-head" aria-hidden="true">
+            <h4 class="sc-step">{group.step}</h4>
+            <span>Persona</span><span>Model</span><span>Effort</span><span>Context</span>
+          </div>
           {#each group.stages as stage (stage.name)}
             {@const edited = config.templates[stage.name] !== undefined}
             <div class="sc-stage" class:open={open === stage.name}>
-              <button type="button" class="sc-stage-head" aria-expanded={open === stage.name} onclick={() => edit(stage)}>
-                <Icon name={open === stage.name ? 'chevron-down' : 'chevron-right'} size={12} />
-                <span class="sc-stage-name">{stage.name}</span>
-                {#if stage.custom}<Chip variant="count" title="A custom stage">custom</Chip>{/if}
-                {#if edited}<Chip variant="count" title="This stage uses an edited prompt">edited</Chip>{/if}
-                <span class="grow"></span>
-                <span class="ws-faint small sc-stage-meta">{stage.check ? 'check' : 'stage'}{personaOf(stage) ? ` · ${personaOf(stage)}` : ''}</span>
-              </button>
+              <div class="sc-row">
+                <button type="button" class="sc-stage-head" aria-expanded={open === stage.name} onclick={() => edit(stage)}>
+                  <Icon name={open === stage.name ? 'chevron-down' : 'chevron-right'} size={12} />
+                  <span class="sc-stage-name">{stage.name}</span>
+                  {#if stage.custom}<Chip variant="count" title="A custom stage">custom</Chip>{/if}
+                  {#if edited}<Chip variant="count" title="This stage uses an edited prompt">edited</Chip>{/if}
+                  {#if stage.check}<span class="ws-faint small sc-stage-meta">check</span>{/if}
+                </button>
+                {#if stageChoices.data}
+                  <StageChoiceCells {stage} global={stageChoices.data.stageSettings} {backend} {models} labelled onchange={(name, choice) => void stageChoices.save(name, choice)} />
+                {/if}
+              </div>
               {#if open === stage.name}
                 <div class="sc-editor">
-                  {#if stageChoices.data}
-                    <StageSettingsTable single stages={[stage]} global={stageChoices.data.stageSettings} {backend} {models} onchange={(name, choice) => void stageChoices.save(name, choice)} />
-                  {/if}
                   <Textarea rows={9} autosize maxRows={24} spellcheck="false" aria-label={`Prompt template for ${stage.name}`} bind:value={draft} bind:el={editor} class="os-textarea" />
                   <div class="sc-vars" role="group" aria-label="Insert a variable">
                     <span class="ws-faint small">Insert</span>
@@ -366,16 +367,20 @@ async function removeCustom(stage: CustomStage): Promise<void> {
 </Card>
 
 <style>
-  .sc-groups { display: flex; flex-direction: column; gap: 8px; }
+  .sc-groups { display: flex; flex-direction: column; gap: 10px; container: stages / inline-size; }
   .sc-group { display: flex; flex-direction: column; gap: 2px; }
   .sc-step { margin: 4px 0 2px; font-size: .78em; font-weight: 600; color: var(--faint); }
+  .sc-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) repeat(4, minmax(0, 1fr)); gap: 8px; align-items: center; min-width: 0; padding: 2px 6px; }
+  .sc-head { font-size: var(--type-hint); color: var(--muted); }
+  .sc-head .sc-step { margin: 0; font-size: inherit; }
   .sc-stage { border: 1px solid transparent; border-radius: var(--radius-sm, 4px); }
   .sc-stage.open { border-color: var(--border); background: var(--surface-field); }
-  .sc-stage-head { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 3px 6px; border: 0; border-radius: inherit; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .sc-stage-head { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 30px; padding: 3px 4px; border: 0; border-radius: var(--radius-sm, 4px); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .sc-stage-head:hover { background: var(--surface-hover); }
   .sc-stage-head:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
-  .sc-stage-name { font-weight: 600; font-size: .95em; }
-  .sc-stage-meta { flex: none; font-family: var(--sans); font-size: .78em; white-space: nowrap; }
+  .sc-stage-name { font-weight: 600; font-size: .95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sc-stage-head :global(.ws-count), .sc-stage-meta { flex: none; }
+  .sc-stage-meta { font-family: var(--sans); font-size: .78em; white-space: nowrap; }
   .sc-editor { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px 24px; min-width: 0; }
   .sc-vars { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
   .sc-var { padding: 1px 5px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--muted); font: .78em var(--mono); cursor: pointer; }
@@ -396,6 +401,14 @@ async function removeCustom(stage: CustomStage): Promise<void> {
   .sc-field-label { font-size: .82em; font-weight: 600; color: var(--muted); }
   .sc-custom-form :global(.sc-span) { grid-column: 1 / -1; }
   .sc-custom-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  @container stages (max-width: 760px) {
+    .sc-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .sc-stage-head { grid-column: 1 / -1; }
+    .sc-head > span { display: none; }
+  }
+  @container stages (max-width: 480px) {
+    .sc-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 640px) {
     .sc-custom-form { grid-template-columns: minmax(0, 1fr); }
     .sc-custom-form .sc-field-label { margin-bottom: -4px; }
