@@ -137,11 +137,11 @@ describe('store wiring', () => {
   });
 
   it('returns to a previous session only when the open one was deleted or archived', () => {
-    // Deleting: the replacement is picked while the state still lists the sessions, before refreshState.
-    expect(store).toMatch(/if \(this\.sessionId && unique\.includes\(this\.sessionId\)\) await this\.#returnAfter\(unique\);[\s\S]*?await this\.refreshState\(\)/);
-    // Archiving one, or several at once, under the same guard.
-    expect(store).toMatch(/if \(archived && this\.sessionId === id\) await this\.#returnAfter\(\[id\]\)/);
-    expect(store).toMatch(/await this\.refreshState\(\);\n    if \(this\.sessionId && unique\.includes\(this\.sessionId\)\) \{\n      await this\.#returnAfter\(unique\);/);
+    // One guard for all of them: a session that is not open is archived or deleted without moving the user.
+    expect(store).toMatch(/if \(!open \|\| !ids\.includes\(open\)\) return \{ back: \(\) => undefined \};\n    void this\.#returnAfter\(ids\)/);
+    // It is left at once, before the engine has answered: deleting and archiving several, and archiving one.
+    expect(store).toMatch(/const left = this\.#leave\(ids\);\n    const results = await Promise\.allSettled\(sent\)/);
+    expect(store).toMatch(/const left = archived \? this\.#leave\(\[id\]\) : null;\n    try \{\n      await sent;/);
     expect(store).not.toContain('this.workSessions[0] ?? this.Workspace Master');
   });
 });
