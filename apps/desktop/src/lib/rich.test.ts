@@ -30,6 +30,105 @@ describe('parseRich with XML-style tags', () => {
   });
 });
 
+describe('parseRich with an HTML details element', () => {
+  const detailsOf = (input: string) => parseRich(input).flatMap((segment) => (segment.type === 'block' && segment.block.kind === 'details' ? [segment.block] : []));
+  const kinds = (input: string) => parseRich(input).map((segment) => (segment.type === 'text' ? 'text' : segment.block.kind));
+
+  it('draws the reported shape as a details block and keeps the prose around it in order', () => {
+    const input = [
+      'Landed on main.',
+      '',
+      '<details> <summary>Technical details</summary>',
+      '',
+      'Confirmed on local `main`; nothing was pushed.',
+      '',
+      '- Checks: unit and integration passed.',
+      '',
+      '</details>',
+      '',
+      'Anything else?',
+    ].join('\n');
+    expect(kinds(input)).toEqual(['text', 'details', 'text']);
+    const [block] = detailsOf(input);
+    expect(block).toMatchObject({ meta: { title: 'Technical details' }, body: 'Confirmed on local `main`; nothing was pushed.\n\n- Checks: unit and integration passed.' });
+    expect(block!.meta.open).toBeUndefined();
+    const segments = parseRich(input);
+    expect(segments[0]).toMatchObject({ type: 'text', text: 'Landed on main.\n' });
+    expect(segments[2]).toMatchObject({ type: 'text', text: '\nAnything else?' });
+  });
+
+  it('reads the usual layout variations the same way', () => {
+    const expected = { meta: { title: 'Technical details' }, body: 'The body.' };
+    for (const input of [
+      '<details>\n<summary>Technical details</summary>\n\nThe body.\n\n</details>',
+      '<details><summary>Technical details</summary>\nThe body.\n</details>',
+      '<details><summary>Technical details</summary>The body.</details>',
+      '<DETAILS>\r\n<SUMMARY>Technical details</SUMMARY>\r\nThe body.\r\n</DETAILS>',
+      '<details>\n  <summary>\n    Technical details\n  </summary>\n\nThe body.\n</details>',
+      '<details>\n<summary><b>Technical details</b></summary>\nThe body.\n</details>',
+      '<details>\n<summary>**Technical details**</summary>\nThe body.\n</details>',
+    ]) {
+      expect(detailsOf(input), input).toHaveLength(1);
+      expect(detailsOf(input)[0], input).toMatchObject(expected);
+    }
+  });
+
+  it('keeps an open attribute, a missing summary and the text after the closing tag', () => {
+    expect(detailsOf('<details open><summary>Why</summary>Body</details>')[0]!.meta).toEqual({ title: 'Why', open: 'true' });
+    expect(detailsOf('<details>\nJust a body\n</details>')[0]).toMatchObject({ meta: { title: 'Details' }, body: 'Just a body' });
+    expect(parseRich('<details><summary>A</summary>B</details> and then more')).toEqual([
+      { type: 'block', block: { kind: 'details', meta: { title: 'A' }, body: 'B' } },
+      { type: 'text', text: ' and then more' },
+    ]);
+  });
+
+  it('keeps the body markdown, including a fenced block that shows a details tag', () => {
+    const input = ['<details>', '<summary>Technical details</summary>', '', '~~~md', '<details>', '</details>', '~~~', '', 'After `</details>` inline.', '</details>'].join('\n');
+    expect(kinds(input)).toEqual(['details']);
+    expect(detailsOf(input)[0]!.body).toBe('~~~md\n<details>\n</details>\n~~~\n\nAfter `</details>` inline.');
+  });
+
+  it('matches nested elements by depth and leaves the inner one in the body', () => {
+    const input = '<details><summary>Outer</summary>\n<details><summary>Inner</summary>x</details>\ntail\n</details>\nafter';
+    expect(kinds(input)).toEqual(['details', 'text']);
+    expect(detailsOf(input)[0]).toMatchObject({ meta: { title: 'Outer' }, body: '<details><summary>Inner</summary>x</details>\ntail' });
+  });
+
+  it('does not reinterpret an example in a code fence, an indented block, a quote or inline code', () => {
+    for (const input of [
+      '```html\n<details>\n<summary>Technical details</summary>\nx\n</details>\n```',
+      '~~~\n<details><summary>T</summary>x</details>\n~~~',
+      '```md\n<details>\n<summary>Open and never closed</summary>\nstreaming',
+      '    <details><summary>T</summary>x</details>',
+      '> <details><summary>T</summary>x</details>',
+      'Write `<details><summary>T</summary>x</details>` to fold it.',
+      'Use <details><summary>T</summary>x</details> to fold it.',
+    ]) {
+      expect(kinds(input), input).toEqual(['text']);
+    }
+  });
+
+  it('leaves unclosed, malformed and unrelated markup as text', () => {
+    for (const input of [
+      '<details>\n<summary>Technical details</summary>\nstill streaming',
+      '<details>\n<summary>Technical details\nno closing summary\n</details>',
+      '<details class="x"><summary>T</summary>x</details>',
+      '<div><script>alert(1)</script></div>',
+      '</details>\nstray closing tag',
+    ]) {
+      expect(kinds(input), input).toEqual(['text']);
+    }
+  });
+
+  it('draws a details element after an earlier code fence has closed', () => {
+    expect(kinds('```ts\nconst a = 1;\n```\n\n<details><summary>T</summary>x</details>')).toEqual(['text', 'details']);
+  });
+
+  it('keeps title markup as plain text', () => {
+    expect(detailsOf('<details><summary><script>alert(1)</script>A &amp; B</summary>x</details>')[0]!.meta.title).toBe('alert(1)A & B');
+  });
+});
+
 describe('parseRich', () => {
   it('keeps plain markdown as text', () => {
     const segments = parseRich('# Title\n\nSome **bold** text.');

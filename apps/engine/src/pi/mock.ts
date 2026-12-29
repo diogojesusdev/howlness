@@ -77,6 +77,18 @@ const CHIPS_REPLY = [
   '- Bare: acme/app#22, task 10.3 and PROJ-123 inside prose.\n',
 ].join('');
 
+/** `[details]`: the HTML form of the technical details that models write instead of a `howl-details` fence. */
+const HTML_DETAILS_REPLY = [
+  'The fix is in and the checks pass.\n\n',
+  '<details> <summary>Technical details</summary>\n\n',
+  'Confirmed on local `main`; nothing was pushed.\n\n',
+  '- Checks: **unit** and integration passed.\n',
+  '- Not checked: Safari.\n\n',
+  '```ts\nconst answer = 42;\n```\n\n',
+  '</details>\n\n',
+  'Tell me if you want it pushed.\n',
+].join('');
+
 const STATUS_REPLY = [
   'Here is where it stands.\n\n',
   '```howl-status\n',
@@ -582,7 +594,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
           ? CHIPS_REPLY
           : /\[status\]/i.test(text)
             ? STATUS_REPLY
-            : `You said: “${text.trim().slice(0, 200)}”.\n\n${MARKDOWN_REPLY}`;
+            : /\[details\]/i.test(text)
+              ? HTML_DETAILS_REPLY
+              : `You said: “${text.trim().slice(0, 200)}”.\n\n${MARKDOWN_REPLY}`;
 
   const chunkSize = wantsSlow ? 24 : 18;
   const delay = wantsSlow ? 90 : 18;

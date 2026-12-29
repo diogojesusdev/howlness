@@ -771,6 +771,26 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await expect(page.getByText('trims the input')).toBeVisible();
 });
 
+test('draws the HTML details form of the technical details as a collapsed block', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[details] wrap it up');
+  const block = page.locator('.rich-details');
+  await expect(block).toBeVisible({ timeout: 30_000 });
+  await expect(block.locator('.rich-title')).toHaveText('Technical details');
+  await expect(block).not.toHaveAttribute('open', '');
+  await expect(page.getByText('nothing was pushed')).toBeHidden();
+  await expect(page.getByText('Tell me if you want it pushed.')).toBeVisible();
+  await expect(page.locator('.hl-prose', { hasText: '<details>' })).toHaveCount(0);
+  await expect(page.locator('.hl-prose', { hasText: '</details>' })).toHaveCount(0);
+  await block.locator('summary').click();
+  await expect(block).toHaveAttribute('open', '');
+  await expect(block.getByText('nothing was pushed')).toBeVisible();
+  await expect(block.locator('code', { hasText: 'main' })).toBeVisible();
+  await expect(block.locator('li')).toHaveCount(2);
+  await expect(block.locator('strong')).toHaveText('unit');
+  await expect(block.locator('pre')).toContainText('const answer = 42;');
+});
+
 test('renders PR, Jira and task chips with a hover card', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[chips] show me references');
