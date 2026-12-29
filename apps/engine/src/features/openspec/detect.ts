@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { OpenSpecCliInfo, OpenSpecInfo, OpenSpecSchemaInfo } from '@howlness/protocol';
-import { countActiveChanges, listChanges } from './changes.js';
+import { changeNames, listChanges } from './changes.js';
 import type { ChangeHomes } from './homes.js';
+import { usesJira } from './jira-use.js';
 import { configSchemaName, storeIdOf } from './schema.js';
 
 /**
@@ -124,7 +125,8 @@ export class OpenSpecDetector {
     const stale = !entry || entry.path !== scope.path || (!entry.info && now - entry.at > this.#options.missTtlMs);
     if (stale) {
       const found = findRoot(scope.path);
-      entry = { path: scope.path, at: now, info: found ? { ...found, activeChanges: this.#homes?.names(scope, found.root).active.length ?? countActiveChanges(found.root) } : null };
+      const names = found ? this.#homes?.names(scope, found.root) ?? changeNames(found.root) : null;
+      entry = { path: scope.path, at: now, info: found && names ? { ...found, activeChanges: names.active.length, usesJira: usesJira(found.root, [...names.active, ...names.archived]) } : null };
       this.#cache.set(scope.id, entry);
       if (entry.info) this.#watchAll(scope, entry.info.root);
       else this.#dropWatches(scope.id);

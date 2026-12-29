@@ -3,7 +3,7 @@ import { keepFresh } from './refresh.svelte';
 import Icon from '../components/Icon.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
-import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
+import type { ValidationReport, ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
 import { openExternal } from '../shell';
@@ -39,6 +39,8 @@ import { KUBERNETES_MCP, draftRepoRunbook, type RunbookGate } from './codeState.
 import { linkDotId, linkDotOf, linkMissingAction, linkMissingOf, linkMissingText, linkPairInput, linkPairLabel, linkStageOff, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
+import { stageLine } from './stageLines';
+import { validityOf, type Validity } from './validity';
 import {
   ChangeWatch, checkNames, fetchChecks, fetchOverview, fetchRelatedPrs, fetchRepos, onOpenSpecChanged, openChangeMaster, openStageDraft, setReviewOverride, startChecks, startNext,
 } from './openspec.svelte';
@@ -119,6 +121,26 @@ $effect(() => {
   return watch.attach(scopeId, id);
 });
 const detail = $derived(watch.detail && watch.detail.id === change ? watch.detail : null);
+/** `openspec validate` for the open change, run again when its files changed: a badge beside its status line. */
+let validity = $state<Validity | null>(null);
+let validityFor = '';
+const validityKey = $derived(detail && !detail.archived && detail.artifacts.some((item) => item.id === 'specs' && item.present) ? `${scopeId}\n${detail.name}\n${detail.modifiedAt ?? ''}` : null);
+$effect(() => {
+  const key = validityKey;
+  const [scope, name] = key?.split('\n') ?? [];
+  if (validityFor !== `${scope}\n${name}`) {
+    validity = null;
+    validityFor = `${scope}\n${name}`;
+  }
+  if (!key) return;
+  let live = true;
+  // An agent writes its files one after another: one check when it pauses, not one per file.
+  const timer = setTimeout(() => {
+    api.post<ValidationReport>(`/api/scopes/${encodeURIComponent(scope!)}/openspec/validate`, { change: name })
+      .then((report) => { if (live) validity = validityOf(report); }, () => undefined);
+  }, 1500);
+  return () => { live = false; clearTimeout(timer); };
+});
 const featureEnv = $derived(detail?.actions.find((action) => action.name === 'K8s env') ?? null);
 /** The stages this change can run: an off stage is not among them (the link popover says so before Start). */
 const stageNames = $derived(detail?.actions.map((action) => action.name) ?? []);
@@ -806,6 +828,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           </div>
         {/if}
         {#if now.line}<p class="cg-now {now.tone}" role="status" data-tip={now.line}>{now.line}{#if updating && factsRead}<span class="cg-updating">Updating…</span>{/if}</p>{/if}
+        {#if validity}<button type="button" class="cg-valid {validity.ok ? 'ok' : 'err'}" data-tip-immediate data-tip={validity.tip} onclick={() => store.pickScopeView('validate')}><Icon name={validity.ok ? 'circle-check' : 'circle-x'} size={12} />{validity.text}</button>{/if}
         {#if detail.archived}<p class="ws-faint small os-archived-note"><Icon name="check" size={12} /> This change is archived</p>{/if}
       </div>
 
@@ -829,7 +852,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#snippet children()}
                 {#each now.others as option, index (index)}
                   <MenuItem immediate disabled={!canStart(option)} title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined}
-                    onclick={() => void runNext(option)}>{option.label}{#if option.scope === 'change'}<span class="cg-next-wide">all repos</span>{/if}</MenuItem>
+                    onclick={() => void runNext(option)}><span class="cg-step-name">{option.label}{#if stageLine(option.stage)}<span class="cg-step-line">{stageLine(option.stage)}</span>{/if}</span>{#if option.scope === 'change'}<span class="cg-next-wide">all repos</span>{/if}</MenuItem>
                 {/each}
                 <MenuItem onclick={() => (nextWhyOpen = !nextWhyOpen)}>Why these steps?</MenuItem>
               {/snippet}
@@ -924,6 +947,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined}
                   note={entry.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP} onclick={() => act(entry)}>{entry.label}</Button>
               {/if}
+              {#if stageLine(entry.label)}<span class="cg-step-line cg-step-beside">{stageLine(entry.label)}</span>{/if}
             {/each}
           </div>
         {/if}
@@ -933,7 +957,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               <li class="cg-wait-row">
                 <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}
                   note={entry.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP}>{entry.label}</Button>
-                {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
+                <span class="cg-wait-why">{#if stageLine(entry.label)}<span class="cg-step-line">{stageLine(entry.label)}</span>{/if}{entry.reason ?? ''}</span>
               </li>
             {/each}
           </ul>
@@ -1026,6 +1050,12 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-now.running { color: var(--text); }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .cg-next .cg-next-lead.ws-next-btn { flex: none; box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding: 0 12px; font-size: var(--type-hint); line-height: 1.15; align-items: center; }
+  .cg-step-name { display: grid; min-width: 0; text-align: left; }
+  .cg-step-line { display: block; font-size: var(--type-hint); font-weight: 400; line-height: 1.4; color: var(--faint); white-space: normal; }
+  .cg-step-beside { flex: 1 1 160px; min-width: 0; }
+  .cg-valid { display: inline-flex; align-items: center; justify-self: start; gap: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--type-hint); color: var(--muted); cursor: pointer; }
+  .cg-valid:hover { color: var(--text); text-decoration: underline; }
+  .cg-valid.err { color: var(--warn); }
   .cg-next-wide { margin-left: auto; padding-left: 16px; color: var(--faint); }
   .cg-next-reasons { flex-basis: 100%; display: grid; gap: 6px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-left: 2px solid var(--border-strong); background: var(--surface-panel); }
   .cg-next-reasons.warn { border-left-color: var(--warn); }

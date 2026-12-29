@@ -92,11 +92,14 @@ let {
   draft = false,
   head,
   workspaceBranch = null,
+  firstStart = false,
 }: {
   draft?: boolean;
   head?: Snippet<[SessionSummary]>;
   /** The branch the workspace header already names: a session on it does not repeat it. */
   workspaceBranch?: string | null;
+  /** Nobody worked in this workspace yet: the empty chat asks the one question that starts it (openspec/firstStart.ts). */
+  firstStart?: boolean;
 } = $props();
 
 let scroller = $state<HTMLDivElement | undefined>();
@@ -1795,6 +1798,9 @@ const kindLabel = $derived(session && !lead && !stage
           {:else if clearedAt}
             <h2>View cleared</h2>
             <p>The conversation is still there; this view only hides it. <Button onclick={showCleared}>Show it again</Button></p>
+          {:else if firstStart && lead === 'workspace-master'}
+            <h2>What do you want to change?</h2>
+            <p>Say it in your own words below. Your Workspace Master plans it with you before any code is written.</p>
           {:else if lead === 'workspace-master' || lead === 'change master'}
             <div class="hl-empty-lead">
               <h2>Start the conversation</h2>
@@ -2266,7 +2272,7 @@ const kindLabel = $derived(session && !lead && !stage
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer bind:this={composerBox} busy={running && !draft} {canSteer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
-          placeholder={draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
+          placeholder={firstStart && lead === 'workspace-master' ? 'For example: let people reset their password by email' : draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
           controls={composerControls} meta={metricsBar}
           onSend={send} onStop={stop} />
       {/key}

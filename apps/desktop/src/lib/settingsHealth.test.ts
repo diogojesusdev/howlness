@@ -18,8 +18,14 @@ describe('settings health', () => {
     expect(worstSeverity([])).toBeNull();
   });
 
+  it('says nothing about Jira until a workspace turns out to use it', () => {
+    const none = { ...base, settings: { ...base.settings, jiraBaseUrl: '' } };
+    expect(settingsHealth(none, healthyHosts)).toEqual([]);
+    expect(settingsHealth({ ...none, scopes: [{ label: 'store', openspec: { usesJira: false } }] } as never, healthyHosts)).toEqual([]);
+  });
+
   it('flags a missing Jira base URL only as a warning', () => {
-    const issues = settingsHealth({ ...base, settings: { ...base.settings, jiraBaseUrl: '' } }, healthyHosts);
+    const issues = settingsHealth({ ...base, settings: { ...base.settings, jiraBaseUrl: '' }, scopes: [{ label: 'store', openspec: { usesJira: true } }] } as never, healthyHosts);
     expect(ids(issues)).toEqual(['jira-missing:warning']);
     expect(settingsHealthFor(issues, { section: 'setup', subTab: 'jira' })).toMatchObject({ severity: 'warning' });
     expect(settingsHealthFor(issues, { section: 'setup', subTab: 'backend' })).toBeNull();

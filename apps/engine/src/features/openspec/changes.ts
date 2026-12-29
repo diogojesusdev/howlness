@@ -213,11 +213,6 @@ export function changeNames(root: string): { active: string[]; archived: string[
   return { active: changeEntries(root, false).map((entry) => entry.name), archived: changeEntries(root, true).map((entry) => entry.name) };
 }
 
-/** Active changes in `openspec/changes/` (the archive folder excluded). Cheap: one readdir. */
-export function countActiveChanges(root: string): number {
-  return changeEntries(root, false).length;
-}
-
 async function readText(root: string, rel: string): Promise<string | null> {
   try {
     return (await readArtifact(root, rel)).text;

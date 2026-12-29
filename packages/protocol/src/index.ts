@@ -157,6 +157,8 @@ export interface OpenSpecInfo {
   /** `schema` of `openspec/config.yaml`. */
   schema: string | null;
   activeChanges: number;
+  /** The team names its changes after Jira issues, or its OpenSpec config speaks of Jira: only then is a missing Jira set-up worth a warning. */
+  usesJira?: boolean;
   /** Null until the CLI has been probed once. */
   cli: OpenSpecCliInfo | null;
 }

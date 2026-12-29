@@ -20,6 +20,7 @@ import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RightPanel from './RightPanel.svelte';
+import { isFirstStart } from '../openspec/firstStart';
 import RunControl from './RunControl.svelte';
 import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
@@ -386,6 +387,8 @@ const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text
 const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
+  // The change carries the result as a badge; this is the full report behind it.
+  if (scope?.openspec) add({ id: 'validate', label: 'OpenSpec validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
   add({ id: 'notes', label: 'My notes', description: 'Your own notes; sessions only see what you quote', icon: 'square-pen', badges: [] });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
@@ -399,9 +402,8 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   });
   return list.filter((item) => scopeViewAllowed(item.id, internal));
 });
-const tabsView = $derived(overflowView(extraTabs, tab));
 /** The labelled views, in the order Ctrl+1 to Ctrl+5 pick them (`store.pickMainView`). */
-const mainTabs = $derived.by((): ExtraTab[] => {
+const allMainTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [
     { id: 'sessions', label: 'Sessions', icon: 'messages', badges: count(needing.length, 'Questions for you').map((badge) => ({ ...badge, tone: 'warn' })) },
     { id: 'source', label: 'Source control', icon: 'git-branch', description: warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined, badges: [] },
@@ -410,10 +412,25 @@ const mainTabs = $derived.by((): ExtraTab[] => {
       : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
     { id: 'repoArtifacts', label: 'Workspace artifacts', short: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
     ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
-    // Last, so Ctrl+1 to Ctrl+5 keep their views in every workspace.
-    ...(scope?.openspec ? [{ id: 'validate' as const, label: 'OpenSpec validate', icon: 'list-checks' as const, description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] }] : []),
   ];
   return list.filter((item) => scopeViewAllowed(item.id, internal));
+});
+/** Nobody worked here yet: one message box, and every other view waits in More (ADR-0077). */
+const firstStart = $derived(isFirstStart({
+  openspec: !!scope?.openspec && openSpecScope === scope.id,
+  changes: sourceOverview ? { open: sourceOverview.changes.length, archived: sourceOverview.archived.length } : null,
+  sessions: store.scopeSessions,
+}));
+const mainTabs = $derived(firstStart ? allMainTabs.filter((item) => item.id === 'sessions') : allMainTabs);
+const moreTabs = $derived(firstStart ? [...allMainTabs.filter((item) => item.id !== 'sessions').map((item) => ({ ...item, badge: false })), ...extraTabs] : extraTabs);
+const tabsView = $derived(overflowView(moreTabs, tab));
+// The box is the Workspace Master's own composer, so a workspace opened with no session gets its Workspace Master.
+let startedLeadFor: string | null = null;
+$effect(() => {
+  const id = scope?.id;
+  if (!firstStart || !id || startedLeadFor === id || store.draft || store.activeSession || tab !== 'sessions') return;
+  startedLeadFor = id;
+  void store.openWorkspaceMaster(id).catch(() => undefined);
 });
 </script>
 
@@ -463,7 +480,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
       {/if}
     </span>
     {/if}
-    {#if scope?.openspec}
+    {#if scope?.openspec && !firstStart}
       <!-- The change the OpenSpec views show, after the branch picker: picking one switches the view and, for an
            active change, its branch when the checkout is on another one. -->
       <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
@@ -477,7 +494,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
          too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
     <nav class="ws-tabs hz-tabs" aria-label="Scope views">
       {#each mainTabs as item, index (item.id)}
-        <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={item.id === 'validate' ? undefined : `Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
+        <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={`Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
           <Icon name={item.icon} size={15} /><span class="hz-tab-name">{(oneRow && 'short' in item ? item.short : null) ?? item.label}</span>
           {#if item.id === 'source'}
             {#each warnings as warning (warning.icon)}
@@ -494,7 +511,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
       {/each}
       <span class="hz-tabs-more">
         <MenuButton text="More" class="hz-more" label={tabsView.dot ? 'More views (something needs a look)' : 'More views'}>
-          {#each extraTabs as extra (extra.id)}
+          {#each moreTabs as extra (extra.id)}
             <MenuItem title={extra.description} aria-current={tab === extra.id ? 'page' : undefined} onclick={() => store.pickScopeView(extra.id)}>
               <Icon name={extra.icon} size={14} /><span class="hz-more-name">{extra.label}</span><span class="grow"></span>
               {#each extra.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} aria-label={badge.title}>{badge.text}</span>{/each}
@@ -549,7 +566,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
         {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
-          {#if scope?.openspec}<ChatView head={openspecHead} {workspaceBranch} />{:else}<ChatView {workspaceBranch} />{/if}
+          {#if scope?.openspec}<ChatView head={openspecHead} {workspaceBranch} {firstStart} />{:else}<ChatView {workspaceBranch} />{/if}
         {:else}
           <!-- A workspace with no session to open says so, in the app's empty-pane card (`hl-empty`): nothing is
                loading, so nothing spins. Starting one is the rail's and the header's job (`+ New session` in the
@@ -562,7 +579,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
           </div>
         {/if}
       </div>
-      {#if scope}
+      {#if scope && !firstStart}
         <RightPanel scopeId={scope.id} openspec={!!scope.openspec} />
       {/if}
       </div>

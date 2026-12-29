@@ -24,6 +24,7 @@ export interface SettingsHealthInput {
   deepseekKeyProblem?: { text?: string | null } | null;
   mock?: boolean;
   copilot?: { installed?: boolean; signedIn?: boolean; error?: string | null; pathProblem?: string | null } | null;
+  scopes?: ReadonlyArray<{ label: string; openspec?: { usesJira?: boolean } | null }> | null;
 }
 
 export interface HostsHealth {
@@ -41,7 +42,7 @@ const modelRef = (model: Pick<ModelInfo, 'provider' | 'id'>): string => `${model
 
 /**
  * The Settings health issues for the app state and the loaded GitHub hosts (null: not read yet). Jira missing is a
- * warning; GitHub CLI missing or signed in to no host, the active backend not usable, and no usable model on the
+ * warning, and only when a workspace works with Jira; GitHub CLI missing or signed in to no host, the active backend not usable, and no usable model on the
  * active backend are errors. "No usable model" means the active backend's allowed catalogue is empty (including an
  * `allowedModels[backend]` list that matches no model in the catalogue), or the configured default model for that
  * backend is not in that catalogue.
@@ -96,8 +97,10 @@ export function settingsHealth(app: SettingsHealthInput | null | undefined, host
     }
   }
 
-  if (!String(settings.jiraBaseUrl ?? '').trim()) {
-    add({ id: 'jira-missing', severity: 'warning', section: 'setup', subTab: 'jira', text: 'Jira base URL is not set: Jira keys in messages will not become links.' });
+  // Jira is optional: only a workspace whose changes are named after Jira issues makes its absence worth a mark.
+  const jiraUser = (app.scopes ?? []).find((scope) => scope.openspec?.usesJira);
+  if (jiraUser && !String(settings.jiraBaseUrl ?? '').trim()) {
+    add({ id: 'jira-missing', severity: 'warning', section: 'setup', subTab: 'jira', text: `${jiraUser.label} works with Jira, but no Jira address is set: its issue keys do not become links.` });
   }
   return issues;
 }
