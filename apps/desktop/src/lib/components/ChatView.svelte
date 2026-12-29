@@ -87,6 +87,7 @@ import { foldCancelled } from '../messageActions';
 import FindBar from './FindBar.svelte';
 import { findMatches, stepIndex } from '../sessionFind';
 import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../findDom';
+import { stripSubjectOwners } from '../openspec/repoGroups';
 
 let {
   draft = false,
@@ -1638,7 +1639,7 @@ const kindLabel = $derived(session && !lead && !stage
           <LaunchedSessions workspaceMaster={session} part="toggle" bind:open={launchedOpen} />
         {/if}
         {#if stage}
-          <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip>{#if session.openspec?.subject}<span class="hl-stage-subject">{session.openspec.subject}</span>{/if}</h2>
+          <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip>{#if session.openspec?.subject}<span class="hl-stage-subject">{stripSubjectOwners(session.openspec.subject)}</span>{/if}</h2>
         {:else if lead}
           <!-- A lead is named by its badge, which carries its name: nothing else on this row. -->
         {:else if renaming}

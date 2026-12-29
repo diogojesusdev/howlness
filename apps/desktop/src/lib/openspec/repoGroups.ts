@@ -31,8 +31,23 @@ export function codeRepoName(target: RepoLabel, names: ReadonlyMap<string, strin
   return names.get(name) ?? name;
 }
 
+/**
+ * `ORG/repo` and `host/ORG/repo` read as `repo`: the owner only eats the row's width. A URL, an absolute path or
+ * any other slashed token stays as written.
+ */
+export function stripRepoOwner(token: string): string {
+  const parts = token.split('/');
+  const plain = parts.every((part) => /^[\w.-]+$/.test(part));
+  if (!plain || parts.length < 2 || parts.length > 3 || (parts.length === 3 && !parts[0]!.includes('.'))) return token;
+  return parts[parts.length - 1]!;
+}
+
+/** A subject with the owner dropped from every repo token. */
+export const stripSubjectOwners = (subject: string): string => subject.replace(/[^\s,→·]+/g, stripRepoOwner);
+
 /** Shorten a known repo prefix, preserving the deployment suffix and unknown names. */
-export function shortEnvName(name: string, names: ReadonlyMap<string, string>): string {
+export function shortEnvName(rawName: string, names: ReadonlyMap<string, string>): string {
+  const name = stripRepoOwner(rawName);
   let matched = '';
   let shortened = name;
   for (const [repo, short] of names) {
@@ -50,7 +65,7 @@ export function shortEnvName(name: string, names: ReadonlyMap<string, string>): 
  * Only the name tokens change; every separator and unknown name stays as written.
  */
 export function shortSubject(subject: string, names: ReadonlyMap<string, string>): string {
-  if (!subject || names.size === 0) return subject;
+  if (!subject) return subject;
   return subject.replace(/[^\s,→·]+/g, (token) => shortEnvName(token, names));
 }
 
@@ -59,7 +74,7 @@ export function shortSubject(subject: string, names: ReadonlyMap<string, string>
  * (`Local Env · frontend` reads `frontend`); any other environment stays in front of the repo. The row's tooltip and
  * accessible name keep the whole subject.
  */
-export const rowSubject = (subject: string): string => subject.replace(/^local env\s*·\s*(?=\S)/i, '');
+export const rowSubject = (subject: string): string => stripSubjectOwners(subject).replace(/^local env\s*·\s*(?=\S)/i, '');
 
 /** A session's label with its OpenSpec subject shortened, leaving the stored subject (used to match runs) untouched. */
 export function shortSessionTitle(
@@ -67,8 +82,8 @@ export function shortSessionTitle(
   names: ReadonlyMap<string, string> | null | undefined,
 ): string {
   const subject = session.openspec?.subject;
-  if (!names || !subject) return session.title;
-  const short = shortSubject(subject, names);
+  if (!subject) return session.title;
+  const short = shortSubject(subject, names ?? new Map());
   return short === subject ? session.title : session.title.replace(subject, short);
 }
 

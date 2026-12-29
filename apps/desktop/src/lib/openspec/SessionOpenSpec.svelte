@@ -4,6 +4,7 @@ import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import { drivenBy, leadRole, leadTitle } from '../orchestration';
 import { liveState } from './openspec.svelte';
+import { stripSubjectOwners } from './repoGroups';
 
 /**
  * The OpenSpec line of a tagged session's chat header. A change's
@@ -24,7 +25,7 @@ const others = $derived(isMaster && tag
 const launcher = $derived(!isMaster && session.launchedBy ? store.session(session.launchedBy) : null);
 
 const open = (id: string) => void store.openSession(session.scopeId, id);
-const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${item.openspec?.subject ? ` · ${item.openspec.subject}` : ''}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
+const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${item.openspec?.subject ? ` · ${stripSubjectOwners(item.openspec.subject)}` : ''}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
 const leadName = (item: SessionSummary) => { const role = leadRole(item); return role ? leadTitle(role) : item.title; };
 </script>
 

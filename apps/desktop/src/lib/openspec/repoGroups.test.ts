@@ -150,4 +150,25 @@ describe('the subject on a rail row', () => {
     expect(rowSubject('web → api')).toBe('web → api');
     expect(rowSubject('Local env')).toBe('Local env');
   });
+
+  it('drops the GitHub owner so the repo name gets the width', () => {
+    expect(rowSubject('Local env · PRICE/vehicle-planning-ui')).toBe('vehicle-planning-ui');
+    expect(rowSubject('K8s env · PRICE/vehicle-planning-ui')).toBe('K8s env · vehicle-planning-ui');
+    expect(rowSubject('github.com/PRICE/vehicle-planning-ui')).toBe('vehicle-planning-ui');
+    expect(rowSubject('PRICE/a → PRICE/b')).toBe('a → b');
+  });
+
+  it('leaves URLs, absolute paths and deeper paths as written', () => {
+    expect(rowSubject('https://github.com/PRICE/ui')).toBe('https://github.com/PRICE/ui');
+    expect(rowSubject('/srv/repos/ui')).toBe('/srv/repos/ui');
+    expect(rowSubject('a/b/c')).toBe('a/b/c');
+  });
+
+  it('strips the owner before shortening the shared prefix, and with no names', () => {
+    const names = new Map([['vehicle-planning-ui', 'planning-ui'], ['vehicle-planning-agg', 'agg']]);
+    expect(shortSubject('Local env · PRICE/vehicle-planning-ui', names)).toBe('Local env · planning-ui');
+    expect(shortSubject('PRICE/vehicle-planning-ui → PRICE/vehicle-planning-agg', names)).toBe('planning-ui → agg');
+    expect(shortSubject('Local env · PRICE/vehicle-planning-ui', new Map())).toBe('Local env · vehicle-planning-ui');
+    expect(shortEnvName('PRICE/vehicle-planning-ui-ft-1', names)).toBe('planning-ui-ft-1');
+  });
 });
