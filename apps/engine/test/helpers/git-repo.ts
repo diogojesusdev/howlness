@@ -74,7 +74,8 @@ export function committedRepo(dir: string, options: RepoOptions = {}): string {
     ], {
       stdio: 'pipe', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
     });
-    git('init', '-q', '-b', 'main');
+    // No sample hooks (`--template=`): 14 files every copy would carry, more than the rest of the repo.
+    git('init', '-q', '-b', 'main', '--template=');
     git('add', '-A');
     git('commit', '-q', '-m', 'start');
     templates.set(key, template);

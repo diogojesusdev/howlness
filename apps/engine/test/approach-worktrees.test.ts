@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { exec } from '../src/exec.js';
 import {
   checkBaseUnchanged,
   checkWorktreeBase,
   runEvalCommand,
 } from '../src/approach-worktrees.js';
+import { committedRepo } from './helpers/git-repo.js';
 import {
   executeApproachRun,
   prepareApproach,
@@ -20,7 +21,8 @@ import {
 const AVAILABLE = ['mock/mock-coder', 'mock/mock-alt'];
 const temps: string[] = [];
 
-afterEach(() => {
+// Every test has its own repo and the tests run at the same time, so the folders go when all are done.
+afterAll(() => {
   while (temps.length) {
     const dir = temps.pop()!;
     try {
@@ -62,21 +64,13 @@ interface Repo {
 async function makeRepo(spec: Record<string, unknown> = { accept: 'attempt-1' }): Promise<Repo> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-approach-wt-'));
   temps.push(root);
-  const repo = path.join(root, 'repo');
-  fs.mkdirSync(repo);
-  const init = await git(repo, 'init', '-q');
-  expect(init.code).toBe(0);
-  await git(repo, 'config', 'user.email', 'test@example.com');
-  await git(repo, 'config', 'user.name', 'Test');
-  fs.writeFileSync(path.join(repo, 'a.txt'), 'base-a\n');
-  fs.writeFileSync(path.join(repo, 'shared.txt'), 'base-shared\n');
-  fs.writeFileSync(path.join(repo, 'check.js'), CHECK_JS);
-  fs.writeFileSync(path.join(repo, 'wait.js'), WAIT_JS);
-  fs.writeFileSync(path.join(repo, 'spec.json'), JSON.stringify(spec));
-  expect((await git(repo, 'add', '-A')).code).toBe(0);
-  expect((await git(repo, 'commit', '-qm', 'base')).code).toBe(0);
-  const head = await git(repo, 'rev-parse', 'HEAD');
-  return { root, repo, worktreesRoot: path.join(root, 'worktrees'), base: head.stdout.trim() };
+  const repo = committedRepo(path.join(root, 'repo'), {
+    files: { 'a.txt': 'base-a\n', 'shared.txt': 'base-shared\n', 'check.js': CHECK_JS, 'wait.js': WAIT_JS, 'spec.json': JSON.stringify(spec) },
+  });
+  // The tests commit in it too.
+  fs.appendFileSync(path.join(repo, '.git', 'config'), '[user]\n\temail = test@example.com\n\tname = Test\n');
+  const base = fs.readFileSync(path.join(repo, '.git', 'refs', 'heads', 'main'), 'utf8').trim();
+  return { root, repo, worktreesRoot: path.join(root, 'worktrees'), base };
 }
 
 function initial(pattern: ApproachRunTimelineItem['pattern'], runId = 'ap_wt'): ApproachRunTimelineItem {
@@ -128,7 +122,7 @@ async function baseStatus(repo: string): Promise<string> {
   return result.stdout.trim();
 }
 
-describe('worktree base checks', () => {
+describe.concurrent('worktree base checks', () => {
   it('refuses a non-git folder, a dirty tree and an empty repo, and accepts a clean commit', async () => {
     const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-not-git-'));
     temps.push(plain);
@@ -152,7 +146,7 @@ describe('worktree base checks', () => {
   });
 });
 
-describe('best-of-n on real worktrees', () => {
+describe.concurrent('best-of-n on real worktrees', () => {
   it('isolates attempts, runs the eval, applies the unique winner uncommitted and removes every worktree and branch', async () => {
     const repo = await makeRepo({ accept: 'attempt-1' });
     const prepared = prepareApproach({
@@ -463,7 +457,7 @@ describe('best-of-n on real worktrees', () => {
   });
 });
 
-describe('parallel-lanes on real worktrees', () => {
+describe.concurrent('parallel-lanes on real worktrees', () => {
   const lanes = [
     { name: 'alpha', task: 'Create alpha.txt', area: 'alpha area', files: ['alpha.txt'] },
     { name: 'beta', task: 'Create beta.txt', area: 'beta area', files: ['beta.txt'] },

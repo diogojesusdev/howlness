@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { DeployMode, DeployWorkflowChoice, PullRequest, RepoTarget, Scope, SessionSummary } from '@howlness/protocol';
 import { scopeIdOf } from '../../src/scopes.js';
 import {
@@ -31,7 +31,7 @@ import { readSchema } from '../../src/features/openspec/schema.js';
 import { registerRepoRoutes } from '../../src/features/openspec/repo-routes.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { committedRepo } from '../helpers/git-repo.js';
-import { tempDir, repoRoot } from '../helpers/tmp.js';
+import { removeTempDir, repoRoot, tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
 // The temp folders live inside this repository: git must not find howlness's own repo above them.
@@ -40,6 +40,14 @@ process.env.GIT_CEILING_DIRECTORIES = path.join(repoRoot, '.test-tmp');
 const git = (dir: string, args: string[], date = '2026-01-01T00:00:00Z') => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
   stdio: 'pipe', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
 }).toString().trim();
+
+/** Folders the tests made. Tests of this file run at the same time, so they are removed when all are done. */
+const made: string[] = [];
+const keep = (dir: string): string => { made.push(dir); return dir; };
+afterAll(() => { for (const dir of made) removeTempDir(dir); });
+
+/** Gives a list a test shares with its runner new content. */
+const refill = <T>(list: T[], next: T[]): void => { list.splice(0, list.length, ...next); };
 
 /** A git repo with one commit on main (at `date`). */
 function makeRepo(dir: string, date = '2026-01-01T00:00:00Z', remote: string | null = null): string {
@@ -171,58 +179,47 @@ describe('worktree names', () => {
   });
 });
 
-describe('a change\'s repos', { timeout: 60_000 }, () => {
-  let store = '';
-  let app = '';
-  let other = '';
-  let worktrees = '';
-  let storeScope: Scope;
-  let scopes: Scope[];
-  let settings: ReturnType<typeof memorySettings>;
-  let repos: TargetRepos;
-  let linkedAt: number | null;
-
-  const ref = async (change = 'harden-auth') => changeRef(store, await changeDetail(store, readSchema(store), change));
-  const addScope = (target: RepoTarget): Scope => {
-    const found = scopeOfTarget(target, scopes);
-    if (found) return found;
-    const scope: Scope = target.kind === 'repo'
-      ? { id: scopeIdOfTarget(target), kind: 'repo', label: target.repo.split('/')[1]!, path: path.join('/clones', target.repo), host: target.host, repo: target.repo, addedAt: '', clone: { state: 'cloning' } }
-      : { id: scopeIdOfTarget(target), kind: 'folder', label: path.basename(target.path), path: target.path, addedAt: '' };
-    scopes.push(scope);
-    return scope;
+describe.concurrent('a change\'s repos', { timeout: 60_000 }, () => {
+  /** One test's own store, repos and settings: nothing here is shared, so the tests can run at the same time. */
+  const setup = () => {
+    const store = keep(copyFixture('tdd-store'));
+    const app = keep(makeRepo(tempDir('fixture-app-'), '2026-01-01T00:00:00Z'));
+    const other = keep(makeRepo(tempDir('other-app-'), '2026-06-01T00:00:00Z'));
+    const worktrees = keep(tempDir('worktrees-'));
+    const storeScope = folderScope('f-store', store, { label: 'store', openspec: { root: store, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
+    const scopes: Scope[] = [storeScope, scopeFor({ kind: 'folder', path: app }, 'fixture-app')];
+    const settings = memorySettings();
+    /** When the workspace was linked to its store, as `openspec` reports it. */
+    const linked: { at: number | null } = { at: null };
+    const ref = async (change = 'harden-auth') => changeRef(store, await changeDetail(store, readSchema(store), change));
+    const addScope = (target: RepoTarget): Scope => {
+      const found = scopeOfTarget(target, scopes);
+      if (found) return found;
+      const scope: Scope = target.kind === 'repo'
+        ? { id: scopeIdOfTarget(target), kind: 'repo', label: target.repo.split('/')[1]!, path: path.join('/clones', target.repo), host: target.host, repo: target.repo, addedAt: '', clone: { state: 'cloning' } }
+        : { id: scopeIdOfTarget(target), kind: 'folder', label: path.basename(target.path), path: target.path, addedAt: '' };
+      scopes.push(scope);
+      return scope;
+    };
+    const build = (prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>): TargetRepos => new TargetRepos({
+      scopes: () => scopes,
+      scope: (id) => scopes.find((scope) => scope.id === id) ?? null,
+      addScope,
+      worktreePath: (scope, slug) => path.join(worktrees, scope.id, slug),
+      ensureCwd: async (scope) => scope.path,
+      ...(prFor ? { prFor } : {}),
+      settings,
+      linkedAt: () => linked.at,
+    });
+    const pick = (targets: RepoTarget[], change = 'harden-auth') => settings.setChangeRepos(storeScope.id, change, targets);
+    const appTarget = (): RepoTarget => ({ kind: 'folder', path: app });
+    const otherTarget = (): RepoTarget => ({ kind: 'folder', path: other });
+    const repos = build();
+    return { store, app, other, worktrees, storeScope, scopes, settings, linked, ref, addScope, build, pick, appTarget, otherTarget, repos };
   };
-  const build = (prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>): TargetRepos => new TargetRepos({
-    scopes: () => scopes,
-    scope: (id) => scopes.find((scope) => scope.id === id) ?? null,
-    addScope,
-    worktreePath: (scope, slug) => path.join(worktrees, scope.id, slug),
-    ensureCwd: async (scope) => scope.path,
-    ...(prFor ? { prFor } : {}),
-    settings,
-    linkedAt: () => linkedAt,
-  });
-  const pick = (targets: RepoTarget[], change = 'harden-auth') => settings.setChangeRepos(storeScope.id, change, targets);
-  const appTarget = (): RepoTarget => ({ kind: 'folder', path: app });
-  const otherTarget = (): RepoTarget => ({ kind: 'folder', path: other });
-
-  beforeEach(() => {
-    store = copyFixture('tdd-store');
-    app = makeRepo(tempDir('fixture-app-'), '2026-01-01T00:00:00Z');
-    other = makeRepo(tempDir('other-app-'), '2026-06-01T00:00:00Z');
-    worktrees = tempDir('worktrees-');
-    storeScope = folderScope('f-store', store, { label: 'store', openspec: { root: store, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
-    scopes = [storeScope, scopeFor({ kind: 'folder', path: app }, 'fixture-app')];
-    settings = memorySettings();
-    linkedAt = null;
-    repos = build();
-  });
-
-  afterEach(() => {
-    for (const dir of [store, app, other, worktrees]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  });
 
   it('is nothing at all for a store change until its repos are picked, and says so once the proposal exists', async () => {
+    const { store, storeScope, ref, repos } = setup();
     fs.writeFileSync(path.join(store, 'openspec/changes/harden-auth/clarify.md'), '- Branch: feat/harden-auth\n');
     const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
     expect(result).toMatchObject({ branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0, warning: NO_REPOS_WARNING });
@@ -236,6 +233,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('remembers a repo deploy mode for every change of the workspace, and treats an unpicked repo as unchosen', async () => {
+    const { store, storeScope, ref, pick, appTarget, otherTarget, repos } = setup();
     const harden = await ref();
     pick([appTarget()]);
     pick([otherTarget()], 'other-change');
@@ -261,6 +259,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('shares a repo deploy mode and remembered workflow with another workspace that targets the same repo', async () => {
+    const { store, other, storeScope, scopes, settings, ref, pick, appTarget, repos } = setup();
     const harden = await ref();
     pick([appTarget()]);
     await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
@@ -282,6 +281,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('marks a repo in manual mode deployed for its pushed head, clears it, refuses no head and refuses an unpicked or push repo', async () => {
+    const { store, app, storeScope, scopes, linked, ref, pick, appTarget, repos } = setup();
     const harden = await ref();
     git(app, ['checkout', '-b', 'feat/harden-auth']);
     git(app, ['commit', '--allow-empty', '-m', 'pushed work'], '2026-02-01T00:00:00Z');
@@ -289,7 +289,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const before = await repos.resolve(storeScope, store, harden, { prs: false });
     const headAt = before.repos[0]!.headAt;
     expect(headAt).toBe(Date.parse('2026-02-01T00:00:00Z'));
-    linkedAt = headAt! - 60_000;
+    linked.at = headAt! - 60_000;
     // Unchosen: neutral, no pending manual deploy and nothing to mark.
     expect(before.repos[0]).toMatchObject({ deployMode: null, manualDeployPending: false });
     await expect(repos.setManualDeploy(storeScope, store, harden, appTarget(), true)).rejects.toThrow(/no deploy mode/);
@@ -323,6 +323,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('exposes the deployed mark through the repo route: mark, unmark, and refuse a branch with no head', async () => {
+    const { store, app, storeScope, scopes, ref, pick, appTarget, repos } = setup();
     const harden = await ref();
     git(app, ['checkout', '-b', 'feat/harden-auth']);
     git(app, ['commit', '--allow-empty', '-m', 'pushed work'], '2026-02-01T00:00:00Z');
@@ -359,6 +360,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('reads the host and repo of a folder checkout from its origin without PRs, so a GHE repo passes the deploy route', async () => {
+    const { store, storeScope, scopes, ref, pick, repos } = setup();
     const aggregator = makeRepo(tempDir('ghe-app-'), '2026-01-01T00:00:00Z', 'https://github.example.com/org/aggregator.git');
     try {
       git(aggregator, ['checkout', '-b', 'feat/harden-auth']);
@@ -398,6 +400,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('reads the workflows and their inputs from the change\'s local checkout when there is one, without gh', async () => {
+    const { store, storeScope, scopes, pick, repos } = setup();
     const local = tempDir('local-workflow-repo-');
     try {
       makeRepo(local, '2026-01-01T00:00:00Z', 'https://github.example.com/org/aggregator.git');
@@ -452,6 +455,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('is the store itself, with no setup, for a plain OpenSpec root', async () => {
+    const { store, ref, repos } = setup();
     const plain = folderScope('f-plain', store, { openspec: { root: store, storeId: null, schema: 'tdd-workflow', activeChanges: 2, cli: null } });
     const result = await repos.resolve(plain, store, await ref(), { prs: false });
     expect(result).toMatchObject({ single: true, hasProposal: true, warning: null, missing: 0 });
@@ -462,6 +466,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('maps the picked targets to scopes, plans a worktree per repo, and names the ones that are not set up', async () => {
+    const { store, app, worktrees, storeScope, ref, pick, appTarget, otherTarget, repos } = setup();
     pick([appTarget(), otherTarget(), { kind: 'repo', host: 'github.com', repo: 'acme/ghost' }]);
     const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
     const [first, second, third] = result.repos;
@@ -482,6 +487,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('prepares the worktree on the change\'s branch, and preparing again changes nothing', async () => {
+    const { store, app, worktrees, storeScope, ref, pick, appTarget, repos } = setup();
     pick([appTarget()]);
     const first = await repos.prepare(storeScope, store, await ref());
     const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
@@ -496,6 +502,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('keeps using a worktree made under the old openspec-<change> name, and creates new ones with the repo name', async () => {
+    const { store, app, worktrees, storeScope, ref, pick, appTarget, repos } = setup();
     pick([appTarget()]);
     const id = scopeIdOfTarget(appTarget());
     const legacy = path.join(worktrees, id, 'openspec-harden-auth');
@@ -515,6 +522,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('lists the branch, origin and clone actions Prepare takes for a missing worktree', async () => {
+    const { store, app, worktrees, storeScope, scopes, ref, pick, appTarget, repos } = setup();
 
     // A local branch that already exists is checked out as it is (no origin line: the folder has no remote).
     git(app, ['branch', 'feat/harden-auth']);
@@ -548,6 +556,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('prepares only the named repo, and prepares every missing repo when no name is given', async () => {
+    const { store, other, storeScope, ref, pick, appTarget, otherTarget, repos } = setup();
     pick([appTarget(), otherTarget()]);
     const otherName = path.basename(other);
     const partial = await repos.prepare(storeScope, store, await ref(), 'fixture-app');
@@ -562,6 +571,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('uses a checkout that already has the branch instead of adding a worktree', async () => {
+    const { store, app, worktrees, storeScope, ref, pick, appTarget, repos } = setup();
     pick([appTarget()]);
     git(app, ['switch', '-q', '-c', 'feat/harden-auth']);
     const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
@@ -571,6 +581,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('reuses an existing local branch and refuses a bad name', async () => {
+    const { app, worktrees } = setup();
     git(app, ['branch', 'feat/existing']);
     const done = await ensureBranchWorktree(app, path.join(worktrees, 'y'), 'feat/existing');
     expect(done).toMatchObject({ action: 'checked-out', from: null });
@@ -578,6 +589,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('picks repos by saving them, adding the howlness folder or repo they need, and forgets them when the list is empty', async () => {
+    const { store, other, storeScope, scopes, settings, ref, appTarget, otherTarget, repos } = setup();
     const updated = await repos.updateChange(storeScope, store, await ref(), [appTarget(), otherTarget()]);
     expect(updated.repos.map((row) => [row.name, row.state])).toEqual([['fixture-app', 'missing'], [path.basename(other), 'missing']]);
     // Both are howlness folders now, so the next resolve finds them and only the worktree is missing.
@@ -589,6 +601,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('marks what an agent added, keeps the user\'s picks through an agent\'s change, and lists where cited files may be', async () => {
+    const { store, app, other, storeScope, ref, pick, appTarget, otherTarget, repos } = setup();
     await repos.updateChange(storeScope, store, await ref(), [appTarget()]);
     let result = await repos.updateChange(storeScope, store, await ref(), [otherTarget()], 'agent');
     expect(result.repos.map((row) => [row.name, !!row.agent])).toEqual([['fixture-app', false], [path.basename(other), true]]);
@@ -602,6 +615,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('treats a folder and the owner/name it is a clone of as one repo: in a saved list, a user\'s edit and an agent\'s', async () => {
+    const { store, app, other, storeScope, scopes, settings, ref, pick, appTarget, otherTarget, repos } = setup();
     // The app's clone of a repo scope, picked once as that folder (by the user) and once as host/owner/name (by an agent).
     const remote: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/fixture-app' };
     scopes.push({ ...scopeFor(remote, 'fixture-app'), path: app });
@@ -622,6 +636,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('knows a folder by its origin and a worktree by the checkout it was cut from', async () => {
+    const { store, app, other, worktrees, storeScope, settings, ref, appTarget, otherTarget, repos } = setup();
     git(other, ['remote', 'add', 'origin', 'https://h.example/Acme/Other.git']);
     const remote: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/other' };
     await repos.updateChange(storeScope, store, await ref(), [remote]);
@@ -638,6 +653,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('shows a pick of the store\'s own repo as the store\'s row, once', async () => {
+    const { store, storeScope, ref, pick, appTarget, repos } = setup();
     makeRepo(store, undefined, 'https://h.example/acme/specs.git');
     const specs: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/specs' };
     pick([specs, { kind: 'folder', path: store }, appTarget()]);
@@ -646,6 +662,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('looks up the pull request of the change\'s branch in the store and in each repo', async () => {
+    const { store, worktrees, storeScope, scopes, settings, ref, addScope, pick } = setup();
     // A repo scope: its GitHub repo is known before any clone exists, so its pull request can be looked up.
     const repo: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/fixture-app' };
     addScope(repo);
@@ -679,76 +696,62 @@ describe('Open PR gating', () => {
   });
 });
 
-describe('StageRunner with target repos', { timeout: 60_000 }, () => {
-  let store = '';
-  let app = '';
-  let other = '';
-  let worktrees = '';
-  let stateDir = '';
-  let storeScope: Scope;
-  let scopes: Scope[];
-  let settings: ReturnType<typeof memorySettings>;
-  let sessions: SessionSummary[];
-  let created: Array<{ prompt?: string; openspec?: unknown }>;
-  let runner: StageRunner;
-
-  const tagged = (id: string, stage: string, endedAt: string): SessionSummary => ({
-    id, scopeId: storeScope.id, title: id, kind: 'work', state: 'idle', createdAt: endedAt, updatedAt: endedAt, lastTurnEndedAt: endedAt,
-    cwd: store, costUsd: 0, tokens: 0, openspec: { change: 'harden-auth', stage },
-  });
-  const addScope = (target: RepoTarget): Scope => {
-    const found = scopeOfTarget(target, scopes);
-    if (found) return found;
-    const scope = folderScope(scopeIdOfTarget(target), target.kind === 'folder' ? target.path : path.join('/clones', target.repo), { ...(target.kind === 'folder' ? { label: path.basename(target.path) } : {}) });
-    scopes.push(scope);
-    return scope;
+describe.concurrent('StageRunner with target repos', { timeout: 60_000 }, () => {
+  /** One test's own store, repos and settings: nothing here is shared, so the tests can run at the same time. */
+  const setup = () => {
+    const store = keep(copyFixture('tdd-store'));
+    const app = keep(makeRepo(tempDir('fixture-app-'), '2026-01-01T00:00:00Z'));
+    const other = keep(makeRepo(tempDir('other-app-'), '2026-06-01T00:00:00Z'));
+    const worktrees = keep(tempDir('worktrees-'));
+    const stateDir = keep(tempDir('openspec-state-'));
+    const storeScope = folderScope('f-store', store, { label: 'store', openspec: { root: store, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
+    const scopes: Scope[] = [storeScope, scopeFor({ kind: 'folder', path: app }, 'fixture-app'), scopeFor({ kind: 'folder', path: other }, 'other-app')];
+    const settings = memorySettings();
+    const sessions: SessionSummary[] = [];
+    const created: Array<{ prompt?: string; openspec?: unknown }> = [];
+    const tagged = (id: string, stage: string, endedAt: string): SessionSummary => ({
+      id, scopeId: storeScope.id, title: id, kind: 'work', state: 'idle', createdAt: endedAt, updatedAt: endedAt, lastTurnEndedAt: endedAt,
+      cwd: store, costUsd: 0, tokens: 0, openspec: { change: 'harden-auth', stage },
+    });
+    const addScope = (target: RepoTarget): Scope => {
+      const found = scopeOfTarget(target, scopes);
+      if (found) return found;
+      const scope = folderScope(scopeIdOfTarget(target), target.kind === 'folder' ? target.path : path.join('/clones', target.repo), { ...(target.kind === 'folder' ? { label: path.basename(target.path) } : {}) });
+      scopes.push(scope);
+      return scope;
+    };
+    const targetRepos = () => new TargetRepos({
+      scopes: () => scopes,
+      scope: (id) => scopes.find((scope) => scope.id === id) ?? null,
+      addScope,
+      worktreePath: (scope, slug) => path.join(worktrees, scope.id, slug),
+      ensureCwd: async (scope) => scope.path,
+      settings,
+    });
+    const buildRunner = (repos = targetRepos(), skills: Array<{ name: string; origin: string }> = []) => new StageRunner({
+      sessions: {
+        summaries: () => sessions,
+        create: async (input: { prompt?: string; openspec?: { change: string; stage: string | null } | null; title: string }) => {
+          created.push(input);
+          const summary = { ...tagged(`s${created.length}`, input.openspec?.stage ?? '', '2026-12-01T00:00:00Z'), state: 'running' as const, title: input.title };
+          sessions.push(summary);
+          return { record: {} as never, summary };
+        },
+      } as unknown as RunnerDeps['sessions'],
+      state: new OpenSpecState({ dir: () => stateDir }),
+      settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
+      skills: () => skills as never,
+      repos,
+      envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
+      reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
+    });
+    const pick = (...targets: RepoTarget[]) => settings.setChangeRepos(storeScope.id, 'harden-auth', targets);
+    const runner = buildRunner();
+    return { store, app, other, worktrees, stateDir, storeScope, scopes, settings, sessions, created, tagged, addScope, targetRepos, buildRunner, pick, runner };
   };
-  const targetRepos = () => new TargetRepos({
-    scopes: () => scopes,
-    scope: (id) => scopes.find((scope) => scope.id === id) ?? null,
-    addScope,
-    worktreePath: (scope, slug) => path.join(worktrees, scope.id, slug),
-    ensureCwd: async (scope) => scope.path,
-    settings,
-  });
-  const buildRunner = (repos = targetRepos(), skills: Array<{ name: string; origin: string }> = []) => new StageRunner({
-    sessions: {
-      summaries: () => sessions,
-      create: async (input: { prompt?: string; openspec?: { change: string; stage: string | null } | null; title: string }) => {
-        created.push(input);
-        const summary = { ...tagged(`s${created.length}`, input.openspec?.stage ?? '', '2026-12-01T00:00:00Z'), state: 'running' as const, title: input.title };
-        sessions.push(summary);
-        return { record: {} as never, summary };
-      },
-    } as unknown as RunnerDeps['sessions'],
-    state: new OpenSpecState({ dir: () => stateDir }),
-    settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
-    skills: () => skills as never,
-    repos,
-    envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
-    reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
-  });
-  const pick = (...targets: RepoTarget[]) => settings.setChangeRepos(storeScope.id, 'harden-auth', targets);
-
-  beforeEach(() => {
-    store = copyFixture('tdd-store');
-    app = makeRepo(tempDir('fixture-app-'), '2026-01-01T00:00:00Z');
-    other = makeRepo(tempDir('other-app-'), '2026-06-01T00:00:00Z');
-    worktrees = tempDir('worktrees-');
-    stateDir = tempDir('openspec-state-');
-    storeScope = folderScope('f-store', store, { label: 'store', openspec: { root: store, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
-    scopes = [storeScope, scopeFor({ kind: 'folder', path: app }, 'fixture-app'), scopeFor({ kind: 'folder', path: other }, 'other-app')];
-    settings = memorySettings();
-    sessions = [];
-    created = [];
-    runner = buildRunner();
-  });
-
-  afterEach(() => {
-    for (const dir of [store, app, other, worktrees, stateDir]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  });
 
   it('refuses the stages that work on code until the change has a repo, and leaves Propose alone', async () => {
+    const { store, worktrees, storeScope, settings, addScope, buildRunner, pick, runner } = setup();
     const detail = await runner.detail(storeScope, store, readSchema(store), 'harden-auth');
     for (const name of ['Apply', 'Code review', 'Code quality']) {
       expect(detail.actions.find((action) => action.name === name)).toMatchObject({ enabled: false, waitText: NO_REPOS_PICKED });
@@ -776,6 +779,7 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   });
 
   it('starts Apply with the worktree path and the change\'s branch, preparing the worktree on the way', async () => {
+    const { store, app, worktrees, storeScope, created, pick, runner } = setup();
     pick({ kind: 'folder', path: app });
     await runner.start(storeScope, store, readSchema(store), 'harden-auth', 'Apply');
     const dir = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
@@ -790,12 +794,14 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   });
 
   it('tells a session to switch the store to the change\'s branch before it commits there', async () => {
+    const { store, storeScope, runner } = setup();
     makeRepo(store);
     const preview = await runner.preview(storeScope, store, readSchema(store), 'harden-auth', 'Update change');
     expect(preview.prompt).toMatch(/The change's branch is feat\/harden-auth; this folder is on main\. Before you commit here, switch to feat\/harden-auth/);
   });
 
   it('gates Open PR on a GitHub remote, in the buttons and in the engine', async () => {
+    const { store, storeScope, targetRepos, buildRunner, runner } = setup();
     let detail = await runner.detail(storeScope, store, readSchema(store), 'harden-auth');
     expect(detail.actions.find((action) => action.name === 'Open PR')).toMatchObject({ enabled: false, waitText: 'needs the folder to be a git repo' });
     await expect(runner.start(storeScope, store, readSchema(store), 'harden-auth', 'Open PR')).rejects.toMatchObject({ status: 409, message: /Open PR cannot start yet: needs the folder to be a git repo/ });
@@ -810,15 +816,16 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   });
 
   it('reads code staleness from every repo the change picked and names the one that changed', async () => {
+    const { store, app, other, worktrees, storeScope, sessions, tagged, pick, runner } = setup();
     pick({ kind: 'folder', path: app }, { kind: 'folder', path: other });
     await runner.start(storeScope, store, readSchema(store), 'harden-auth', 'Apply');
-    sessions = [tagged('review', 'Code review', '2026-03-01T00:00:00Z')];
+    refill(sessions, [tagged('review', 'Code review', '2026-03-01T00:00:00Z')]);
     const report = await runner.checks(storeScope, store, readSchema(store), 'harden-auth');
     expect(report.code.map((place) => place.name)).toEqual(['fixture-app', 'other-app']);
     const review = report.checks.find((check) => check.name === 'Code review')!;
     expect(review.run).toMatchObject({ kind: 'stale', sources: ['other-app'] });
     // A commit in the other worktree after a fresh run makes it stale again, from that repo.
-    sessions = [tagged('review', 'Code review', '2026-07-01T00:00:00Z')];
+    refill(sessions, [tagged('review', 'Code review', '2026-07-01T00:00:00Z')]);
     expect((await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => check.name === 'Code review')!.run.kind).toBe('fresh');
     const worktree = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), `${path.basename(app)}-openspec-harden-auth`);
     fs.writeFileSync(path.join(worktree, 'src', 'index.ts'), 'export const a = 2;\n');
@@ -828,6 +835,7 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   });
 
   it('falls back to the store itself while no picked repo is checked out', async () => {
+    const { store, storeScope, runner } = setup();
     makeRepo(store, '2026-01-01T00:00:00Z');
     const report = await runner.checks(storeScope, store, readSchema(store), 'harden-auth');
     expect(report.code.map((place) => place.name)).toEqual(['store']);

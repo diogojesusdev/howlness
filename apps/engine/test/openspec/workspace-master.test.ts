@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src/pi/tools.js';
 import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
@@ -13,44 +13,39 @@ import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { openspecBridge, reportContribution, SECOND_STAGE, TurnTracker } from '../../src/features/openspec/tools.js';
 import { childReport, lastAssistantText, turnItems } from '../../src/coordination.js';
 import { listChanges } from '../../src/features/openspec/changes.js';
-import { tempDir } from '../helpers/tmp.js';
+import { removeTempDir, tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
 type CreateInput = Parameters<RunnerDeps['sessions']['create']>[0];
 
-let root = '';
-let stateDir = '';
-let scope: Scope;
-let sessions: SessionSummary[];
-let created: CreateInput[];
-let state: OpenSpecState;
-let runner: StageRunner;
-let code: CodeReading[];
-let skills: SkillLike[];
-let presetSkills: string[];
-/** What the runner asked the archive to do, as `[sessionId, archived]`. */
-let archived: [string, boolean][];
-
 const NOW = '2026-12-08T12:00:00.000Z';
 
-const summary = (input: Partial<SessionSummary> & { id: string }): SessionSummary => ({
-  scopeId: scope.id, title: input.id, kind: 'work', state: 'idle', createdAt: '2026-12-08T09:00:00Z', updatedAt: '2026-12-08T10:00:00Z',
-  cwd: root, costUsd: 0, tokens: 0, ...input,
-});
+/** Folders the tests made. Tests of this file run at the same time, so they are removed when all are done. */
+const made: string[] = [];
+const keep = (dir: string): string => { made.push(dir); return dir; };
+afterAll(() => { for (const dir of made) removeTempDir(dir); });
 
-beforeEach(() => {
-  root = copyFixture('tdd-store');
-  stateDir = tempDir('openspec-orch-state-');
-  scope = {
+/** Gives a list a test shares with its runner new content. */
+const refill = <T>(list: T[], next: T[]): void => { list.splice(0, list.length, ...next); };
+
+/** One test's own store, state and runner: nothing here is shared, so the tests can run at the same time. */
+function setup() {
+  const root = keep(copyFixture('tdd-store'));
+  const stateDir = keep(tempDir('openspec-orch-state-'));
+  const scope: Scope = {
     id: 'scope_orch', kind: 'folder', label: 'store', path: root, addedAt: '2026-12-01T00:00:00Z',
     openspec: { root, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null },
   };
-  sessions = [];
-  created = [];
-  code = [];
-  skills = [];
-  presetSkills = [];
-  state = new OpenSpecState({ dir: () => stateDir });
+  const summary = (input: Partial<SessionSummary> & { id: string }): SessionSummary => ({
+    scopeId: scope.id, title: input.id, kind: 'work', state: 'idle', createdAt: '2026-12-08T09:00:00Z', updatedAt: '2026-12-08T10:00:00Z',
+    cwd: root, costUsd: 0, tokens: 0, ...input,
+  });
+  const sessions: SessionSummary[] = [];
+  const created: CreateInput[] = [];
+  const code: CodeReading[] = [];
+  const skills: SkillLike[] = [];
+  const presetSkills: string[] = [];
+  const state = new OpenSpecState({ dir: () => stateDir });
   const fake = {
     summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
     create: async (input: CreateInput) => {
@@ -64,8 +59,9 @@ beforeEach(() => {
       return { record: {} as never, summary: made };
     },
   };
-  archived = [];
-  runner = new StageRunner({
+  /** What the runner asked the archive to do, as `[sessionId, archived]`. */
+  const archived: [string, boolean][] = [];
+  const runner = new StageRunner({
     sessions: fake as unknown as RunnerDeps['sessions'],
     state,
     // The rail's own reversible archive, as the engine passes it.
@@ -87,36 +83,32 @@ beforeEach(() => {
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
   });
-});
+  const schema = () => readSchema(root);
 
-afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.rmSync(stateDir, { recursive: true, force: true });
-});
+  /** harden-auth with a closed review gate: verdict REVISE and no task ticked yet. */
+  function closeReviewGate(): void {
+    const dir = path.join(root, 'openspec/changes/harden-auth');
+    const tasks = path.join(dir, 'tasks.md');
+    fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[x\]/gi, '[ ]'));
+    fs.writeFileSync(path.join(dir, 'review.md'), '# Review\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
+  }
 
-const schema = () => readSchema(root);
-
-/** harden-auth with a closed review gate: verdict REVISE and no task ticked yet. */
-function closeReviewGate(): void {
-  const dir = path.join(root, 'openspec/changes/harden-auth');
-  const tasks = path.join(dir, 'tasks.md');
-  fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[x\]/gi, '[ ]'));
-  fs.writeFileSync(path.join(dir, 'review.md'), '# Review\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
+  function bridge(sessionId = 'orch', change: string | null = 'harden-auth', turns = new TurnTracker()): { bridge: OpenSpecBridge; turns: TurnTracker } {
+    turns.started(sessionId, 'run-1');
+    return { bridge: openspecBridge({ runner, turns, scope: () => scope, sessionId, change }), turns };
+  }
+  return { root, stateDir, scope, sessions, created, code, skills, presetSkills, state, archived, runner, summary, schema, closeReviewGate, bridge };
 }
 
-function bridge(sessionId = 'orch', change: string | null = 'harden-auth', turns = new TurnTracker()): { bridge: OpenSpecBridge; turns: TurnTracker } {
-  turns.started(sessionId, 'run-1');
-  return { bridge: openspecBridge({ runner, turns, scope: () => scope, sessionId, change }), turns };
-}
-
-describe('the openspec_status digest', () => {
+describe.concurrent('the openspec_status digest', () => {
   it('describes one change: step, tasks, review, next, stages, checks, open tasks and sessions', async () => {
+    const { root, stateDir, scope, sessions, code, runner, summary, schema } = setup();
     sessions.push(
       summary({ id: 'orch', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } }),
       summary({ id: 'cr1', title: 'Code review · harden-auth', openspec: { change: 'harden-auth', stage: 'Code review' }, updatedAt: '2026-12-08T10:00:00Z', launchedBy: 'orch' }),
       summary({ id: 'ap1', title: 'Apply · harden-auth', state: 'running', hasQuestions: true, openspec: { change: 'harden-auth', stage: 'Apply' } }),
     );
-    code = [{ name: 'store', changedAt: '2026-12-08T11:00:00.000Z', what: 'src/app.ts', error: null, ms: Date.parse('2026-12-08T11:00:00Z') }];
+    refill(code, [{ name: 'store', changedAt: '2026-12-08T11:00:00.000Z', what: 'src/app.ts', error: null, ms: Date.parse('2026-12-08T11:00:00Z') }]);
     writeRun(path.join(stateDir, 'reviews', scope.id, 'harden-auth'), {
       sessionId: 'chk1', stage: 'Code security', startedAt: '2026-12-08T11:20:00Z', endedAt: '2026-12-08T11:30:00Z',
       status: 'findings', counts: { high: 1, medium: 0, low: 2 }, code: [], report: 'checks-20261208-1130.md',
@@ -143,6 +135,7 @@ describe('the openspec_status digest', () => {
   });
 
   it('lists every change of the store in one line each', async () => {
+    const { root, scope, sessions, runner, summary, schema } = setup();
     sessions.push(summary({ id: 'ap1', state: 'running', openspec: { change: 'harden-auth', stage: 'Apply' } }));
     const text = storeDigest({
       label: 'store "fixture-store"', schema: 'tdd-workflow', changes: (await listChanges(root, schema())).changes,
@@ -154,6 +147,7 @@ describe('the openspec_status digest', () => {
   });
 
   it('says what waits for the user, a sub-agent\'s approval included, and what the Change Master said last', async () => {
+    const { scope, sessions, runner, summary } = setup();
     sessions.push(summary({ id: 'cm', kind: 'workspace-master', state: 'idle', lastResult: 'Written and tested; two pull requests are open.', openspec: { change: 'harden-auth', stage: null } }));
     const master = openspecBridge({
       runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'wm', change: null, lead: 'workspace-master',
@@ -168,6 +162,7 @@ describe('the openspec_status digest', () => {
   });
 
   it('answers through the bridge for the tagged change, "*" and an unknown change', async () => {
+    const { scope, runner, bridge } = setup();
     const { bridge: tools } = bridge();
     expect(await tools.status({})).toContain('## OpenSpec change `harden-auth`');
     expect(await tools.status({ change: '*' })).toContain('2 active changes');
@@ -177,8 +172,9 @@ describe('the openspec_status digest', () => {
   });
 });
 
-describe('openspec_new_change', () => {
+describe.concurrent('openspec_new_change', () => {
   it('creates the folder with the Jira key in front, and its Change Master, but starts no stage', async () => {
+    const { root, created, bridge } = setup();
     const { bridge: tools } = bridge('root', null);
     const text = await tools.newChange!({ description: 'Add rate limiting to login', jiraKey: 'PROJ-123456' });
     expect(text).toMatch(/^Created change "proj-123456-add-rate-limiting-to-login" and its Change Master \(session s1\)/);
@@ -188,6 +184,7 @@ describe('openspec_new_change', () => {
   });
 
   it('names a change from its description alone, adds a suffix when the name is taken, and refuses a bad Jira key or an empty description', async () => {
+    const { bridge } = setup();
     const { bridge: tools } = bridge('root', null);
     expect(await tools.newChange!({ description: 'Harden authentication' })).toMatch(/^Created change "harden-authentication"/);
     expect(await tools.newChange!({ description: 'Harden authentication' })).toMatch(/^Created change "harden-authentication-2"/);
@@ -218,8 +215,9 @@ describe('openspec_new_change', () => {
   });
 });
 
-describe('openspec_run_stage', () => {
+describe.concurrent('openspec_run_stage', () => {
   it('starts the stage tagged with the change, launched by the caller, with notes but no title', async () => {
+    const { created, bridge } = setup();
     const { bridge: tools } = bridge();
     const text = await tools.runStage({ stage: 'review', name: 'Review: after the fix', notes: 'Look at the reset flow.' });
     expect(text).toMatch(/^Started Review for harden-auth as session s1\..*End your turn now/s);
@@ -229,6 +227,7 @@ describe('openspec_run_stage', () => {
   });
 
   it('runs the picked checks in one Checks session, and asks for the checks when none are named', async () => {
+    const { created, bridge } = setup();
     const { bridge: tools } = bridge();
     expect(await tools.runStage({ stage: 'Checks', name: 'x' })).toMatch(/^Not started: name the checks to run in `checks`\. Checks: .*Code security/);
     const text = await tools.runStage({ stage: 'Checks', name: 'Checks', checks: ['code-security', 'Code review'], notes: 'Only the auth module.' });
@@ -240,6 +239,7 @@ describe('openspec_run_stage', () => {
   });
 
   it('returns the gate text when the review does not pass, and the clash text when the stage runs', async () => {
+    const { sessions, created, summary, closeReviewGate, bridge } = setup();
     closeReviewGate();
     const { bridge: tools } = bridge();
     expect(await tools.runStage({ stage: 'Apply', name: 'Apply it' }))
@@ -250,6 +250,7 @@ describe('openspec_run_stage', () => {
   });
 
   it('uses the coordination gate: Update change right after the design, which the button does not allow', async () => {
+    const { root, scope, runner, schema, bridge } = setup();
     const status = await runner.start(scope, root, schema(), 'add-dark-mode', 'Update change').then(() => 200, (error: { status?: number }) => error.status);
     expect(status).toBe(409);
     const { bridge: tools } = bridge('orch', 'add-dark-mode');
@@ -257,6 +258,7 @@ describe('openspec_run_stage', () => {
   });
 
   it('starts one stage per turn and requires a known stage and change', async () => {
+    const { scope, runner, bridge } = setup();
     const { bridge: tools, turns } = bridge();
     expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: Propose, Review, Open PR, Apply/);
     expect(await tools.runStage({ stage: 'Code review', name: 'x', change: 'nope' })).toMatch(/^Not started: No change named "nope"/);
@@ -270,6 +272,7 @@ describe('openspec_run_stage', () => {
   });
 
   it('starts only one of two calls made in parallel in the same turn, and a refused call frees the turn', async () => {
+    const { created, bridge } = setup();
     const { bridge: tools } = bridge();
     const results = await Promise.all([
       tools.runStage({ stage: 'Code review', name: 'Review A' }),
@@ -311,19 +314,20 @@ describe('openspec_run_stage', () => {
   });
 });
 
-describe('the Change Master', () => {
+describe.concurrent('the Change Master', () => {
   it('pre-selects the repo\'s openspec skill when it exists, keeps preset skills, and ignores a disabled one', async () => {
-    skills = [{ name: 'openspec', origin: 'project' }, { name: 'openspec-apply-change', origin: 'project' }];
-    presetSkills = ['ui-check'];
+    const { root, scope, sessions, created, skills, presetSkills, runner, schema } = setup();
+    refill(skills, [{ name: 'openspec', origin: 'project' }, { name: 'openspec-apply-change', origin: 'project' }]);
+    refill(presetSkills, ['ui-check']);
     await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(created[0]).toMatchObject({ kind: 'workspace-master', presetId: 'workspace-master', skills: ['ui-check', 'openspec'] });
 
-    skills = [{ name: 'openspec-apply-change', origin: 'project' }];
-    presetSkills = [];
+    refill(skills, [{ name: 'openspec-apply-change', origin: 'project' }]);
+    refill(presetSkills, []);
     await runner.changeMaster(scope, root, schema(), 'add-dark-mode');
     expect(created[1]!.skills).toEqual([]);
 
-    skills = [{ name: 'openspec', origin: 'project', disabled: true }];
+    refill(skills, [{ name: 'openspec', origin: 'project', disabled: true }]);
     sessions.length = 0;
     created.length = 0;
     await runner.changeMaster(scope, root, schema(), 'harden-auth');
@@ -331,9 +335,10 @@ describe('the Change Master', () => {
   });
 
   it('gives the default openspec skill to an existing Change Master without skills, but never overrides a chosen set', async () => {
+    const { root, scope, sessions, created, skills, runner, schema } = setup();
     await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(created[0]!.skills).toEqual([]);
-    skills = [{ name: 'openspec', origin: 'project' }];
+    refill(skills, [{ name: 'openspec', origin: 'project' }]);
     const opened = await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(created).toHaveLength(1);
     expect(opened).toMatchObject({ created: false, session: { id: 's1', skills: ['openspec'] } });
@@ -345,6 +350,7 @@ describe('the Change Master', () => {
   });
 
   it('starts one Change Master per change, tagged without a stage, and reopens it afterwards', async () => {
+    const { root, scope, sessions, created, archived, runner, schema } = setup();
     const first = await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(first.created).toBe(true);
     expect(created[0]).toMatchObject({ title: 'Change Master · harden-auth', kind: 'workspace-master', presetId: 'workspace-master', openspec: { change: 'harden-auth', stage: null }, mcp: ['jira'] });
@@ -367,6 +373,7 @@ describe('the Change Master', () => {
   });
 
   it('never makes two when two callers ask at once', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const [a, b] = await Promise.all([
       runner.changeMaster(scope, root, schema(), 'harden-auth'),
       runner.changeMaster(scope, root, schema(), 'harden-auth'),
@@ -377,6 +384,7 @@ describe('the Change Master', () => {
   });
 
   it('never archives a Change Master with its change, and brings back one already archived', async () => {
+    const { root, scope, sessions, state, archived, summary, schema } = setup();
     const calls: [string, boolean][] = [];
     const archive = (id: string, archived: boolean): void => {
       const target = sessions.find((session) => session.id === id)!;
@@ -406,6 +414,7 @@ describe('the Change Master', () => {
   });
 
   it('creates an empty Change Master for an archived change that still has sessions, once, and not for other archived changes or scopes', async () => {
+    const { root, scope, sessions, created, archived, runner, summary } = setup();
     sessions.push(
       summary({ id: 'old-apply', openspec: { change: 'add-profile-photo', stage: 'Apply' }, scopeId: scope.id }),
       summary({ id: 'foreign', scopeId: 'scope_other', openspec: { change: 'quiet-change', stage: 'Apply' } }),
@@ -430,6 +439,7 @@ describe('the Change Master', () => {
   });
 
   it('gets its own instruction, and the Workspace Master gets the delegation one; a backend without tools gets none', () => {
+    const { scope, archived } = setup();
     const info = scope.openspec!;
     const text = changeMasterInstruction(info, 'harden-auth');
     expect(text).toMatch(/^You are the Change Master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
@@ -491,6 +501,7 @@ describe('the Change Master', () => {
   });
 
   it('sends every check to its prepared stage, scoped ones included, and offers them as typed steps', () => {
+    const { scope } = setup();
     const info = scope.openspec!;
     const master = changeMasterInstruction(info, 'harden-auth');
     expect(master).toContain('so does every check (review, quality, E2E, SonarQube), read-only ones included');
@@ -506,6 +517,7 @@ describe('the Change Master', () => {
   });
 
   it('hears what a child said when it finished, with the change state', () => {
+    const { summary } = setup();
     const items = [
       { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'workspace-master' },
       { kind: 'assistant', id: 'a1', at: NOW, text: 'Found 2 issues.\nN1 and N2.' },
@@ -536,8 +548,9 @@ describe('the Change Master', () => {
   });
 });
 
-describe('running checks', () => {
+describe.concurrent('running checks', () => {
   it('runs the picked checks side by side in one Checks session, each shown as running in the strip', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['SonarQube', 'Code Review'] });
     expect(result.refused).toEqual([]);
     expect(created).toHaveLength(1);
@@ -555,6 +568,7 @@ describe('running checks', () => {
   });
 
   it('puts the previous runs of the same checks away when a new run starts, never a running or another change\'s session', async () => {
+    const { root, scope, sessions, archived, runner, summary, schema } = setup();
     const old = [
       summary({ id: 'old-quality', openspec: { change: 'harden-auth', stage: 'Code quality' }, lastTurnEndedAt: '2026-12-08T10:00:00Z' }),
       summary({ id: 'old-review', openspec: { change: 'harden-auth', stage: 'Code review' }, lastTurnEndedAt: '2026-12-08T10:05:00Z' }),
@@ -572,6 +586,7 @@ describe('running checks', () => {
   });
 
   it('refuses names that are not checks, and a check that runs already, and starts the rest', async () => {
+    const { root, scope, sessions, runner, summary, schema } = setup();
     sessions.push(summary({ id: 'busy', state: 'running', openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review'] } }));
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review', 'Apply'] });
     expect(result.started.map((session) => session.openspec?.checks)).toEqual([['Code quality']]);
@@ -581,6 +596,7 @@ describe('running checks', () => {
   });
 
   it('reports the checks in stage order, each with the result of its last run', async () => {
+    const { root, stateDir, scope, runner, schema } = setup();
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(report.order).toEqual(report.checks.map((check) => check.name));
     expect(report.checks.map((check) => check.name)).toEqual(expect.arrayContaining(['E2E Validation', 'Code review', 'Code quality', 'Code security', 'SonarQube']));

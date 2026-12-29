@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { EXAMPLE_STAGES } from '../../src/features/openspec/custom.js';
@@ -8,7 +8,7 @@ import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { CHECKS_STAGE, type SkillLike } from '../../src/features/openspec/stages.js';
 import { CHECKS_REPORT, readRuns, writeRun } from '../../src/features/openspec/codeState.js';
-import { tempDir } from '../helpers/tmp.js';
+import { removeTempDir, tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
 type CreateInput = Parameters<RunnerDeps['sessions']['create']>[0];
@@ -21,74 +21,68 @@ const SKILLS: SkillLike[] = [
   { name: 'ui-check', origin: 'builtin' },
 ];
 
-let root = '';
-let stateDir = '';
-let scope: Scope;
-let sessions: SessionSummary[];
-let created: CreateInput[];
-let archived: string[];
-let state: OpenSpecState;
-let runner: StageRunner;
+/** Folders the tests made. Tests of this file run at the same time, so they are removed when all are done. */
+const made: string[] = [];
+const keep = (dir: string): string => { made.push(dir); return dir; };
+afterAll(() => { for (const dir of made) removeTempDir(dir); });
 
-const tagged = (id: string, stage: string, state: SessionSummary['state'], change = 'harden-auth'): SessionSummary => ({
-  id, scopeId: scope.id, title: id, kind: 'work', state, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
-  cwd: root, costUsd: 0, tokens: 0, openspec: { change, stage },
-});
-
-function makeRunner(options: { failCreate?: boolean; settings?: Record<string, unknown> } = {}): StageRunner {
-  const fake = {
-    summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
-    create: async (input: CreateInput) => {
-      if (options.failCreate) throw Object.assign(new Error('No model is available.'), { status: 409 });
-      created.push(input);
-      const summary = { ...tagged(`s${created.length}`, input.openspec?.stage ?? '', 'running', input.openspec?.change), title: input.title, presetId: input.presetId ?? null };
-      sessions.push(summary);
-      return { record: {} as never, summary };
-    },
-  };
-  const settings = {
-    get: () => ({ openspec: { stageDefaults: { strong: { model: 'test/strong-model', thinking: 'xhigh' } } }, ...options.settings }),
-  };
-  return new StageRunner({
-    sessions: fake as unknown as RunnerDeps['sessions'],
-    state,
-    settings: settings as unknown as RunnerDeps['settings'],
-    skills: () => SKILLS,
-    branch: async () => 'feature/harden-auth',
-    envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
-    reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
-    archive: (id, isArchived) => {
-      archived.push(id);
-      const session = sessions.find((item) => item.id === id);
-      if (session) session.archivedAt = isArchived ? '2026-12-02T00:00:00Z' : null;
-    },
-  });
-}
-
-beforeEach(() => {
-  root = copyFixture('tdd-store');
-  stateDir = tempDir('openspec-state-');
-  scope = {
+/** One test's own store, state and runner: nothing here is shared, so the tests can run at the same time. */
+function setup() {
+  const root = keep(copyFixture('tdd-store'));
+  const stateDir = keep(tempDir('openspec-state-'));
+  const scope: Scope = {
     id: 'scope_test', kind: 'folder', label: 'store', path: root, addedAt: '2026-12-01T00:00:00Z',
     openspec: { root, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null },
   };
-  sessions = [];
-  created = [];
-  archived = [];
-  state = new OpenSpecState({ dir: () => stateDir });
-  runner = makeRunner();
-});
+  const sessions: SessionSummary[] = [];
+  const created: CreateInput[] = [];
+  const archived: string[] = [];
+  const state = new OpenSpecState({ dir: () => stateDir });
+  const tagged = (id: string, stage: string, state: SessionSummary['state'], change = 'harden-auth'): SessionSummary => ({
+    id, scopeId: scope.id, title: id, kind: 'work', state, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    cwd: root, costUsd: 0, tokens: 0, openspec: { change, stage },
+  });
 
-afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.rmSync(stateDir, { recursive: true, force: true });
-});
+  function makeRunner(options: { failCreate?: boolean; settings?: Record<string, unknown> } = {}): StageRunner {
+    const fake = {
+      summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
+      create: async (input: CreateInput) => {
+        if (options.failCreate) throw Object.assign(new Error('No model is available.'), { status: 409 });
+        created.push(input);
+        const summary = { ...tagged(`s${created.length}`, input.openspec?.stage ?? '', 'running', input.openspec?.change), title: input.title, presetId: input.presetId ?? null };
+        sessions.push(summary);
+        return { record: {} as never, summary };
+      },
+    };
+    const settings = {
+      get: () => ({ openspec: { stageDefaults: { strong: { model: 'test/strong-model', thinking: 'xhigh' } } }, ...options.settings }),
+    };
+    return new StageRunner({
+      sessions: fake as unknown as RunnerDeps['sessions'],
+      state,
+      settings: settings as unknown as RunnerDeps['settings'],
+      skills: () => SKILLS,
+      branch: async () => 'feature/harden-auth',
+      envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
+      reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
+      archive: (id, isArchived) => {
+        archived.push(id);
+        const session = sessions.find((item) => item.id === id);
+        if (session) session.archivedAt = isArchived ? '2026-12-02T00:00:00Z' : null;
+      },
+    });
+  }
 
-const schema = () => readSchema(root);
+  const runner = makeRunner();
+  const schema = () => readSchema(root);
+  return { root, stateDir, scope, sessions, created, archived, state, runner, tagged, makeRunner, schema };
+}
+
 const status = async (promise: Promise<unknown>) => promise.then(() => 200, (error: { status?: number }) => error.status ?? 500);
 
-describe('StageRunner.start', () => {
+describe.concurrent('StageRunner.start', () => {
   it('starts Apply tagged with the change, on the default preset, normal tier, the resolved skill forced', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const summary = await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
     expect(summary.openspec).toEqual({ change: 'harden-auth', stage: 'Apply' });
     const input = created[0]!;
@@ -103,6 +97,7 @@ describe('StageRunner.start', () => {
   });
 
   it('a check is launched by the Change Master so it reports back; Apply is not', async () => {
+    const { root, scope, sessions, created, runner, schema, tagged } = setup();
     sessions.push({ ...tagged('master1', '', 'idle'), kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } });
     await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
@@ -111,6 +106,7 @@ describe('StageRunner.start', () => {
   });
 
   it('a check started by name runs in a Checks session on the checker persona, tagged with the checks it runs', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const summary = await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
     expect(summary.openspec).toEqual({ change: 'harden-auth', stage: CHECKS_STAGE });
     expect(created[0]).toMatchObject({
@@ -122,6 +118,7 @@ describe('StageRunner.start', () => {
   });
 
   it('a revisited stage gets the follow-up prompt unless the full one is asked for; notes and an edited prompt are kept', async () => {
+    const { root, scope, sessions, created, runner, schema } = setup();
     await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { notes: 'Also cover SSO.' });
     expect(created[0]!.prompt).toMatch(/Propose already ran: Propose is already done for this change\. Read what is on disk and continue/);
     expect(created[0]!.prompt).toMatch(/\n\nAlso cover SSO\.$/);
@@ -135,6 +132,7 @@ describe('StageRunner.start', () => {
   });
 
   it('every stage, Local env and K8s env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
+    const { root, scope, sessions, created, state, makeRunner, schema } = setup();
     state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'K8s env'));
     for (const backend of ['openrouter', 'copilot'] as const) {
       state.setStageSettings(scope.id, { 'K8s env': { contextLimit: 45_000, contextTier: 'default' } }, backend);
@@ -157,6 +155,7 @@ describe('StageRunner.start', () => {
   });
 
   it('uses the scope\'s edited template and skill choice', async () => {
+    const { root, scope, sessions, created, state, runner, schema } = setup();
     state.setTemplate('Apply', 'Do {change} in {store}, {tasks left} left.');
     state.setSkill('Apply', 'pr-review');
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
@@ -170,6 +169,7 @@ describe('StageRunner.start', () => {
   });
 
   it('archives the older finished run of a stage only when a newer run of that stage starts', async () => {
+    const { root, scope, sessions, archived, runner, schema } = setup();
     // Finishing archives nothing: the run stays in the rail until something replaces it.
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
     sessions.forEach((session) => { session.state = 'idle'; });
@@ -187,6 +187,7 @@ describe('StageRunner.start', () => {
   });
 
   it('refuses a clash or a closed gate with 409 and the reason', async () => {
+    const { root, scope, sessions, runner, tagged, makeRunner, schema } = setup();
     sessions.push(tagged('busy', 'Apply', 'running'));
     await expect(runner.start(scope, root, schema(), 'harden-auth', 'Apply')).rejects.toMatchObject({ status: 409, message: /Apply is already running/ });
     await expect(runner.start(scope, root, schema(), 'harden-auth', 'Archive')).rejects.toMatchObject({ status: 409, message: /other sessions of this change finish/ });
@@ -208,6 +209,7 @@ describe('StageRunner.start', () => {
   });
 
   it('enforces the review gate until the user chooses "Apply anyway"', async () => {
+    const { root, scope, state, runner, schema } = setup();
     const review = path.join(root, 'openspec/changes/harden-auth/review.md');
     fs.writeFileSync(review, '# Review\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
     const tasks = path.join(root, 'openspec/changes/harden-auth/tasks.md');
@@ -222,8 +224,9 @@ describe('StageRunner.start', () => {
   });
 });
 
-describe('StageRunner.preview and detail', () => {
+describe.concurrent('StageRunner.preview and detail', () => {
   it('previews the prompt, skill, preset and tier without starting anything', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const preview = await runner.preview(scope, root, schema(), 'add-dark-mode', 'Review');
     expect(preview).toMatchObject({ change: 'add-dark-mode', stage: 'Review', followUp: null, presetId: 'default', tier: 'strong', model: 'test/strong-model', enabled: true, waitText: null });
     expect(preview.prompt).toBe(preview.fullPrompt);
@@ -238,6 +241,7 @@ describe('StageRunner.preview and detail', () => {
   });
 
   it('lists the change\'s tagged sessions in the detail, with the Next action', async () => {
+    const { root, scope, sessions, runner, tagged, schema } = setup();
     sessions.push(tagged('other', 'Apply', 'idle', 'add-dark-mode'), tagged('mine', 'Apply', 'running'));
     const detail = await runner.detail(scope, root, schema(), 'harden-auth');
     expect(detail.sessions.map((session) => session.id)).toEqual(['mine']);
@@ -246,6 +250,7 @@ describe('StageRunner.preview and detail', () => {
   });
 
   it('Next goes through the code checks, then Sync, then Archive once the change is done', async () => {
+    const { root, stateDir, scope, sessions, state, runner, tagged, schema } = setup();
     // SonarQube ships on by default and is a check of its own; this test follows the built-in checks.
     state.setShipped('SonarQube', false);
     const dir = path.join(root, 'openspec/changes/harden-auth');
@@ -275,8 +280,9 @@ describe('StageRunner.preview and detail', () => {
   });
 });
 
-describe('StageRunner.newChange', () => {
+describe.concurrent('StageRunner.newChange', () => {
   it('creates the change folder and starts Propose with the description', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const result = await runner.newChange(scope, root, schema(), { description: 'Add an audit log for admin actions' });
     expect(result.change).toBe('add-an-audit-log-for-admin-actions');
     const folder = path.join(root, 'openspec/changes', result.change);
@@ -291,6 +297,7 @@ describe('StageRunner.newChange', () => {
   });
 
   it('refuses an empty description or a taken id, and leaves no folder when no session can start', async () => {
+    const { root, scope, runner, makeRunner, schema } = setup();
     expect(await status(runner.newChange(scope, root, schema(), { description: '  ' }))).toBe(400);
     expect(await status(runner.newChange(scope, root, schema(), { description: 'x', id: 'harden-auth' }))).toBe(409);
     expect(await status(runner.newChange(scope, root, schema(), { description: 'x', id: 'add-profile-photo' }))).toBe(409);
@@ -301,8 +308,9 @@ describe('StageRunner.newChange', () => {
   });
 });
 
-describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', () => {
+describe.concurrent('StageRunner: the picked checks run in one Checks session (ADR-0090)', () => {
   it('starts one session for the picked checks, in stage order, expanding the legacy merged name and refusing unknown ones', async () => {
+    const { root, scope, created, runner, schema } = setup();
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code security', 'Code Review', 'Nope'], notes: 'Look at auth.' });
     expect(result.started).toHaveLength(1);
     expect(result.refused).toEqual([{ name: 'Nope', reason: 'Nope is not a code check' }]);
@@ -313,6 +321,7 @@ describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', 
   });
 
   it('refuses a check that is running already, and starts the rest', async () => {
+    const { root, scope, sessions, created, runner, schema, tagged } = setup();
     sessions.push({ ...tagged('c', CHECKS_STAGE, 'running'), openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review'] } });
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code security'] });
     expect(result.refused).toEqual([{ name: 'Code review', reason: expect.stringMatching(/^Code review is already running/) }]);
@@ -322,6 +331,7 @@ describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', 
   });
 
   it('replaces the finished Checks sessions of the change and older runs of the same checks', async () => {
+    const { root, scope, sessions, archived, runner, tagged, schema } = setup();
     sessions.push(
       { ...tagged('old-checks', CHECKS_STAGE, 'idle'), openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['E2E Validation'] } },
       tagged('old-review', 'Code review', 'idle'),
@@ -332,6 +342,7 @@ describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', 
   });
 
   it('prepares each check on the checker persona and saves one report plus a run record per check', async () => {
+    const { root, stateDir, scope, runner, schema } = setup();
     const saved: string[] = [];
     const plan = await runner.prepareChecks(scope, root, schema(), 'harden-auth', { checks: ['code-security', 'code-review', 'bogus'], notes: 'Mind the tokens.' }, 'sess1', (change) => saved.push(change));
     if ('error' in plan) throw new Error(plan.error);
@@ -359,8 +370,9 @@ describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', 
   });
 });
 
-describe('StageRunner.start: a check replaces the finished runs of the same check', () => {
+describe.concurrent('StageRunner.start: a check replaces the finished runs of the same check', () => {
   it('archives the older finished Code review sessions of the change once the new one exists', async () => {
+    const { root, scope, sessions, created, archived, runner, tagged, schema } = setup();
     sessions.push(
       tagged('old-idle', 'Code review', 'idle'),
       tagged('old-error', 'Code review', 'error'),
@@ -373,6 +385,7 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
   });
 
   it('leaves the older sessions alone when the new one cannot start, and only the same stage replaces them', async () => {
+    const { root, scope, sessions, archived, runner, tagged, makeRunner, schema } = setup();
     sessions.push(tagged('old-idle', 'Code review', 'idle'), tagged('applied', 'Apply', 'idle'));
     const failing = makeRunner({ failCreate: true });
     await failing.start(scope, root, schema(), 'harden-auth', 'Code review').catch(() => undefined);
@@ -384,8 +397,9 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
   });
 });
 
-describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3/5.5)', () => {
+describe.concurrent('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3/5.5)', () => {
   it('E2E Validation runs as a check with the ui-check skill and the strong tier, and writes no document of its own', async () => {
+    const { root, scope, runner, schema } = setup();
     const plan = await runner.prepareChecks(scope, root, schema(), 'harden-auth', { checks: ['e2e-validation'] }, 'sess1');
     if ('error' in plan) throw new Error(plan.error);
     const check = plan.checks[0]!;
@@ -397,6 +411,7 @@ describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3
   });
 
   it('the Local env stage gets the env folder and the change\'s code repos; K8s env asks for the Kubernetes MCP', async () => {
+    const { root, stateDir, scope, created, state, runner, schema } = setup();
     const examples = (await import('../../src/features/openspec/custom.js')).EXAMPLE_STAGES;
     state.setCustomStages(examples.filter((stage) => stage.name === 'Local env' || stage.name === 'K8s env'));
     await runner.start(scope, root, schema(), 'harden-auth', 'Local env');
