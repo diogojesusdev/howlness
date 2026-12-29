@@ -1,4 +1,4 @@
-# ADR-0080: In an OpenSpec workspace the branch picker is the only way to switch the active change
+# ADR-0082: In an OpenSpec workspace the branch picker is the only way to switch the active change
 
 - **Status:** Accepted
 - **Date:** 2026-12-29

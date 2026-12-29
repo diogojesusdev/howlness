@@ -243,7 +243,7 @@ export interface ChangeSummary {
   /**
    * The branch the change's own checkout is on (ADR-0074); absent when it lives in the workspace's folder, whose
    * branch is `OpenSpecOverview.branch`. A branch holds the changes that are on it: this is how the UI finds the active
-   * change of a branch (ADR-0080).
+   * change of a branch (ADR-0082).
    */
   branch?: string;
   /**

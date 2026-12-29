@@ -32,7 +32,7 @@ let {
   /** The checkout moved (or the attempt started a session): refresh what is shown. */
   onchanged?: () => void;
   onOpenSession?: (id: string) => void;
-  /** An OpenSpec folder's open changes (null elsewhere): the branch is how the active change is picked (ADR-0080). */
+  /** An OpenSpec folder's open changes (null elsewhere): the branch is how the active change is picked (ADR-0082). */
   changes?: ChangeSummary[] | null;
   /** The folder's own checkout branch, when `changes` is given. */
   folderBranch?: string | null;

@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * What an OpenSpec view says when its folder has no single active change to draw (ADR-0080): none on the branch (and where
+ * What an OpenSpec view says when its folder has no single active change to draw (ADR-0082): none on the branch (and where
  * to start one), or several (and which, since nothing picks one for the user).
  */
 import type { ChangeSummary } from '@howlness/protocol';

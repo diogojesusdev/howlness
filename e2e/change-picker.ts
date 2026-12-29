@@ -32,7 +32,7 @@ export async function changeLabels(page: Page): Promise<string[]> {
   return labels.map((label) => label.trim()).filter((label) => label && label !== 'Other');
 }
 
-/** Starts a change from the workspace row's + menu: the top bar has no New change button (ADR-0080). */
+/** Starts a change from the workspace row's + menu: the top bar has no New change button (ADR-0082). */
 export async function startNewChange(page: Page): Promise<void> {
   const scope = activeScope(page);
   await scope.hover();

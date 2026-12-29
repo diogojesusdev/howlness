@@ -294,7 +294,7 @@ $effect(() => {
 });
 const activeView = $derived(openSpecScope ? progressView.view(openSpecScope, sourceOverview) : null);
 const sourceChange = $derived(activeView?.id ?? null);
-/** What the branch picker needs in an OpenSpec folder (ADR-0080): the open changes, and the branch of the folder's own checkout. */
+/** What the branch picker needs in an OpenSpec folder (ADR-0082): the open changes, and the branch of the folder's own checkout. */
 const pickerChanges = $derived(scope?.openspec ? sourceOverview?.changes ?? [] : null);
 /** The branch to show: the one of the change on screen (a change in its own checkout is on its own), else the checkout's. */
 const shownBranch = (checkoutBranch: string | null) => (scope?.openspec ? activeView?.branch ?? checkoutBranch : checkoutBranch);

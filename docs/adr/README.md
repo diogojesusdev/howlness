@@ -85,8 +85,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
-| [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Superseded by ADR-0080 | 2026-12-21 |
-| [0064](0064-sessions-keep-the-branch-and-the-picked-change.md) | Starting a session never switches the user's branch, and a picked change is never forgotten | Accepted (superseded in part by ADR-0080) | 2026-12-28 |
+| [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Superseded by ADR-0082 | 2026-12-21 |
+| [0064](0064-sessions-keep-the-branch-and-the-picked-change.md) | Starting a session never switches the user's branch, and a picked change is never forgotten | Accepted (superseded in part by ADR-0082) | 2026-12-28 |
 | [0065](0065-review-all-prs-of-a-jira-item.md) | "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost | Accepted | 2026-12-28 |
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
@@ -106,8 +106,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted (superseded in part by ADR-0077) | 2026-12-22 |
 | [0060](0060-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
 | [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077) | 2026-12-26 |
-| [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0080) | 2026-12-29 |
-| [0080](0080-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted | 2026-12-29 |
+| [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0082) | 2026-12-29 |
+| [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted | 2026-12-29 |
 | [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Superseded by ADR-0073 | 2026-12-28 |
 | [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Accepted | 2026-12-28 |
 

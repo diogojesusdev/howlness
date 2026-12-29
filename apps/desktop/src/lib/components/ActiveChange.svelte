@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * The change an OpenSpec folder is on (ADR-0080), named in the workspace header next to the branch picker. It is only
+ * The change an OpenSpec folder is on (ADR-0082), named in the workspace header next to the branch picker. It is only
  * a label: the branch picker is the one way to switch, so this is text with no border, no chevron and no click, and
  * does not look like a second picker. What it says follows the branch: the one open change, none, several, or that the
  * branch is being switched.

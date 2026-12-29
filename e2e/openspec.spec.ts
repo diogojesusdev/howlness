@@ -284,7 +284,7 @@ test('the rail gives every open change its own group, and "New change" in the ra
   await expect(changeGroup(page, 'add-dark-mode')).toBeVisible();
   await expect(changeGroup(page, 'gated-change')).toBeVisible();
 
-  // "New change" is in the workspace row's + menu (ADR-0080), and it opens the Workspace Master with the prompt ready to edit.
+  // "New change" is in the workspace row's + menu (ADR-0082), and it opens the Workspace Master with the prompt ready to edit.
   await startNewChange(page);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Create a new OpenSpec change: ');
 });

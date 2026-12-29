@@ -1,6 +1,6 @@
 # ADR-0021: The OpenSpec top bar picks the change and checks out its branch
 
-- **Status:** Superseded by ADR-0080
+- **Status:** Superseded by ADR-0082
 - **Date:** 2026-12-21
 - **Sources:** the user's request and answers in the session of 2026-12-21: an OpenSpec workspace's top bar
   "should not only allow to change branch, but also allow to change 'openspec cahnge'"; picking another change

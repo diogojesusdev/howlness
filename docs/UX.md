@@ -230,7 +230,7 @@ the thing being read get emphasis.
 - **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
   prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
   header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
-- **In an OpenSpec workspace the branch picker is the only way to switch the active change** (ADR-0080, which supersedes
+- **In an OpenSpec workspace the branch picker is the only way to switch the active change** (ADR-0082, which supersedes
   ADR-0021). The header reads name, `openspec` tag, branch picker, then a quiet, non-interactive label with the
   active change's title (bold, cut with an ellipsis before it crowds the tabs, step in faint text, name and step in
   the tooltip). It has no chevron, fill or outline, so it never reads as a second picker. A branch row in the picker

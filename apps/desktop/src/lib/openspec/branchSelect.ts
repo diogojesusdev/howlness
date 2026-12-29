@@ -1,7 +1,7 @@
 import type { ChangeSummary, CheckoutResult } from '@howlness/protocol';
 
 /**
- * Picking a branch in an OpenSpec folder (ADR-0080): the branch is the way to pick the active change, so what happens
+ * Picking a branch in an OpenSpec folder (ADR-0082): the branch is the way to pick the active change, so what happens
  * after the pick decides what the views show.
  *  - the folder's own branch: nothing to check out; a change shown from another checkout gives way to it;
  *  - a branch a change's own checkout holds (ADR-0074): git refuses to check it out twice, and moving a session's files

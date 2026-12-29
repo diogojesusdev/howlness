@@ -61,7 +61,7 @@ class RailChanges {
     try {
       const overview = await fetchOverview(scopeId);
       // A change that appears after the first load on the same branch (the Workspace Master just created it) becomes
-      // the shown one. After a branch switch the new branch's change is derived instead (ADR-0080): a change that
+      // the shown one. After a branch switch the new branch's change is derived instead (ADR-0082): a change that
       // appears with the branch is not a new one.
       const before = this.byScope[scopeId];
       const sameBranch = (this.branchByScope[scopeId] ?? null) === (overview.branch ?? null);

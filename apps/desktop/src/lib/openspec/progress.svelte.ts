@@ -36,7 +36,7 @@ class ProgressView {
     if (remember) localStorage.setItem(pickKey(scopeId), change);
   }
 
-  /** Forget the pick: the active change is the one on the branch again (ADR-0080). */
+  /** Forget the pick: the active change is the one on the branch again (ADR-0082). */
   clear(scopeId: string): void {
     this.picks[scopeId] = null;
     localStorage.removeItem(pickKey(scopeId));
