@@ -249,8 +249,13 @@ function isPlaceholder(value: string): boolean {
   return false;
 }
 
-/** For an assignment only: plain words and dotted names (`process.env.DB_PASS`) read as code, not as a secret. */
-const looksLikeCode = (value: string): boolean => /^[A-Za-z_][A-Za-z_.]*$/.test(value) || /[(`]/.test(value);
+/** `user2.password`, `options?.token`, `config.keys[0]`: a chain of names ending in a word or an index. */
+const MEMBER_CHAIN = /^[A-Za-z_$]+\d*(?:[?!]?\.#?[A-Za-z_$]+\d*)*(?:[?!]?\.#?[A-Za-z_$]+|(?:\?\.)?\[\d*)$/;
+/** For an assignment only: plain words, dotted names (`process.env.DB_PASS`) and member chains read as code, not as a secret. */
+const looksLikeCode = (value: string, quoted: boolean): boolean => /^[A-Za-z_][A-Za-z_.]*$/.test(value) || /[(`]/.test(value)
+  || (!quoted && (/^this\./.test(value) || MEMBER_CHAIN.test(value)));
+/** `PWD=/home/me/app`: the shell's working directory, not a password. */
+const isWorkingDir = (head: string, value: string): boolean => /\bpwd["']?\s*[:=]\s*["']?$/i.test(head) && /^(?:[A-Za-z]:[\\/]|~?\/)/.test(value);
 
 /** The text with unstored but unmistakable credentials masked; the surrounding output is kept. */
 export function maskCredentials(text: string): string {
@@ -263,7 +268,7 @@ export function maskCredentials(text: string): string {
   out = out.replace(API_KEY_HEADER, (match, head: string, value: string) => (isPlaceholder(value) ? match : `${head}${MASK}`));
   out = out.replace(KNOWN_TOKEN, MASK);
   out = out.replace(PRIVATE_KEY, (_match, begin: string, end: string) => `${begin}\n${MASK}\n${end}`);
-  out = out.replace(ASSIGNMENT, (match, head: string, value: string) => (isPlaceholder(value) || looksLikeCode(value) ? match : `${head}${MASK}`));
+  out = out.replace(ASSIGNMENT, (match, head: string, value: string) => (isPlaceholder(value) || looksLikeCode(value, /["']$/.test(head)) || isWorkingDir(head, value) ? match : `${head}${MASK}`));
   return out;
 }
 

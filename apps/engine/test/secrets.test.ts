@@ -302,6 +302,20 @@ describe('credential masking on the way to the model', () => {
   });
 });
 
+describe('credential masking leaves code and folders alone', () => {
+  it.each([
+    'PWD=/home/me/project1', 'PWD=C:\\work\\app1', '$env:PWD = "C:/work/app1"',
+    'password = user2.password', 'apiKey: config.keys[0]', 'apiKey: props.v1.key', 'password: this.#pw1',
+    'accessToken: options?.token', 'apiKey: process.env["KEY_1"]',
+  ])('keeps %s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it.each(['password: abc1.def2', 'pwd=s3cr3t-Value', 'password="user2.password"', 'password: Passw0rd.xyz'])('still masks %s', (text) => {
+    expect(redactText(text)).toContain('***REDACTED***');
+  });
+});
+
 describe('outbound paths mask stored values', () => {
   beforeEach(() => {
     store.set('ACME_API_KEY', 'super-secret-value');
