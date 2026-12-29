@@ -272,7 +272,7 @@ async function drawRows(more: number): Promise<void> {
   await tick();
   if (!scroller || !row?.isConnected) return;
   const moved = row.getBoundingClientRect().top - before;
-  if (Math.abs(moved) < 1) return;
+  if (!moved) return;
   scroller.scrollTop += moved;
   lastTop = scroller.scrollTop;
 }
@@ -553,7 +553,9 @@ function onScroll() {
   const nextFollow = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance });
   // A quote jump scrolls away from the end; the smooth scroll's own events must not turn following back on and yank
   // the thread to the bottom before the quoted message arrives.
-  setFollow(quoteJumping && nextFollow ? false : nextFollow);
+  // A thread still being put back where the reader left it scrolls by itself too: only its newest rows are drawn at
+  // first, so its top is at the end, which is not the reader coming back to the end.
+  if (positionOwner === store.sessionId) setFollow(quoteJumping && nextFollow ? false : nextFollow);
   lastTop = scroller.scrollTop;
   if (positionOwner === store.sessionId) {
     rememberPlace(store.sessionId, { top: scroller.scrollTop, fromEnd: scroller.scrollHeight - scroller.scrollTop, rows: entries.length, whole: !undrawn });
