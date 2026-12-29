@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { byStart, cardLine, rowInfo } from './sessionList';
+import { byStart, cardLine, pinNormalFirst, rowInfo } from './sessionList';
 import { isJobStage, ordinal, stageClass, stageIconName } from './stageStyle';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -34,6 +34,17 @@ describe('ordering and the line under the name', () => {
       session('second', { createdAt: at(2), hasQuestions: true, state: 'running' }),
     ];
     expect(byStart(list).map((item) => item.id)).toEqual(['third', 'second', 'first']);
+  });
+
+  it('pins sessions that are no stage above the stage sessions, each part newest first', () => {
+    const list = [
+      session('apply', { createdAt: at(5) }),
+      session('old-task', { createdAt: at(1), openspec: { change: 'c1', stage: null } }),
+      session('review', { createdAt: at(2), openspec: { change: 'c1', stage: 'Code review' } }),
+      session('new-task', { createdAt: at(3), openspec: { change: 'c1', stage: null } }),
+      session('untagged', { createdAt: at(4), openspec: undefined }),
+    ];
+    expect(pinNormalFirst(list).map((item) => item.id)).toEqual(['untagged', 'new-task', 'old-task', 'apply', 'review']);
   });
 
   it('says what a session does now, how it ended, or that it is idle on a branch', () => {

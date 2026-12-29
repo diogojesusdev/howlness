@@ -137,6 +137,15 @@ describe('OpenSpec orchestration (engine)', () => {
     expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Code review · harden-auth');
   }, 120_000);
 
+  it('tags a session its Change Master starts with the change and no stage, and gives it the emoji it asked for', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/change-master`, {});
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('start_session', { prompt: 'Fix the api service link', title: 'Fix api service link', emoji: '🔗' }) });
+    const result = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'start_session' && item.resultText !== undefined);
+    expect(result.resultText).toBeTruthy();
+    const task = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((item) => item.title === 'Fix api service link') ?? null);
+    expect(task).toMatchObject({ launchedBy: session.id, emoji: '🔗', openspec: { change: 'harden-auth', stage: null } });
+  }, 90_000);
+
   it('refuses a user rename of a Change Master while its agent can still name it', async () => {
     const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/add-dark-mode/change-master`, {});
     const id = opened.session.id;

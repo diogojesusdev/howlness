@@ -8,7 +8,7 @@ import { store } from '../store.svelte';
 import { needsByChange, needsYou } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
-import { byStart } from './sessionList';
+import { byStart, pinNormalFirst } from './sessionList';
 import { changeMasterChanges, changeShowsLead, sessionsByChange } from './sessionsByChange';
 import { ribbonSegments } from './stageRibbon';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
@@ -100,7 +100,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const { byChange, other } = sessionsByChange(sessions, everySession, ofScope, index);
   const groups: RailGroup[] = [];
   const make = (name: string, summary: ChangeSummary | null): RailGroup => {
-    const list = byStart(byChange.get(name) ?? []);
+    const list = pinNormalFirst(byChange.get(name) ?? []);
     const archived = archivedByChange.get(name) ?? [];
     const master = index.changeMaster(scope.id, name);
     const archivedChange = summary ? null : archivedByName.get(name) ?? null;

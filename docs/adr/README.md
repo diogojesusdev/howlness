@@ -74,6 +74,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0084](0084-masters-never-run-checks-themselves.md) | A Master never runs tests, E2E or checks itself: it has no file-write, background-command or browser tools, its shell refuses runners, and its buttons must delegate | Accepted | 2026-12-29 |
 | [0085](0085-subagents-tab-and-copilot-task-over-mcp.md) | Sub-agents have their own side-panel tab, Copilot's run as howlness sub-agents, and a click in the log goes to the tab | Accepted | 2026-12-29 |
 | [0086](0086-openspec-sessions-use-prepared-checks.md) | OpenSpec sessions run prepared check stages (a scope goes in `notes`) and suggest the next check as a typed step | Accepted | 2026-12-29 |
+| [0087](0087-change-master-tasks-are-normal-sessions-pinned-under-it.md) | A Change Master's non-stage tasks are normal emoji-and-title sessions, tagged with the change and pinned under it, never Runbook sessions | Accepted | 2026-12-29 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets

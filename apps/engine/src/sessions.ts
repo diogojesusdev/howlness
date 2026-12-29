@@ -8559,7 +8559,7 @@ export class SessionHost {
       // archive sessions of its own scope. The Workspace Master preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
-        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo, notes }) => {
+        startSession: async ({ prompt, title, emoji, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo, notes }) => {
           const target = repo?.trim() ? this.#workspaceRepo(record, repo.trim()) : scope();
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
@@ -8579,6 +8579,10 @@ export class SessionHost {
             }
           }
           const forwarded = this.#forwardAttachments(record, prompt, target.id, notes);
+          // A Change Master's own tasks belong to its change but are no stage: they carry `stage: null` and show under it.
+          // Only a session in the change's own scope can carry the tag (another repo's rail has no such change).
+          const changeTag = leadRole(record) === 'change master' && record.openspec && target.id === record.scopeId
+            ? { change: record.openspec.change, stage: null } : undefined;
           const created = await this.create({
             scope: target,
             title: title || prompt.slice(0, 60),
@@ -8589,6 +8593,7 @@ export class SessionHost {
             presetId: wanted || undefined,
             skills,
             launchedBy: record.id,
+            ...(changeTag ? { openspec: changeTag } : {}),
             backend: wantedBackend,
             model: choices.model,
             thinking: choices.thinking,
@@ -8596,6 +8601,7 @@ export class SessionHost {
             from: record.kind === 'workspace-master' ? 'workspace-master' : 'session',
             sender: this.#senderOf(record),
           });
+          if (emoji && firstEmoji(emoji)) this.setEmoji(created.record.id, emoji);
           // Workspace Masters hear every turn of what they launched; others ask for the first one.
           if (notifyMe && record.kind !== 'workspace-master') this.#reports.asked(created.record.id, record.id);
           if (notifyMe) this.#watchFailures(record, created.record.id);

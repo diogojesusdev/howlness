@@ -25,7 +25,7 @@ describe('sessionsByChange, hook runs', () => {
 
   it('draws the hook run of a session a master launched in the master\'s change', () => {
     const dev = session('dev', { launchedBy: 'master' });
-    expect(split([master, dev, hookRun('run', 'dev')])).toEqual({ byChange: { 'proj-1': ['run'] }, other: [] });
+    expect(split([master, dev, hookRun('run', 'dev')])).toEqual({ byChange: { 'proj-1': ['dev', 'run'] }, other: [] });
   });
 
   it('draws the hook run of a tagged session in that session\'s change', () => {
@@ -35,6 +35,16 @@ describe('sessionsByChange, hook runs', () => {
 
   it('keeps the hook run of an untagged session in Other', () => {
     expect(split([master, session('plain'), hookRun('run', 'plain')])).toEqual({ byChange: {}, other: ['plain', 'run'] });
+  });
+
+  it('lists an untagged session a Change Master launched in that change, not nowhere', () => {
+    const dev = session('dev', { launchedBy: 'master' });
+    expect(split([master, dev])).toEqual({ byChange: { 'proj-1': ['dev'] }, other: [] });
+  });
+
+  it('lists a session the Change Master tagged stage: null in its change', () => {
+    const task = session('task', { launchedBy: 'master', openspec: { change: 'proj-1', stage: null } });
+    expect(split([master, task])).toEqual({ byChange: { 'proj-1': ['task'] }, other: [] });
   });
 });
 

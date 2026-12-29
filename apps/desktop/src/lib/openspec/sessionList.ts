@@ -18,6 +18,15 @@ export function byStart(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 }
 
+/**
+ * A change's sessions as its group lists them: the ones that are no stage (a Change Master's own tasks, tagged `stage: null`
+ * or untagged) first, directly under the Change Master card, then the stage sessions; each part newest first (ADR-0087).
+ */
+export function pinNormalFirst(sessions: SessionSummary[]): SessionSummary[] {
+  const ordered = byStart(sessions);
+  return [...ordered.filter((session) => !session.openspec?.stage), ...ordered.filter((session) => session.openspec?.stage)];
+}
+
 /** The line under a card's name: what the session does now, or how it ended (the legacy tool's `subtitleOf`). */
 export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNullable<RailRowInfo['line']> {
   const state = launchedState(session);

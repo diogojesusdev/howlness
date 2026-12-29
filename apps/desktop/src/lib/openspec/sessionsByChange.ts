@@ -51,8 +51,8 @@ export function sessionsByChange(
   const other: SessionSummary[] = [];
   const byId = index?.byId ?? new Map(everySession.map((session) => [session.id, session]));
   const spawner = (session: SessionSummary) => (index ? index.spawner(session) : spawnerOf(session, byId));
-  // A session a Change Master launched is drawn once, in that master's launched block: an
-  // untagged one (a Developer session, say) must not show again under "Other".
+  // A session a Change Master launched belongs to that master's change even when untagged (a Developer session, say):
+  // it is listed in the change group, pinned under the master, and never falls to "Other".
   const underMaster = new Set<string>();
   const masterChangeOf = new Map<string, string>();
   for (const master of ofScope.filter((session) => leadRole(session) === 'change master' && !session.archivedAt)) {
@@ -69,7 +69,7 @@ export function sessionsByChange(
     // A sub-agent has no change tag of its own: it goes where the session that spawned it is, nested under it.
     const owner = hooked ? (spawner(hooked) ?? hooked) : spawner(session);
     if (owner && leadRole(owner) && !hooked) continue;
-    const change = (owner ?? session).openspec?.change ?? (hooked ? masterChangeOf.get(owner!.id) : undefined);
+    const change = (owner ?? session).openspec?.change ?? masterChangeOf.get((owner ?? session).id);
     if (!change) {
       if (!underMaster.has(session.id)) other.push(session);
       continue;

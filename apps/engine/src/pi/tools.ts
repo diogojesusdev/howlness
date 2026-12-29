@@ -84,6 +84,8 @@ export interface SessionBridge {
   startSession(input: {
     prompt: string;
     title?: string;
+    /** The one emoji the new session is shown with; a value that is not an emoji is ignored (the kind's default stays). */
+    emoji?: string;
     worktree?: boolean;
     /** Preset id for the new session: developer, explorer, code-reviewer… */
     preset?: string;
@@ -1513,6 +1515,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         parameters: schema({
           prompt: { type: 'string', description: 'Full instructions for the new session; include the user\'s relevant request(s) verbatim and attributed, and name files/quotes/attachments it cannot see.' },
           title: { type: 'string', description: `Short name for the session card (up to ${SESSION_NAME_MAX} characters) that says what it is for.` },
+          emoji: { type: 'string', description: 'One emoji shown before its name in the list of sessions, e.g. 🐛 (optional; it picks its own when you leave it out).' },
           preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer…).' },
           skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
@@ -1535,6 +1538,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             const id = await bridge.startSession({
               prompt,
               title: title || undefined,
+              emoji: typeof params.emoji === 'string' && params.emoji.trim() ? params.emoji.trim() : undefined,
               preset: typeof params.preset === 'string' ? params.preset : undefined,
               skills: Array.isArray(params.skills) ? params.skills.map(String) : undefined,
               worktree: params.worktree === true,
