@@ -599,7 +599,7 @@ describe('engine and chat flows (mock provider)', () => {
     expect(items.some((item) => item.kind === 'error')).toBe(false);
   }, 60_000);
 
-  it('never invites NO_REPLY in the mid-turn plan reminder it steers into a running turn', async () => {
+  it('reminds a running turn through its tool results, never with an extra steered turn', async () => {
     const session = await createSession('[plan] keep the header current');
     await harness.waitFor(async () => {
       const data = await chat(session.id);
@@ -608,11 +608,10 @@ describe('engine and chat flows (mock provider)', () => {
     const call = '[call read {"path":"README.md"}]';
     await harness.api('POST', `/api/sessions/${session.id}/message`, { text: `${call} ${call} ${call} ${call} summarise the readme` });
     await harness.waitFor(async () => ((await chat(session.id)).items.some((item) => item.kind === 'assistant') ? true : null));
-    await expect.poll(() => privatePlanPrompts().filter((line) => line.includes('mid-turn reminder')).length, { timeout: 30_000 }).toBeGreaterThan(0);
-    for (const line of privatePlanPrompts().filter((entry) => entry.includes('mid-turn reminder'))) {
-      expect(line).not.toMatch(/reply exactly NO_REPLY/i);
-    }
-    // Whatever the model did with the steer, the user's turn ends with a visible answer, never NO_REPLY.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    // The reminder is a line on a tool answer: no private plan turn is steered in or queued behind the turn.
+    expect(privatePlanPrompts().filter((line) => line.includes('mid-turn reminder'))).toEqual([]);
+    // The user's turn ends with a visible answer, never NO_REPLY.
     const answers = (await chat(session.id)).items.filter((item) => item.kind === 'assistant');
     expect(answers.some((item) => /NO_REPLY/i.test(item.text ?? ''))).toBe(false);
   }, 90_000);

@@ -229,9 +229,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   // The session mode's own paragraph leads the prompt and is not the user's message either, nor is the note the engine
   // puts before a request while the header still draws the previous request's plan.
   const text = (textOf(last?.content) ?? '')
+    .replace(/<internal_plan_note>[\s\S]*?<\/internal_plan_note>\s*/g, '')
     .replace(/^<approvals>[\s\S]*?<\/approvals>\s*/, '')
     .replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '')
-    .replace(/<internal_plan_note>[\s\S]*?<\/internal_plan_note>\s*/g, '')
     .replace(/^<mid_task_message [\s\S]*?<\/mid_task_message>\s*/, '')
     .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
   const lastMessage = scriptedMessages.at(-1);
