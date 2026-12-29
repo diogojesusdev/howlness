@@ -468,6 +468,8 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .rich-caret { margin-left: auto; color: var(--faint); }
 /* The technical details are read as text, so they keep the column of the reply around them, unlike the other rich panels. */
 .rich.rich-details { width: 100%; max-width: var(--prose-measure); margin-inline: auto; }
+/* Next steps and Related sessions in the thread sit in the same readable column as the reply above them. */
+.hl-next, .hl-related:not(.compact) { box-sizing: border-box; width: 100%; max-width: var(--prose-measure); margin-inline: auto; }
 .rich-details > .rich-body { overflow-x: auto; }
 .rich-details > .rich-head { cursor: pointer; list-style: none; }
 .rich-details > .rich-head::-webkit-details-marker { display: none; }
