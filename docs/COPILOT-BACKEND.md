@@ -204,3 +204,9 @@ export interface BackendCapabilities {
   capabilities field makes that visible instead of silently empty.
 - **Enterprise policy still applies**: we run the real CLI, so managed permission/sandbox/model policy
   is enforced by it; we never pass `--allow-all` unless the user's own policy asks for it.
+- **Secret masking is partial for Copilot's own tools** ([ADR-0081](adr/0081-mask-high-confidence-credentials-at-boundaries.md)).
+  The CLI's native tools (shell, file read, fetch) deliver their output to Copilot before howlness receives
+  `tool_call_update`, so howlness can mask it only on the way out (UI, timeline, logs), not before the model.
+  Howlness's own MCP tools (`howlness-*`, `mcp_call_tool`) are masked before the answer leaves the engine. The native
+  tools stay enabled; for sensitive work prefer howlness's tools, an authenticated MCP server, or a named secret in
+  `$NAME`.

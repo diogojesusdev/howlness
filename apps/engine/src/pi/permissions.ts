@@ -11,6 +11,7 @@ import {
   type PermissionRequest,
 } from '../policy.js';
 import { taintAsks } from '../taint.js';
+import { redactText } from '../secrets.js';
 import type { AutoDecision } from '../auto-approve.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from '../untrusted.js';
 
@@ -120,12 +121,18 @@ export function permissionExtension(options: {
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
       let content = (event as { content?: Array<{ type: string; text?: string }> }).content ?? [];
       let changed = false;
+      // Stored values and unmistakable credentials never reach the model; the rest of the output does.
+      const masked = content.map((part) => (part.type === 'text' && typeof part.text === 'string' ? { ...part, text: redactText(part.text) } : part));
+      if (masked.some((part, index) => part.text !== content[index]!.text)) {
+        content = masked;
+        changed = true;
+      }
       if (options.afterHook) {
         const text = content.map((part) => (part.type === 'text' && typeof part.text === 'string' ? part.text : '')).join('');
         const ok = (event as { isError?: boolean }).isError !== true;
         const replaced = await options.afterHook(toolName, input, text, ok).catch(() => undefined);
         if (typeof replaced === 'string') {
-          content = [{ type: 'text', text: replaced }, ...content.filter((part) => part.type !== 'text')];
+          content = [{ type: 'text', text: redactText(replaced) }, ...content.filter((part) => part.type !== 'text')];
           changed = true;
         }
       }

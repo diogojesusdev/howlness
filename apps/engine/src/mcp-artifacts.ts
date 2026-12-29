@@ -1,6 +1,7 @@
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from './artifact-tools.js';
 import type { ToolImageBlock } from './tool-images.js';
 import { VERSION } from './paths.js';
+import { redactText } from './secrets.js';
 
 /**
  * The engine's MCP endpoint for Copilot CLI sessions: the same custom tools PI sessions get (artifacts, and for leads
@@ -96,13 +97,15 @@ async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonR
       const args = request.params?.arguments && typeof request.params.arguments === 'object' ? request.params.arguments as Record<string, unknown> : {};
       try {
         const result = await host.call(name, args);
-        const { text, images = [], isError = false } = typeof result === 'string' ? { text: result } : result;
+        const { text: raw, images = [], isError = false } = typeof result === 'string' ? { text: result } : result;
+        // Howlness's own tools answer the Copilot CLI through here: stored values and unmistakable credentials stop here.
+        const text = redactText(raw);
         return reply(request.id, {
           content: [...images.map((image) => ({ type: 'image', data: image.data, mimeType: image.mimeType })), { type: 'text', text }],
           isError: isError || /^That did not work:/.test(text),
         });
       } catch (error) {
-        return reply(request.id, { content: [{ type: 'text', text: `That did not work: ${error instanceof Error ? error.message : String(error)}` }], isError: true });
+        return reply(request.id, { content: [{ type: 'text', text: redactText(`That did not work: ${error instanceof Error ? error.message : String(error)}`) }], isError: true });
       }
     }
     default:

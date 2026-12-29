@@ -78,6 +78,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 |---|---|---|---|
 | [0009](0009-secrets-never-in-the-repo.md) | Credentials are OS-encrypted or from the environment and never enter the repo | Accepted | 2026-12-09 |
 | [0010](0010-web-search-hidden-browser-bridge.md) | Web search is a keyless chain through a hidden shell browser, never the user's profile | Accepted | 2026-12-13 |
+| [0081](0081-mask-high-confidence-credentials-at-boundaries.md) | Only unmistakable credentials are masked, locally, at the boundaries howlness controls; discovered values are never stored | Accepted | 2026-12-29 |
 
 ### UI & UX
 

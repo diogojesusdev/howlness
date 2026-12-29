@@ -219,7 +219,7 @@ export class SecretStore {
 /**
  * The store the outbound paths read from. The engine has one (built in main);
  * tests and tools that import the timeline or the event bus on their own get no
- * masking until a store is set, which is the honest default.
+ * stored-value masking until a store is set (credential patterns are masked regardless).
  */
 let active: SecretStore | null = null;
 
@@ -227,29 +227,83 @@ export function setSecretStore(store: SecretStore | null): void {
   active = store;
 }
 
-/** The text with every stored value masked; identity when no store is set. */
+/**
+ * Credentials the user never stored (ADR-0081): only fragments that are unmistakably a credential are masked, with
+ * pure local string work. A discovered value is masked and forgotten; it is never added to the store.
+ */
+const MASK = '***REDACTED***';
+/** Cheap gate: ordinary output has none of these, so none of the patterns below run on it. */
+const TRIGGER = /:\/\/|uthorization|api-key|assword|passwd|pwd|secret|api_?key|token|gh[pousr]_|github_pat_|sk-(?:or|ant|proj)-|PRIVATE KEY/i;
+const URL_CREDENTIAL = /\b((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|rediss?|amqps?|mssql|sqlserver):\/\/[^\s:@/?#'"]*:)([^\s'"/]+)@/gi;
+const AUTH_HEADER = /((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:bearer|basic|token)\s+)([A-Za-z0-9\-._~+/]{8,}=*)/gi;
+const API_KEY_HEADER = /(x-api-key["']?\s*[:=]\s*["']?)([A-Za-z0-9\-._~+/]{8,}=*)/gi;
+const KNOWN_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-or-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,})/g;
+const PRIVATE_KEY = /(-----BEGIN [A-Z ]*PRIVATE KEY-----)[A-Za-z0-9+/=\s\\]{40,}?(-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+const ASSIGNMENT = /(["']?\b(?:password|passwd|pwd|client[_-]?secret|api[_-]?key|access[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"'&;,)}\]]{8,})/gi;
+const PLACEHOLDER = /^(?:[<$%{[*]|\.{2,}|x{3,}$)|changeme|change[-_]me|example|dummy|placeholder|redacted|your[-_]|\*\*\*|^(?:null|undefined|true|false|none|nil|password|secret|token|string|value)$/i;
+
+/** A value that stands for a credential rather than being one: a placeholder, a variable reference, a word or a code expression. */
+function isPlaceholder(value: string): boolean {
+  if (PLACEHOLDER.test(value)) return true;
+  if (/^%[A-Za-z_]\w*%$/.test(value)) return true;
+  return false;
+}
+
+/** For an assignment only: plain words and dotted names (`process.env.DB_PASS`) read as code, not as a secret. */
+const looksLikeCode = (value: string): boolean => /^[A-Za-z_][A-Za-z_.]*$/.test(value) || /[(`]/.test(value);
+
+/** The text with unstored but unmistakable credentials masked; the surrounding output is kept. */
+export function maskCredentials(text: string): string {
+  if (!text || text.length > MAX_SCAN || !TRIGGER.test(text)) return text;
+  let out = text;
+  if (out.includes('://')) {
+    out = out.replace(URL_CREDENTIAL, (match, head: string, password: string) => (password.length < 4 || isPlaceholder(password) ? match : `${head}${MASK}@`));
+  }
+  out = out.replace(AUTH_HEADER, (match, head: string, value: string) => (isPlaceholder(value) ? match : `${head}${MASK}`));
+  out = out.replace(API_KEY_HEADER, (match, head: string, value: string) => (isPlaceholder(value) ? match : `${head}${MASK}`));
+  out = out.replace(KNOWN_TOKEN, MASK);
+  out = out.replace(PRIVATE_KEY, (_match, begin: string, end: string) => `${begin}\n${MASK}\n${end}`);
+  out = out.replace(ASSIGNMENT, (match, head: string, value: string) => (isPlaceholder(value) || looksLikeCode(value) ? match : `${head}${MASK}`));
+  return out;
+}
+
+/** The text with every stored value masked, then every unmistakable credential; no store is needed for the second. */
 export function redactText(text: string): string {
-  return active?.redact(text) ?? text;
+  return maskCredentials(active ? active.redact(text) : text);
 }
 
 /**
  * The same masking over every string inside `value`. Called on the way out to
  * the UI (events and the persisted timeline), so a value a command printed never
  * lands in the chat, in the replay buffer, or in the session timeline on disk.
+ * Untouched branches are returned as they came, so ordinary events cost no copy.
  */
 export function redactValue<T>(value: T): T {
-  if (!active?.hasRedactions()) return value;
   return walk(value, 0) as T;
 }
 
 function walk(value: unknown, depth: number): unknown {
-  if (typeof value === 'string') return value.length > MAX_SCAN ? value : active!.redact(value);
+  if (typeof value === 'string') {
+    if (value.length > MAX_SCAN) return value;
+    return maskCredentials(active ? active.redact(value) : value);
+  }
   if (value === null || typeof value !== 'object' || depth >= 6) return value;
-  if (Array.isArray(value)) return value.map((entry) => walk(entry, depth + 1));
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((entry) => {
+      const masked = walk(entry, depth + 1);
+      if (masked !== entry) changed = true;
+      return masked;
+    });
+    return changed ? next : value;
+  }
   // Only plain objects are walked: a Buffer or a Date would be destroyed by it.
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) out[key] = walk(entry, depth + 1);
-  return out;
+  let out: Record<string, unknown> | null = null;
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    const masked = walk(entry, depth + 1);
+    if (masked !== entry) (out ??= { ...(value as Record<string, unknown>) })[key] = masked;
+  }
+  return out ?? value;
 }

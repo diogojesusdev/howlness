@@ -9092,6 +9092,8 @@ const secretsGuidance = (names: string[], cards = true): string =>
   + 'They are in the environment of your shell commands (`$NAME` in bash, `$env:NAME` in PowerShell). '
   + 'You never see their values and must not try to: never print, echo, log, write to a file or send them anywhere other than '
   + 'the service the user asked you to call. '
+  + 'When output shows `***NAME***` or `***REDACTED***`, a credential was masked and the rest of the output is intact: keep going by passing `$NAME` to the command or request, '
+  + 'or by using an authenticated tool or MCP server, instead of trying to read the value. '
   + (cards
     ? 'If you need a secret that is not in this list, call `ask_user_secret`: the user types it in a card, the engine stores it in this workspace\'s secrets, and you get only the name.'
     : 'If you need a secret that is not in this list, ask the user in your reply which one you need and why: they store it in this workspace\'s secrets.')
