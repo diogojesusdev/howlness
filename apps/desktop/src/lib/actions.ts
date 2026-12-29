@@ -53,6 +53,8 @@ export const ACTIONS = {
   /** Makes something go out to other people. */
   post: { icon: 'send', words: /^(?:Post|Send (?:reply|now)|Publish)\b/, also: ['zap'] /* now, before the turn that is running ends */ },
   ask: { icon: 'messages', words: /^Ask\b/ },
+  /** Gives findings or work to another session to act on. */
+  handoff: { icon: 'handoff', words: /^Hand (?:off|over)\b/ },
   quote: { icon: 'quote', words: /^Quote\b/ },
   /** Starts a side chat: a discardable conversation beside the open session (ADR-0058). */
   'side-chat': { icon: 'message-square-plus', words: /^(?:New|Start)\b.*\bside chat\b/i },

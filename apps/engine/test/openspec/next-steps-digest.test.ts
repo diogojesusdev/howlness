@@ -60,7 +60,7 @@ function scenario() {
     { name: 'acme/desk-api', changedAt: at('11:25'), what: 'commit 9f3c2e1', error: null, dirty: 0 },
   ];
   const checks: CheckState[] = [
-    { name: 'Code Review', icon: '🔍✨', enabled: true, waitText: null, running: null, stages: ['Code quality', 'Code review'], stagesDone: 2,
+    { name: 'Code Review', icon: '🔍✨', enabled: true, waitText: null, running: null,
       run: { kind: 'stale', at: at('11:55'), sessionId: 'cr-1', changedAt: at('12:06'), sources: ['acme/desk-web'] } },
   ];
   const repo = (name: string, over: Partial<ReportRepo>): ReportRepo => ({

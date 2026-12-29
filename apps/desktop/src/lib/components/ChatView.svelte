@@ -78,6 +78,7 @@ import EngineLoading from './EngineLoading.svelte';
 import UsageChip from './UsageChip.svelte';
 import { showsContinue, showsResume } from '../interruptedTurn';
 import ApproachRunCard from './ApproachRunCard.svelte';
+import CheckRunCard from './CheckRunCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
 import ChapterView from './Chapter.svelte';
@@ -2004,6 +2005,8 @@ const kindLabel = $derived(session && !lead && !stage
               onExplain={(why) => store.sendMessage(why, [], [], canSteer ? 'steer' : 'queue')} />
           {:else if item.kind === 'approach-run'}
             <ApproachRunCard {item} />
+          {:else if item.kind === 'check-run'}
+            <CheckRunCard {item} />
           {:else if item.kind === 'next'}
             <NextSteps id={item.id} steps={item.steps} />
           {:else if item.kind === 'links' && !coveredLinks.has(item.id)}

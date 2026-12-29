@@ -2657,10 +2657,26 @@ export class Store {
     await this.api.post(`/api/sessions/${this.sessionId}/abort`, {});
   }
 
+  /** Stops whatever a session is doing, by id: the Checks strip stops a Checks session that is not the one on screen. */
+  async abortSession(sessionId: string): Promise<void> {
+    await this.api.post(`/api/sessions/${sessionId}/abort`, {});
+  }
+
   /** Stops a running native orchestration run (`run_approach`); its card settles as stopped with partial results kept. */
   async stopApproachRun(runId: string): Promise<void> {
     if (!this.sessionId) return;
     await this.api.post(`/api/sessions/${this.sessionId}/approach-runs/${encodeURIComponent(runId)}/stop`, {});
+  }
+
+  /** Stops a running parallel checks run (`run_checks`, ADR-0088); its card settles with what had come back. */
+  async stopCheckRun(runId: string): Promise<void> {
+    if (!this.sessionId) return;
+    await this.api.post(`/api/sessions/${this.sessionId}/check-runs/${encodeURIComponent(runId)}/stop`, {});
+  }
+
+  /** The combined report of a checks run of `sessionId`, and where it is kept, for reading it and handing it off. */
+  async checkRunReport(sessionId: string, runId: string): Promise<{ text: string; where: string }> {
+    return this.api.get<{ text: string; where: string }>(`/api/sessions/${encodeURIComponent(sessionId)}/check-runs/${encodeURIComponent(runId)}/report`);
   }
 
   /** Records the wizard's answers so far without submitting: the agent is still waiting. */

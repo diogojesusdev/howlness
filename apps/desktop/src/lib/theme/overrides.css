@@ -418,7 +418,6 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-checks-row .ws-run-bubble.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }
 .ws-checks-row .ws-run-bubble:hover:not(:disabled) { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 14%, transparent); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 80%, transparent); }
 .ws-checks-row .ws-run-bubble[aria-pressed="true"]:not(:disabled) { background: color-mix(in srgb, var(--primary) 20%, transparent); border-color: transparent; box-shadow: inset 2px 0 0 var(--primary); }
-.ws-check-item.is-queued .ws-run-bubble { border-style: solid; }
 /* Workspace views: icon and name, no box, an amber underline marks the open one. A pane too narrow for the names keeps
    the icons, whose names then show on hover and focus (`data-label`). */
 .hz-tabs { overflow: visible; align-items: stretch; padding: 0 6px; border-bottom-color: var(--hairline); }

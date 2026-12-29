@@ -74,7 +74,8 @@
   --stage-e2e-validation: #cceeaa;
   --stage-code-review: #eeaabc;
   --stage-code-quality: #aaeeb8;
-  --stage-code-review-merged: #d8aaee;
+  --stage-code-security: #ee9f9f;
+  --stage-checks: #d8aaee;
   --stage-sonarqube: #eeb0aa;
   --stage-k8s-env: #eedfaa;
   --stage-runbook: #eeaad4;

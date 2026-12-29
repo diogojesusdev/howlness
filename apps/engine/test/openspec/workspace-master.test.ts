@@ -590,7 +590,6 @@ describe('running checks', () => {
     }, 'chk-code-review');
     const after = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(after.checks.find((check) => check.name === 'Code review')).toMatchObject({ run: { kind: 'fresh' }, result: { status: 'pass', report: 'checks-a.md' } });
-    expect(after.queued).toEqual([]);
     expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
   });
 });

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_STAGE_ICON, isJobStage, isOpenSpecStage, MERGED_CHECK_NAME, OPENSPEC_STAGES, stageActionLabel, stageChipClass, stageClass, stageIconName } from './stageStyle';
+import { FALLBACK_STAGE_ICON, isJobStage, isOpenSpecStage, CHECKS_STAGE_NAME, OPENSPEC_STAGES, stageActionLabel, stageChipClass, stageClass, stageIconName } from './stageStyle';
 
 /** Every stage the app lists: the engine's stages and the extra or shipped ones (checks, environments, runbook, triage). */
 const STAGE_NAMES = [
   'Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality',
-  MERGED_CHECK_NAME, 'SonarQube', 'Local env', 'K8s env', 'Runbook', 'PR triage', 'Summary', 'Sync', 'Archive',
+  'Code security', CHECKS_STAGE_NAME, 'SonarQube', 'Local env', 'K8s env', 'Runbook', 'PR triage', 'Summary', 'Sync', 'Archive',
 ];
 
 describe('stage icons', () => {
@@ -106,11 +106,11 @@ describe('stage colours', () => {
   });
 });
 
-describe('the merged Code Review check and the Code review stage', () => {
-  it('differ by a capital letter only, so the merged check gets its own class and icon', () => {
+describe('the Checks session and the checks it runs', () => {
+  it('each get a class of their own', () => {
     expect(stageClass('Code review')).toBe('stage-code-review');
-    expect(stageClass(MERGED_CHECK_NAME)).not.toBe(stageClass('Code review'));
-    expect(stageIconName(MERGED_CHECK_NAME)).not.toBe(stageIconName('Code review'));
+    expect(stageClass('Code security')).toBe('stage-code-security');
+    expect(stageClass(CHECKS_STAGE_NAME)).toBe('stage-checks');
   });
 });
 

@@ -425,7 +425,7 @@ context in one row, with the built-in and shipped stage prompts under it, option
 with no per-folder or per-library split). The workspace's
 OpenSpec artifacts tab has no Validate / Settings / Memory tools any more; the workspace's own Memories tab is
 unchanged. `GET/PUT /api/openspec/config` carries this app-wide configuration; `GET/PUT /scopes/:id/openspec/settings`
-now only carries the workspace's `stageSettings` and `checkOrder`.
+now only carries the workspace's `stageSettings` and `checkOrder` (stored, unused since ADR-0088).
 
 ### 4.8 API
 
@@ -444,7 +444,7 @@ registered by `features/openspec/index.ts`.
 | POST | `/validate` | `{ change? }` → `ValidationReport` |
 | POST | `/doctor` | `openspec doctor --json` → `OpenSpecDoctorReport` (added in Phase 1 for the Health button) |
 | POST | `/changes/:change/archive` | Quick CLI archive |
-| GET/PUT | `/settings` | Per-scope stage settings and check order (`stageSettings`, `checkOrder`) |
+| GET/PUT | `/settings` | Per-scope stage settings and check order (`stageSettings`, `checkOrder`; the order is unused since ADR-0088) |
 | GET | `/specs/:capability` | A main spec with parsed requirements |
 
 WS event: `{ type: 'openspec.changed', scopeId, change?: string | null, openspec: OpenSpecInfo | null }` (the info
@@ -563,15 +563,19 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   from the overview route, refreshed on `openspec.changed`.
 - **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the Workspace Master button that sat here
   moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its Workspace Master button and gets the strip too.
-- **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
-  Code quality today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
-  stage like the built-in ones. E2E Validation is its own row before the merged pair: it validates the change end to end
-  through the product's UI with the `ui_*` tools (the builtin `ui-check` skill unless the folder has its own e2e skill),
-  runs on the read-only `code-reviewer` preset like Code review, and writes its single report to `{review folder}/e2e.md`,
-  which the check reader shows beside the change (Code review's reader lists the per-repo files and never `e2e.md`). When a folder has both, the strip offers one merged check, **Code Review** (`MERGED_CHECK`),
-  that runs Code quality and then the Code review stage as one operation; it was called "Code review & quality" before,
-  and `canonicalCheckName` still maps that name (saved check orders, older windows) to the new one. Its name differs
-  from the Code review stage by a capital letter only, so match stage names exactly, never case-insensitively, where the merged check can appear. `actionRunState(name, last, codeChanges)` is the legacy tool's: `never` / `fresh` / `stale`
+- **Checks (3.8, `checks.ts`; ADR-0088).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
+  Code quality, Code security today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
+  stage like the built-in ones. Every check is its own chip; the user picks any of them and **Run N checks** starts one
+  **Checks** session (`checker` preset, tagged `{ change, stage: 'Checks', checks }`, titled "Checks · <change>") that calls
+  the native `run_checks` tool once. `run_checks` runs the picked checks side by side as read-only sub-agents (at most
+  `MAX_PARALLEL_CHECKS` = 3 at a time), each reporting its findings by severity, and the app writes one combined report,
+  split by category, to `{review folder}/checks-<stamp>.md`. Every check only reports (Code quality included); fixes go
+  through **Hand off to fix** (on the chat's check-run card and in the check reader), which gives the report to a persona
+  session that judges each finding and fixes the relevant ones. The same tool and the bundled `code-checks` skill work
+  outside OpenSpec, so any session can check a branch, a PR or uncommitted changes. E2E Validation validates the change
+  end to end through the product's UI with the `ui_*` tools (the builtin `ui-check` skill unless the folder has its own
+  e2e skill). The merged **Code Review** check (ADR-0086) is gone: `LEGACY_CHECK_NAMES` maps "Code Review" and
+  "Code review & quality" (saved check orders, older sessions) to Code quality and Code review. `actionRunState(name, last, codeChanges)` is the legacy tool's: `never` / `fresh` / `stale`
   (with `changedAt` and the places that changed) with `CHANGE_SLACK_MS = 5000`. The "last run" is the newest
   *finished* session of the stage (not running, not waiting on the user), archived ones included: archiving a
   finished review does not undo it. It is timed by `SessionSummary.lastTurnEndedAt`, a generic field the core now
@@ -581,13 +585,13 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   `. :(exclude)openspec` (the last commit on the current branch that touched code) and the mtime of every file
   `git status --porcelain -z --untracked-files=all` lists outside `openspec/` (a deleted file counts by its
   folder's mtime). A folder that is not a git repo reports why and its checks never go stale. Routes:
-  `GET /changes/:change/checks` → `ChecksReport { checks, order, code, queued }`,
-  `POST /changes/:change/checks { names }` → `ChecksRunResult { started, queued, refused }`; the order is a
-  per-scope setting (`checkOrder`, through `PUT /settings`). The checks never run side by side (one can change the
-  code another reads, which would leave the first one out of date): a run starts the first check and queues the
-  rest, and the next one starts when the previous one's turn ends `done` (from `run.end`); a failed or stopped one
-  drops the rest. While a check runs or waits in the queue, no other check can start (`actionClashes`, 409). The
-  strip shows "running" and "queued #n" next to the chips. The queue is in memory: an engine restart drops it.
+  `GET /changes/:change/checks` → `ChecksReport { checks, order, code }`,
+  `POST /changes/:change/checks { names, notes? }` → `ChecksRunResult { started, refused }` (`started` holds the one
+  Checks session). A check counts as run from a finished `run_checks` record (its status, counts and the report it
+  went into) or from a finished session of its own stage; a finished Checks session alone does not make a check fresh.
+  A check that is already running refuses to start again (`actionClashes`, 409). The checks run side by side because
+  none of them changes the code any more. `checkOrder` (through `PUT /settings`) is still stored but orders nothing.
+  `GET /api/sessions/:id/check-runs/:runId/report` returns a run's combined report for the check-run card.
   The strip polls every 8 s while visible, because code can
   change without anything under `openspec/` moving. Phase 4.1 adds target repos as more `CodeChange` sources
   through `RunnerDeps.codeChanges`.

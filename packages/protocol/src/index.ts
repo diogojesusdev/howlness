@@ -558,13 +558,6 @@ export interface CheckState {
   name: string;
   icon: string | null;
   run: CheckRun;
-  /**
-   * Engines before ADR-0088 ran Code quality and Code review as one merged check: the stage names it ran, in order.
-   * Kept for an older engine's answer; current engines show each check on its own row.
-   */
-  stages?: string[];
-  /** How many of `stages` have finished in its current or last run. */
-  stagesDone?: number;
   /** What its last run found (ADR-0088), when it ran in a Checks run: status and counts by severity, and the combined report file in the review folder. */
   result?: { status: import('./checks.js').CheckStatus; counts: import('./checks.js').CheckCounts; report?: string | null } | null;
   enabled: boolean;
@@ -910,13 +903,11 @@ export interface ChecksReport {
   checks: CheckState[];
   order: string[];
   code: CodeChange[];
-  /** Always empty since ADR-0088: the picked checks run side by side in one Checks session, nothing waits. */
-  queued: string[];
 }
 
 export interface ChecksRunResult {
+  /** The one Checks session that runs the picked checks side by side (ADR-0088), or nothing when every check was refused. */
   started: SessionSummary[];
-  queued: string[];
   refused: Array<{ name: string; reason: string }>;
 }
 

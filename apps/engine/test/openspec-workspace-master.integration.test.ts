@@ -13,7 +13,8 @@ import { removeTempDir } from './helpers/tmp.js';
  * PI sessions through the tool-host contributor, a change's Change Master
  * starts stages with openspec_run_stage (the mock scripts the call), a closed
  * gate comes back as the tool result, the Change Master hears when its child
- * finishes, and a commit after a finished Code review makes it stale.
+ * finishes, a check runs in a Checks session through run_checks (ADR-0088), and
+ * a commit after a finished Code review makes it stale.
  */
 let harness: Harness;
 let store = '';
@@ -108,17 +109,19 @@ describe('OpenSpec orchestration (engine)', () => {
       text: `Run a code review. ${call('openspec_run_stage', { stage: 'Code review', name: 'Code review: first pass', notes: 'Focus on the reset flow.' })}`,
     });
     const result = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
-    expect(result.resultText).toMatch(/^Started Code review for harden-auth as session \S+\./);
+    // A check starts as a Checks session (ADR-0088): one read-only session that runs the picked checks side by side.
+    expect(result.resultText).toMatch(/^Started a Checks session for harden-auth \(session \S+\) running Code review in parallel\./);
 
-    const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Code review') ?? null);
-    expect(child).toMatchObject({ title: 'Code review · harden-auth', launchedBy: workspaceMaster, presetId: 'code-reviewer' });
+    const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Checks') ?? null);
+    expect(child).toMatchObject({ title: 'Checks · harden-auth', launchedBy: workspaceMaster, presetId: 'checker', openspec: { change: 'harden-auth', stage: 'Checks', checks: ['Code review'] } });
     const prompt = await waitForItem(harness, child.id, (item) => item.kind === 'user');
-    expect(prompt.text).toMatch(/Notes from the Change Master:\nFocus on the reset flow\.$/);
+    expect(prompt.text).toContain('Call run_checks once with checks ["code-review"] and change "harden-auth"');
+    expect(prompt.text).toMatch(/\n\nNotes from the Change Master:\nFocus on the reset flow\.$/);
 
     // The child finishes its turn: the Workspace Master gets its last message and the change's state.
-    const report = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
-    expect(report.text).toContain(`"Code review · harden-auth" (\`${child.id}\`) of change harden-auth finished its turn.`);
-    expect(report.sender).toMatchObject({ sessionId: child.id, title: 'Code review · harden-auth' });
+    const report = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'user' && /^howlness: The Checks session/.test(item.text ?? ''), 60_000);
+    expect(report.text).toContain(`"Checks · harden-auth" (\`${child.id}\`) of change harden-auth finished its turn.`);
+    expect(report.sender).toMatchObject({ sessionId: child.id, title: 'Checks · harden-auth' });
     expect(report.text).toContain('## OpenSpec change `harden-auth`');
     expect((report as TimelineLike & { from?: string }).from).toBe('app');
 
@@ -134,7 +137,7 @@ describe('OpenSpec orchestration (engine)', () => {
     });
     expect(saved.find((item) => item.id === child.id)).not.toHaveProperty('title');
     expect(saved.find((item) => item.id === workspaceMaster)).toHaveProperty('title', 'Change Master · harden-auth');
-    expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Code review · harden-auth');
+    expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Checks · harden-auth');
   }, 120_000);
 
   it('tags a session its Change Master starts with the change and no stage, and gives it the emoji it asked for', async () => {
@@ -196,26 +199,33 @@ describe('OpenSpec orchestration (engine)', () => {
   }, 120_000);
 
   it('reports a finished Code review as fresh, then stale once the code is committed again', async () => {
+    // The Checks session runs the check: a read-only sub-agent answers, and the run record plus the combined report land.
+    const checks = (await sessionsOf('harden-auth')).find((item) => item.openspec?.stage === 'Checks')!;
+    await harness.api('POST', `/api/sessions/${checks.id}/message`, { text: call('run_checks', { checks: ['code-review'] }) });
+    const ran = await waitForItem(harness, checks.id, (item) => item.kind === 'tool' && item.name === 'run_checks' && item.resultText !== undefined, 60_000);
+    expect(ran.resultText).toContain('Code review');
     const fresh = await harness.waitFor(async () => {
       const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-      // One row for both code stages: a review that ran on its own is the unit, until a merged run records one.
-      const review = report.checks.find((check) => !!check.stages);
+      const review = report.checks.find((check) => check.name === 'Code review');
       return review?.run.kind === 'fresh' && !review.running ? report : null;
     }, 60_000);
     expect(fresh.code[0]).toMatchObject({ changedAt: '2026-01-01T00:00:00.000Z', error: null });
-    expect(fresh.checks.find((check) => !!check.stages)?.stagesDone).toBe(1);
+    const result = fresh.checks.find((check) => check.name === 'Code review')!.result;
+    expect(result?.report).toMatch(/^checks-\d{8}-\d{4}(?:-\d+)?\.md$/);
+    const { text } = await harness.api<{ text: string }>('GET', `${base()}/changes/harden-auth/reviews/${result!.report}`);
+    expect(text).toContain('Code review');
 
     // Ticking a task is not code: it stays fresh.
     fs.appendFileSync(path.join(store, 'openspec/changes/harden-auth/tasks.md'), '- [ ] 9.9 later\n');
     const ticked = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    expect(ticked.checks.find((check) => !!check.stages)?.run.kind).toBe('fresh');
+    expect(ticked.checks.find((check) => check.name === 'Code review')?.run.kind).toBe('fresh');
 
     fs.writeFileSync(path.join(store, 'src', 'auth.ts'), 'export const login = () => false;\n');
     const seconds = Math.floor(Date.now() / 1000) + 60;
     git(['add', 'src'], `@${seconds} +0000`);
     git(['commit', '-q', '-m', 'fix'], `@${seconds} +0000`);
     const stale = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    const review = stale.checks.find((check) => !!check.stages)!;
+    const review = stale.checks.find((check) => check.name === 'Code review')!;
     expect(review.run.kind).toBe('stale');
     expect(review.run.kind === 'stale' && Date.parse(review.run.changedAt)).toBe(seconds * 1000);
     expect(stale.code[0]!.what).toMatch(/^commit /);
@@ -268,7 +278,7 @@ describe('OpenSpec orchestration (engine)', () => {
   }, 90_000);
 
   it('removes legacy titles when loading the index without changing stored chat', async () => {
-    const stage = (await sessionsOf('harden-auth')).find((item) => item.openspec?.stage === 'Code review')!;
+    const stage = (await sessionsOf('harden-auth')).find((item) => item.openspec?.stage === 'Checks')!;
     const ordinary = await harness.api<SessionSummary>('POST', `/api/scopes/${storeScope.id}/sessions`, { prompt: 'Keep this chat.', title: 'Ordinary title' });
     const chat = async () => (await harness.api<{ items: TimelineLike[] }>('GET', `/api/sessions/${stage.id}/chat`)).items;
     await waitForItem(harness, stage.id, (item) => item.kind === 'assistant');
@@ -289,7 +299,7 @@ describe('OpenSpec orchestration (engine)', () => {
     // wait for it instead of resuming on the previous engine's mock provider URL.
     harness = await startEngine(await freePort(), { workspace, dataDir, env: { HOWLNESS_MODELS_BOOT_DELAY_MS: '3000' } });
 
-    expect((await sessionsOf('harden-auth')).find((item) => item.id === stage.id)?.title).toBe('Code review · harden-auth');
+    expect((await sessionsOf('harden-auth')).find((item) => item.id === stage.id)?.title).toBe('Checks · harden-auth');
     const migrated = await harness.waitFor(async () => {
       const written = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof records;
       return written.find((item) => item.id === stage.id)?.title === undefined ? written : null;

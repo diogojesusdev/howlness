@@ -29,7 +29,7 @@ const detail = (name = 'desk-booking'): ChangeDetail => ({
   actions: [], next: null, sessions: [], activity: [],
 } as unknown as ChangeDetail);
 
-const checks = (): ChecksReport => ({ change: 'desk-booking', checks: [], order: [], code: [], queued: [] });
+const checks = (): ChecksReport => ({ change: 'desk-booking', checks: [], order: [], code: [] });
 
 const report = (name = 'desk-booking'): ChangeReport => ({
   change: name,

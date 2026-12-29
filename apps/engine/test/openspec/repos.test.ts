@@ -713,6 +713,9 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
     expect(detail.actions.find((action) => action.name === 'Review')?.waitText).not.toBe(NO_REPOS_PICKED);
     await expect(runner.start(storeScope, store, readSchema(store), 'harden-auth', 'Apply'))
       .rejects.toMatchObject({ status: 409, message: `Apply cannot start yet: ${NO_REPOS_PICKED}` });
+    // The Checks strip greys out the same code checks, with the same reason, instead of offering a run it would refuse.
+    const report = await runner.checks(storeScope, store, readSchema(store), 'harden-auth');
+    expect(report.checks.find((check) => check.name === 'Code review')).toMatchObject({ enabled: false, waitText: NO_REPOS_PICKED });
     // A plain OpenSpec root has its own folder: nothing to pick.
     const plain = folderScope('f-plain', store, { openspec: { root: store, storeId: null, schema: 'tdd-workflow', activeChanges: 2, cli: null } });
     const own = buildRunner(new TargetRepos({

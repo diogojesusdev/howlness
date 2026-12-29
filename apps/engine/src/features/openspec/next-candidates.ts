@@ -189,7 +189,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   // With no task done there is no code of this change to check yet: a check that never ran is not due.
   const codeStarted = !tasks || tasks.total === 0 || tasks.done > 0;
   for (const check of checks) {
-    if (!check.enabled || check.running || own(check.name) || (check.stages ?? []).some(own)) continue;
+    if (!check.enabled || check.running || own(check.name)) continue;
     if (check.run.kind === 'stale') add(checkAction(check.name), `Run ${check.name}`, `The code changed after ${check.name} last ran.`, S.staleCheck + checkBoost);
     else if (check.run.kind === 'never' && codeStarted) add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
   }

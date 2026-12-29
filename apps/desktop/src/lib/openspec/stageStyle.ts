@@ -15,11 +15,11 @@ const ACTION_LABELS: Record<string, string> = { Summary: 'Generate Human Summary
 
 export const stageActionLabel = (name: string): string => ACTION_LABELS[name] ?? name;
 
-/** The merged check of Code quality + Code review (`MERGED_CHECK` in the engine's stages.ts). It differs from the Code review stage by capital letter only. */
-export const MERGED_CHECK_NAME = 'Code Review';
+/** The session that runs the picked checks side by side (`CHECKS_STAGE` in the engine's stages.ts, ADR-0088). */
+export const CHECKS_STAGE_NAME = 'Checks';
 
-/** `Code review` → `stage-code-review`; the merged check gets its own class so it never takes the Code review stage's colours. */
-export const stageClass = (name: string): string => (name === MERGED_CHECK_NAME ? 'stage-code-review-merged' : `stage-${name.toLowerCase().replace(/\s+/g, '-')}`);
+/** `Code review` → `stage-code-review`. */
+export const stageClass = (name: string): string => `stage-${name.toLowerCase().replace(/\s+/g, '-')}`;
 
 /**
  * The official OpenSpec stages: the ones the OpenSpec CLI itself runs (in the engine's STAGES these are the defs whose
@@ -46,8 +46,9 @@ export const STAGE_ICONS: Record<string, IconName> = {
   'E2E Validation': 'flask',
   'Code review': 'scan-search',
   'Code quality': 'wrench',
-  /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the quality fixer, then the verdict. */
-  [MERGED_CHECK_NAME]: 'shield-check',
+  'Code security': 'shield-alert',
+  /** The session that runs the picked checks in parallel and writes their combined report. */
+  [CHECKS_STAGE_NAME]: 'shield-check',
   SonarQube: 'activity',
   'Local env': 'laptop',
   'K8s env': 'globe',
@@ -69,7 +70,7 @@ export const stageIconName = (name: string | null | undefined): IconName | null 
  * PR, a review, a report), so the list shows it as one line instead of a
  * conversation to follow.
  */
-export const JOB_STAGES = ['Open PR', 'E2E Validation', 'Code review', 'Code quality', 'SonarQube', 'Local env'];
+export const JOB_STAGES = ['Open PR', 'E2E Validation', 'Code review', 'Code quality', 'Code security', CHECKS_STAGE_NAME, 'SonarQube', 'Local env'];
 export const isJobStage = (stage: string | null | undefined): boolean => !!stage && JOB_STAGES.includes(stage);
 
 /** 1 → `1st`, 12 → `12th`, 23 → `23rd`. */

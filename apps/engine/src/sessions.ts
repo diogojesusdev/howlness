@@ -8688,6 +8688,32 @@ export class SessionHost {
     return true;
   }
 
+  /**
+   * The combined report of a finished checks run, for the hand-off to a persona session (ADR-0088): the Workspace
+   * artifact it was published as, or the file it was written to (an OpenSpec change's review folder).
+   */
+  checkRunReport(sessionId: string, runId: string): { text: string; where: string } {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const item = this.#timeline.list(record.id).find((entry) => entry.kind === 'check-run' && entry.runId === runId) as CheckRunItem | undefined;
+    if (!item) throw fail('no checks run with that id', 404);
+    const report = item.report;
+    if (report?.artifactId) {
+      this.migrateArtifacts(record.scopeId);
+      const read = this.#artifacts.read(record.scopeId, report.artifactId);
+      if (read.missing || read.binary) throw fail('the report artifact is missing', 404);
+      return { text: read.content, where: `artifact "${read.artifact.title}" (howlness:artifact/${read.artifact.id})` };
+    }
+    if (report?.path) {
+      try {
+        return { text: fs.readFileSync(report.path, 'utf8'), where: report.path };
+      } catch {
+        throw fail('the report file is missing', 404);
+      }
+    }
+    throw fail('this checks run kept no report', 404);
+  }
+
   // ---------- other sessions ----------
 
   async #digest(record: SessionRecord): Promise<string> {

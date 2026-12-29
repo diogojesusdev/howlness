@@ -87,8 +87,6 @@
 .ws-action-bubble.run-stale .ws-run-badge { color: #ffc766; }
 .ws-action-bubble.run-never { border-style: dotted; }
 .ws-action-bubble.run-never .ws-run-badge { color: var(--faint); }
-/* The merged check's two stages: a quiet 1/2 in the bubble, its order on hover. */
-.ws-check-steps { margin-left: 6px; font: var(--type-micro) var(--mono); color: var(--faint); }
 .ws-action-bubble:disabled .ws-run-badge { opacity: .6; }
 .ws-action-bubble:disabled, .ws-action-bubble:disabled:hover, .ws-action-bubble:disabled[aria-pressed="true"] { opacity: .38; cursor: not-allowed; border-color: color-mix(in srgb, var(--neutral) 24%, transparent); background: color-mix(in srgb, var(--neutral) 4%, transparent); color: var(--faint); }
 .ws-tool-bubble { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
@@ -247,7 +245,8 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .stage-e2e-validation { --stage: var(--stage-e2e-validation); }
 .stage-code-review { --stage: var(--stage-code-review); }
 .stage-code-quality { --stage: var(--stage-code-quality); }
-.stage-code-review-merged { --stage: var(--stage-code-review-merged); }
+.stage-code-security { --stage: var(--stage-code-security); }
+.stage-checks { --stage: var(--stage-checks); }
 .stage-sonarqube { --stage: var(--stage-sonarqube); }
 .stage-local-env { --stage: var(--stage-env); }
 .stage-k8s-env { --stage: var(--stage-k8s-env); }
@@ -259,7 +258,7 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-run-bubble { padding: 1px 10px; font-weight: 600; color: var(--stage, var(--stage-custom)); background: transparent; border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); }
 .ws-run-bubble.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }
 .ws-run-bubble span[aria-hidden] { font-size: var(--type-micro); }
-.ws-run-bubble.stage-e2e-validation span[aria-hidden], .ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: var(--type-hint); }
+.ws-run-bubble.stage-e2e-validation span[aria-hidden], .ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-code-security span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: var(--type-hint); }
 .ws-tool-bubble { border-radius: 0; }
 /* ACTIONS: one-off jobs around the change. Pill-shaped with a colored base line, so they differ from the square RUN bubbles (filled, ▶) and the dashed SETUP bubbles */
 .ws-act-bubble { border-radius: 999px; padding: 1px 12px; font-weight: 600; border-style: solid; border-width: 1px 1px 2px; background: transparent; }
@@ -291,18 +290,12 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-checks-body { display: grid; gap: 6px; min-width: 0; justify-items: start; }
 .ws-checks-list { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .ws-check-item { display: inline-flex; align-items: center; gap: 4px; }
-.ws-check-move { display: inline-flex; gap: 2px; }
 .ws-check-cancel { display: inline-flex; align-items: center; gap: 4px; }
-.ws-check-cancel-btn { padding: 0 6px; }
-.ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
-.ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: var(--type-micro); }
 .ws-checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Every button of the row is one md-height, one-size target: Run and Clear alike. */
 .ws-checks-actions .ws-btn-small, .ws-checks-actions .ws-btn-tiny { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: var(--type-hint); }
 .ws-check-state { padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: var(--type-micro); font-weight: 700; line-height: 16px; white-space: nowrap; }
 .ws-check-state.is-now { color: var(--bg); border-color: var(--primary); background: var(--primary); }
-.ws-check-state.is-wait { color: var(--muted); border-style: dashed; }
-.ws-check-item.is-queued .ws-run-bubble { opacity: .6; border-style: dashed; }
 /* A quiet outline in the accent colour, not a solid block: the strip's ticks are the loud part. */
 .ws-btn-small.ws-checks-go { padding: 0 10px; font-weight: 500; color: var(--accent); background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .ws-btn-small.ws-checks-go:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 24%, transparent); color: var(--accent); }

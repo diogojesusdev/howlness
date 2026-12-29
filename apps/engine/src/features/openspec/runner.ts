@@ -149,7 +149,8 @@ export function checksSessionPrompt(change: string, names: string[], notes = '')
     'When it returns, answer with a short summary by category: one line per check with its status and how many high, medium and low findings it has, '
     + 'then the high findings in a line each, and where the report is. Do not fix anything, and do not redo a check yourself.',
     'End by saying the report can be handed to a persona session (the run card\'s "Hand off to fix") that judges each finding and fixes the relevant ones.',
-    ...(notes ? ['', 'Notes:', notes] : []),
+    // Notes from openspec_run_stage already carry their own heading ("Notes from the Change Master:").
+    ...(notes ? ['', ...(/^[^\n]*:\n/.test(notes) ? [] : ['Notes:']), notes] : []),
   ].join('\n');
 }
 
@@ -683,15 +684,20 @@ export class StageRunner {
     const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root, files) : [];
     const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
     const records = change.step >= 3 ? readRuns(this.reviewFolder(scope.id, files.name)) : [];
+    // A check that works on code waits for the change's repos like its stage does, so the strip never offers a run it would refuse.
+    const needs = this.#needsRepos(scope, files.name);
+    const checks = checkStates(change, sessions, changes, names, stages, records).map((check) => {
+      const stage = stages.find((item) => item.name === check.name);
+      return needs && check.enabled && stage && stageNeedsRepos(stage) ? { ...check, enabled: false, waitText: needs } : check;
+    });
     return {
       change: files.name,
-      checks: checkStates(change, sessions, changes, names, stages, records),
+      checks,
       order: names,
       code: code.map((place) => ({
         name: place.name, changedAt: place.changedAt, what: place.what, error: place.error,
         branch: place.branch ?? null, commit: place.commit ?? null, dirty: place.dirty ?? 0, dirtyFiles: place.dirtyFiles ?? [],
       })),
-      queued: [],
     };
   }
 
@@ -716,7 +722,7 @@ export class StageRunner {
     const listed = Array.isArray(input.names) ? input.names : typeof input.names === 'string' ? input.names.split(',') : [];
     const wanted = expandCheckNames(listed.filter((name): name is string => typeof name === 'string').map((name) => name.trim()).filter(Boolean))
       .map((name) => checks.find((check) => check === name || checkIdOf(check) === checkIdOf(name)) ?? name);
-    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
+    const result: ChecksRunResult = { started: [], refused: [] };
     const names: string[] = [];
     for (const name of [...new Set(wanted)]) {
       const stage = checks.includes(name) ? stageByName(name, stages) : null;

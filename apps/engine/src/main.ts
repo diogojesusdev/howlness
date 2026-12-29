@@ -1195,6 +1195,8 @@ async function main(): Promise<void> {
       if (!sessions.stopCheckRun(params.id!, params.runId!)) throw new HttpError(404, 'no running checks run with that id');
       return { ok: true };
     })
+    // The combined report of a checks run, for the hand-off to a persona session.
+    .get('/api/sessions/:id/check-runs/:runId/report', ({ params }) => sessions.checkRunReport(params.id!, params.runId!))
     .post('/api/sessions/:id/abort', async ({ params }) => {
       await sessions.abort(params.id);
       return { ok: true };

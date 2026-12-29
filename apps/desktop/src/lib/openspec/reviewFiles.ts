@@ -118,6 +118,8 @@ export function groupReviews(entries: ReviewEntry[]): ReviewGroup[] {
 
 /** `e2e.md`: the single document an E2E Validation run writes (Code review writes one per repo instead). */
 export const E2E_FILE = /^e2e(?:-validation)?\.md$/i;
+/** A combined report of a Checks run (ADR-0088): every check's part in one file, read by the check's own section. */
+export const CHECKS_FILE = /^checks-\d{8}-\d{4}(?:-\d+)?\.md$/i;
 
 /** A finished review file lands a little after its session's last turn; this is how late still counts as that session's. */
 const WRITE_SLACK_MS = 60_000;

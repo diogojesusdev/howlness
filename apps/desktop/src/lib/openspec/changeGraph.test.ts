@@ -238,7 +238,7 @@ describe('changeGraph', () => {
   it('nests the code checks in Apply, each with its own state and the action that runs it', () => {
     const check = (name: string, run: CheckState['run'], overrides: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...overrides });
     const checks: ChecksReport = {
-      change: 'desk-412', order: [], code: [], queued: [],
+      change: 'desk-412', order: [], code: [],
       checks: [
         check('Code Review', { kind: 'fresh', at: '2026-12-03T00:00:00Z', sessionId: 'c1' }),
         check('SonarQube', { kind: 'stale', at: '2026-12-03T00:00:00Z', sessionId: 'c2', changedAt: '2026-12-04T00:00:00Z', sources: ['desk-api'] }),
@@ -267,7 +267,7 @@ describe('changeGraph', () => {
   });
   it('marks code checks that need attention on Apply at rest, including not run and out of date', () => {
     const check = (name: string, run: CheckState['run'], overrides: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...overrides });
-    const checks = (...list: CheckState[]): ChecksReport => ({ change: 'desk-412', order: [], code: [], queued: [], checks: list });
+    const checks = (...list: CheckState[]): ChecksReport => ({ change: 'desk-412', order: [], code: [], checks: list });
     const applyWith = (report: ChecksReport) => applyOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks: report }));
     const never = check('Code Review', { kind: 'never' });
     const stale = check('SonarQube', { kind: 'stale', at: '2026-12-03T00:00:00Z', sessionId: 's1', changedAt: '2026-12-04T00:00:00Z', sources: ['a'] });
@@ -294,7 +294,7 @@ describe('changeGraph', () => {
     const check: CheckState = { name: 'Code Review', icon: null, run: { kind: 'never' }, enabled: true, waitText: null, running: { sessionId: 'c1', state: 'running' } };
     const apply = applyOf(changeGraph({
       detail: detail(), repos: repos(target('a')),
-      checks: { change: 'desk-412', order: [], code: [], queued: [], checks: [check] },
+      checks: { change: 'desk-412', order: [], code: [], checks: [check] },
     }));
     expect(apply.running).toBe(true);
     expect(apply.badge).toMatchObject({ text: '●1', tone: 'accent' });

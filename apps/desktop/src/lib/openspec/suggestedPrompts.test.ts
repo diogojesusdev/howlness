@@ -95,7 +95,6 @@ function makeChecks(kinds: Array<{ name: string; kind: 'never' | 'stale' | 'fres
     change: 'desk-201',
     order: kinds.map((item) => item.name),
     code: [],
-    queued: [],
     checks: kinds.map((item) => ({
       name: item.name,
       icon: '🔍',

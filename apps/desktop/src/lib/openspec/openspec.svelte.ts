@@ -15,7 +15,6 @@ import type {
   OpenSpecOverview,
   OpenSpecPrs,
   OpenSpecSaveResult,
-  OpenSpecScopeSettings,
   OpenSpecSettingsPayload,
   OpenSpecStageChoice,
   OpenSpecUpdateCheck,
@@ -71,8 +70,8 @@ export async function startStage(scopeId: string, change: string, stage: string,
 }
 
 /**
- * Starts what the Next button stands for: its stage, or the code checks it names (the ones that can start now),
- * one after another as the Checks strip runs them. Throws with the engine's reason when nothing can start.
+ * Starts what the Next button stands for: its stage, or the code checks it names (the ones that can start now), in
+ * one Checks session that runs them in parallel, as the Checks strip does. Throws with the engine's reason when nothing can start.
  */
 export async function startNext(scopeId: string, detail: ChangeDetail): Promise<void> {
   const next = detail.next;
@@ -82,15 +81,12 @@ export async function startNext(scopeId: string, detail: ChangeDetail): Promise<
     await openStageDraft(scopeId, detail.id, next.name);
     return;
   }
-  // A check may have no stage button of its own (the merged Code quality + Code review run): it can start when the
-  // engine says so, which is what its check row is.
   await startChecks(scopeId, detail, next.checks);
 }
 
 /**
- * Runs the named code checks that can start now and lands on the first session, as the Checks strip's Run does. A
- * check with a stage button of its own starts only when that button would; one without (the merged Code quality +
- * Code review run) starts when the engine says so.
+ * Runs the named code checks that can start now in one Checks session and lands on it, as the Checks strip's Run does.
+ * A check with a stage button of its own starts only when that button would; one without starts when the engine says so.
  */
 export async function startChecks(scopeId: string, detail: ChangeDetail, checks: string[]): Promise<void> {
   const names = checks.filter((name) => {
@@ -256,14 +252,9 @@ class CheckNames {
 }
 export const checkNames = new CheckNames();
 
-/** Starts the picked checks, side by side or one after another. */
-export async function runChecks(scopeId: string, change: string, names: string[]): Promise<ChecksRunResult> {
-  return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names });
-}
-
-/** Saves the check order and run mode of a scope. */
-export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: string[] }): Promise<OpenSpecScopeSettings> {
-  return (await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, prefs)).scope;
+/** Starts the picked checks in one Checks session that runs them in parallel and writes one combined report (ADR-0088). */
+export async function runChecks(scopeId: string, change: string, names: string[], notes?: string): Promise<ChecksRunResult> {
+  return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names, ...(notes?.trim() ? { notes: notes.trim() } : {}) });
 }
 
 /** The questions, decisions and corrections of a change. */

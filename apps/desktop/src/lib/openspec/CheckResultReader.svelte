@@ -2,7 +2,7 @@
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import Dialog from '../ui/Dialog.svelte';
-import type { ChangeReviewDoc, ChangeReviewText, ChatPayload, CheckState, ReviewCodeState } from '@howlness/protocol';
+import { checkIdOf, parseCombinedReport, sectionsToFix, type ChangeReviewDoc, type ChatPayload, type CheckState, type CombinedReport, type ReviewCodeState } from '@howlness/protocol';
 import { api } from '../api';
 import { checkAnswerQuote, checkSelectionQuote, checkWholeQuote } from '../checkQuote';
 import { store } from '../store.svelte';
@@ -11,15 +11,17 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack } from 'svelte';
 import { fetchChangeReviews, fetchReviewText } from './envApi';
-import { E2E_FILE, groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
+import { CHECKS_FILE, E2E_FILE, groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
+import ChecksHandoffDialog from '../components/ChecksHandoffDialog.svelte';
 
 /**
  * What a finished check produced, read beside the change instead of opening its session: a reporting check's Markdown
  * (Code review writes one file per repo and E2E Validation its `e2e.md`, in the change's review folder; when it wrote
  * several the reader lists them and shows the picked one), or the check session's own answer for a check that writes no
- * file (Code quality, SonarQube). Either source can be quoted — a selected range or the whole thing — into the composer.
+ * file (Code quality, SonarQube). A check that ran in a Checks session (ADR-0088) shows its own section of the combined
+ * report (`checks-*.md`), the whole report a click away, and hands its findings to a persona session that fixes them. Either source can be quoted — a selected range or the whole thing — into the composer.
  *
  * A new component rather than an existing reader: `ArtifactViewer` is bound to one artifact (its etag, editing,
  * preview URLs) and `FileSnippet`/`FileDiff` read files of the workspace, while these live outside it in the change's
@@ -48,13 +50,24 @@ let loading = $state(true);
 let failure = $state<string | null>(null);
 /** A check that wrote no file: its session's answer. */
 let answer = $state('');
+/** A check that ran in a Checks session: the combined report it is part of, its file name, and the review folder. */
+let combined = $state<CombinedReport | null>(null);
+let combinedName = $state('');
+let folder = $state('');
+/** The combined report shown whole, instead of only this check's section. */
+let whole = $state(false);
+let handingOff = $state(false);
+const section = $derived(combined?.sections.find((item) => item.id === checkIdOf(check.name) || item.name.toLowerCase() === check.name.toLowerCase()) ?? null);
+/** What the body shows of a combined report: this check's section, or the whole file. */
+const combinedText = $derived(combined && section && !whole ? section.body : text);
+const fixable = $derived(combined ? sectionsToFix(combined) : []);
 /**
  * The checks that write documents into the change's review folder: Code review (one file per repo) and E2E Validation
  * (`e2e.md`); every other check leaves its session's answer. Matched on the stage's name (the engine's stage id).
  */
 const usesReviewFiles = $derived(/review|e2e/i.test(check.name));
 /** E2E Validation reads its own `e2e.md`; a review reads the per-repo files and never that report. */
-const isOwnFile = (file: ChangeReviewDoc): boolean => (/e2e/i.test(check.name) ? E2E_FILE.test(file.name) : !E2E_FILE.test(file.name));
+const isOwnFile = (file: ChangeReviewDoc): boolean => !CHECKS_FILE.test(file.name) && (/e2e/i.test(check.name) ? E2E_FILE.test(file.name) : !E2E_FILE.test(file.name));
 let selection = $state('');
 let body = $state<HTMLElement | null>(null);
 let navEl = $state<HTMLElement | null>(null);
@@ -101,6 +114,18 @@ async function load(background = false): Promise<void> {
     failure = null;
   }
   try {
+    const report = check.result?.report;
+    if (report) {
+      const [listing, result] = await Promise.all([fetchChangeReviews(scopeId, change), fetchReviewText(scopeId, change, report)]);
+      if (mine !== seq) return;
+      folder = listing.folder;
+      combinedName = report;
+      if (result.text !== text) {
+        text = result.text;
+        combined = parseCombinedReport(result.text);
+      }
+      return;
+    }
     if (!usesReviewFiles) {
       const next = await fetchAnswer();
       if (mine !== seq) return;
@@ -214,12 +239,16 @@ function quote(all: string): void {
 }
 
 function quoteWhole(): void {
-  quote(picked ? checkWholeQuote(check.name, picked.name, text) : checkAnswerQuote(check.name, answer));
+  if (combinedName) quote(checkWholeQuote(check.name, combinedName, combinedText));
+  else quote(picked ? checkWholeQuote(check.name, picked.name, text) : checkAnswerQuote(check.name, answer));
 }
 
 function quoteSelection(): void {
-  quote(checkSelectionQuote(check.name, picked?.name ?? '', selection));
+  quote(checkSelectionQuote(check.name, picked?.name ?? combinedName, selection));
 }
+
+/** Where the combined report lives on disk, for the session the findings go to. */
+const combinedPath = $derived(combinedName && folder ? `${folder}${folder.includes('\\') ? '\\' : '/'}${combinedName}` : combinedName);
 
 /** Moves to a newer (-1) or older (+1) review; `focus` keeps the keyboard on the chip it lands on. */
 function step(by: number, focus = false): void {
@@ -300,7 +329,10 @@ function onKeydown(event: KeyboardEvent): void {
           <Chip title={`A newer review of ${currentGroup.title} replaced this one`}>replaced</Chip>
         {/if}
         <IconButton quiet size="sm" action="copy" label={`Copy the file name (${picked.name})`} onclick={copyName} />
-      {:else}
+      {:else if combinedName}
+        <span class="crr-meta" data-tip={combinedPath}><strong>{whole || !section ? 'Combined report' : 'Its part of the combined report'}</strong><span class="ws-faint">&nbsp;·&nbsp;{combinedName}</span></span>
+        <IconButton quiet size="sm" action="copy" label={`Copy the file name (${combinedName})`} onclick={() => void navigator.clipboard?.writeText(combinedName).then(() => store.toast('info', 'File name copied'))} />
+      {:else if !loading && !check.result?.report}
         <span class="ws-faint small">its session's answer: this check wrote no file</span>
       {/if}
     </div>
@@ -352,6 +384,9 @@ function onKeydown(event: KeyboardEvent): void {
           <Loading what="the result" />
         {:else if failure}
           <p class="banner banner-error">{failure}</p>
+        {:else if combinedName}
+          <!-- github: the report's marker comments and its <details> block render as HTML, not as source. -->
+          <Markdown github text={combinedText} />
         {:else if picked}
           <Markdown text={text} />
         {:else if answer}
@@ -362,15 +397,25 @@ function onKeydown(event: KeyboardEvent): void {
       </div>
     </div>
   {#snippet footer()}
-      <span class="grow ws-faint small">{#if picked}Quotes are readable text: the review folder is outside the workspace, so they carry the lines themselves.{/if}</span>
+      {#if combined && section}
+        <Button quiet title={whole ? `Show only what ${check.name} found` : 'Show what every check of this run found'} onclick={() => (whole = !whole)}>{whole ? `Show only ${check.name}` : 'Show the whole report'}</Button>
+      {/if}
+      <span class="grow ws-faint small">{#if picked || combinedName}Quotes are readable text: the review folder is outside the workspace, so they carry the lines themselves.{/if}</span>
       {#if selection}
         <Button action="quote" title="Quote the selected lines into the next message" onclick={quoteSelection}>Quote selection</Button>
       {/if}
       <Button icon="quote" disabled={loading || (!text && !answer)}
         title={picked ? 'Quote the whole file into the next message' : "Quote the check's answer into the next message"}
-        onclick={quoteWhole}>{picked ? 'Quote the whole file' : 'Quote the answer'}</Button>
+        onclick={quoteWhole}>{combinedName ? (whole || !section ? 'Quote the whole report' : `Quote ${check.name}`) : picked ? 'Quote the whole file' : 'Quote the answer'}</Button>
+      {#if combined && fixable.length}
+        <Button action="handoff" variant="primary" title="Start a session that judges each finding against the code and fixes only the real, relevant ones" onclick={() => (handingOff = true)}>Hand off to fix</Button>
+      {/if}
   {/snippet}
 </Dialog>
+
+{#if handingOff && combined}
+  <ChecksHandoffDialog report={combined} where={combinedPath} label={change} picked={[section?.id ?? checkIdOf(check.name)]} onClose={() => (handingOff = false)} />
+{/if}
 
 <style>
   :global(.crr-panel .hl-modal-head h2) { flex: none; }
