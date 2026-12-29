@@ -164,7 +164,8 @@ const STATUSES = new Set<CheckStatus>(['pass', 'findings', 'fail', 'unknown', 'e
 
 /** A combined report back into its sections; null when the text is not one (an older single-check document). */
 export function parseCombinedReport(text: string): CombinedReport | null {
-  const parts = text.split(/^## /m);
+  const parts = text.split(/^## (?=[^\n]*\n<!--\s*check:)/m);
+  // Only a heading with a marker starts a section: a check's own answer, kept whole in the report, has headings too.
   const title = /^#\s+(.+)$/m.exec(parts[0] ?? '')?.[1]?.replace(/^Checks:\s*/, '').trim() ?? '';
   const sections: CheckSection[] = [];
   for (const part of parts.slice(1)) {

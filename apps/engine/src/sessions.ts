@@ -4955,7 +4955,7 @@ export class SessionHost {
     await this.#applyPersona(live);
     // Smart compact: a large, idle conversation starts this prompt on a fresh model context (ADR-0088).
     if (!inbox) await this.#rolloverIfDue(live, from, retry);
-    // The user's own message is in the thread before the hooks judge it, so their row lands under it., so their row lands under it.
+    // The user's own message is in the thread before the hooks judge it, so their row lands under it.
     if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     let sentText = live.silentPlanTurn
       ? `<internal_plan_reminder>${text}\nUpdate the plan if needed. Do not acknowledge this reminder; reply exactly ${QUIET_REPLY} when done.</internal_plan_reminder>`
@@ -5589,7 +5589,6 @@ export class SessionHost {
    * agent has written the plan itself (then its list is the truth). Statements it cannot read change nothing.
    */
   #mirrorSqlTodos(live: LiveSession, query: unknown): void {
-    
     if (typeof query !== 'string' || live.directPlan || live.canPlan === false || !/\btodos\b/i.test(query)) return;
     const rows = new Map(live.sqlTodos ?? []);
     if (!applyTodoSql(query, rows)) return;
@@ -6829,7 +6828,6 @@ export class SessionHost {
         }
         const images = this.#storeImages(event.images ?? []);
         // The CLI's own todo table (its `sql` tool) is mirrored into the header, unless the agent writes the plan itself.
-        
         if (started?.name === 'sql' && event.ok) this.#mirrorSqlTodos(live, started.args.query);
         // A failed call always says why; an engine-side refusal with no text still reads as one.
         const resultText = event.ok ? event.resultText : failedResultText(event.resultText);
@@ -8574,6 +8572,19 @@ export class SessionHost {
     if ([...this.#checkRuns.values()].some((run) => run.sessionId === record.id)) {
       return 'Not started: a checks run of this session is still running. Wait for its result, or stop it on its card.';
     }
+    // Held from here on, before anything is awaited: two calls in one turn must not both start a run.
+    const runId = timelineItemId('ck');
+    const controller = new AbortController();
+    this.#checkRuns.set(runId, { sessionId: record.id, runId, controller });
+    try {
+      return await this.#runChecks(record, parent, input, runId, controller, signal);
+    } finally {
+      this.#checkRuns.delete(runId);
+    }
+  }
+
+  /** The run itself: `runChecks` holds its place in `#checkRuns`, so a stop reaches it from the first moment. */
+  async #runChecks(record: SessionRecord, parent: LiveSession, input: ReturnType<typeof parseRunChecksInput>, runId: string, controller: AbortController, signal?: AbortSignal): Promise<string> {
     let plan: (CheckRunPlan & { unknown: string[]; cwd?: string }) | null = null;
     try {
       const provided = this.#checkProvider ? await this.#checkProvider.prepare(this.summary(record), input) : null;
@@ -8606,13 +8617,10 @@ export class SessionHost {
     }
     const checkCwd = plan.cwd;
     const now = nowIso();
-    const runId = timelineItemId('ck');
     const initial: CheckRunItem = { kind: 'check-run', id: runId, at: now, runId, label: plan.label, state: 'running', checks: initialEntries(plan.checks), startedAt: now };
-    const controller = new AbortController();
     const onAbort = () => controller.abort();
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener('abort', onAbort, { once: true });
-    this.#checkRuns.set(runId, { sessionId: record.id, runId, controller });
     this.#timeline.append(record.id, initial);
     this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: initial });
     const update = (item: CheckRunItem) => {
@@ -8666,7 +8674,6 @@ export class SessionHost {
       });
       return `Checks run ${runId} failed: ${message}`;
     } finally {
-      this.#checkRuns.delete(runId);
       signal?.removeEventListener('abort', onAbort);
     }
   }

@@ -852,7 +852,6 @@ export class StageRunner {
   }
 
   /**
-   * Creates the change folder:  /**
    * Creates the change folder: the id as given, else derived from `description`
    * (`prefix` in front of it, e.g. a Jira key), with a numeric suffix when taken.
    * It is written in the change's own checkout of the specs repo when it can have one.

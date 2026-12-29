@@ -324,6 +324,8 @@ export interface OpenSpecSessionTag {
   /** A Checks session (ADR-0090): the checks its parallel run covers, by name. */
   checks?: string[];
 }
+
+/** Why a stage would repeat work: its step is done, or earlier sessions of it exist. */
 export interface StageFollowUp {
   done: boolean;
   sessions: number;

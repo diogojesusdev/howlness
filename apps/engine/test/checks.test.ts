@@ -43,6 +43,33 @@ describe('parseCheckAnswer', () => {
   });
 });
 
+describe('parseCheckAnswer status line', () => {
+  it.each([
+    ['PASS (0 failed tests)', 'pass'],
+    ['PASS — no findings', 'pass'],
+    ['FINDINGS (2 tests fail)', 'findings'],
+    ['**FAIL** — the build does not pass', 'fail'],
+  ])('reads the first word of "%s"', (line, status) => {
+    expect(parseCheckAnswer(`STATUS: ${line}\nSUMMARY: x`).status).toBe(status);
+  });
+});
+
+describe('parseCombinedReport', () => {
+  it('keeps a raw answer with its own headings inside its section', () => {
+    const base = { icon: '', summary: '', verdict: null, findings: [], notVerified: '' };
+    const report = formatCombinedReport({
+      label: 'x', provenance: [], at: 'now',
+      sections: [
+        { ...base, id: 'code-review', name: 'Code review', status: 'unknown', raw: 'Intro\n\n## Details\n\nthe important part' },
+        { ...base, id: 'code-quality', name: 'Code quality', status: 'pass' },
+      ],
+    });
+    const parsed = parseCombinedReport(report)!;
+    expect(parsed.sections.map((section) => section.id)).toEqual(['code-review', 'code-quality']);
+    expect(parsed.sections[0]!.body).toContain('the important part');
+  });
+});
+
 describe('built-in checks', () => {
   it('maps ids, names and the legacy merged name to the catalog, in catalog order, with the answer format in every prompt', () => {
     const { checks, unknown } = builtinCheckSpecs(['Code security', 'Code Review', 'sonar'], { target: 'uncommitted changes', notes: 'The user asked, verbatim: "check it"' });

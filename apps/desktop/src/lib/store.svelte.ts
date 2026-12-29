@@ -92,7 +92,6 @@ import { attentionOf } from './attention';
 import { shouldNotify } from './notifyPolicy';
 import { isHookSession } from './railSessions';
 
-const isHookRun = (session: Parameters<typeof isHookSession>[0] | null | undefined): boolean => !!session && isHookSession(session);
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor, userRowAttachments } from './pendingRows';
@@ -111,6 +110,8 @@ import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { buildSessionIndex } from './sessionIndex';
 import { scopeViewAllowed } from './noWorkspace';
 import { postStage } from './openspec/stageStart';
+
+const isHookRun = (session: Parameters<typeof isHookSession>[0] | null | undefined): boolean => !!session && isHookSession(session);
 
 /** Shared empty list so a window with no state builds the session index once, not on every read. */
 const NO_SESSIONS: SessionSummary[] = [];

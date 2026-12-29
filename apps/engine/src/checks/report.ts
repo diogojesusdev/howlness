@@ -15,6 +15,7 @@ const SEVERITY: Record<string, CheckSeverity> = {
 };
 const LABEL = (name: string) => new RegExp(`^\\s*(?:[*_>#-]+\\s*)?\\**${name}\\**\\s*:\\**\\s*(.*)$`, 'i');
 const STATUS_LINE = LABEL('status');
+const STATUS_WORD = /\b(pass|findings?|fail)/i;
 const SUMMARY_LINE = LABEL('summary');
 const VERDICT_LINE = LABEL('verdict');
 const NOT_VERIFIED_LINE = LABEL('not verified');
@@ -53,13 +54,14 @@ export function parseCheckAnswer(text: string): CheckAnswer {
   let start = -1;
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const found = STATUS_LINE.exec(lines[index]!);
-    if (found && /\b(pass|findings?|fail)/i.test(found[1]!)) {
+    if (found && STATUS_WORD.test(found[1]!)) {
       start = index;
       break;
     }
   }
   const block = start >= 0 ? lines.slice(start) : lines;
-  const word = start >= 0 ? (STATUS_LINE.exec(lines[start]!)?.[1] ?? '').toLowerCase() : '';
+  // The first status word is the answer; the rest of the line is prose (`PASS (0 failed tests)`, `PASS - no findings`).
+  const word = start >= 0 ? STATUS_WORD.exec(STATUS_LINE.exec(lines[start]!)?.[1] ?? '')?.[1]?.toLowerCase() ?? '' : '';
   const pick = (pattern: RegExp, from: string[]) => {
     for (const line of from) {
       const found = pattern.exec(line);
@@ -75,7 +77,7 @@ export function parseCheckAnswer(text: string): CheckAnswer {
   });
   let findings = findingsIn(block);
   if (!findings.length && start >= 0) findings = findingsIn(lines.slice(0, start));
-  let status: CheckStatus = /\bfail/.test(word) ? 'fail' : /\bfinding/.test(word) ? 'findings' : /\bpass/.test(word) ? 'pass' : 'unknown';
+  let status: CheckStatus = word === 'fail' ? 'fail' : word.startsWith('finding') ? 'findings' : word === 'pass' ? 'pass' : 'unknown';
   // The status a check wrote and what it listed disagree: the list wins, it is what the fixer acts on.
   if ((status === 'pass' || status === 'unknown') && findings.length) status = 'findings';
   const notVerified = pick(NOT_VERIFIED_LINE, block);
