@@ -2,8 +2,10 @@ import path from 'node:path';
 import type { TimelineItem } from '@howlness/protocol';
 import { describe, expect, it } from 'vitest';
 import {
+  AUTO_APPROVE_SECOND_LOOK,
   AUTO_APPROVE_SESSION_LIMIT,
   AUTO_APPROVE_STREAK_LIMIT,
+  AUTO_APPROVE_SYSTEM,
   AutoApproveTally,
   classifierConversation,
   classifierPrompt,
@@ -14,7 +16,7 @@ import {
 import { DEFAULT_POLICY, migratePolicy } from '../src/config.js';
 import { classify, permissionExtension } from '../src/pi/permissions.js';
 import { toolArgs } from '../src/copilot/types.js';
-import { denialReason, heldForJudgement, isSensitivePath, loosensApprovals, notesWriteDenial } from '../src/policy.js';
+import { denialReason, heldForJudgement, isSensitivePath, loosensApprovals, notesWriteDenial, approvalGuidance } from '../src/policy.js';
 import { isReadOnlyCommand } from '../src/read-only-command.js';
 import { markTainted, mentionsSecret, newTaint, taintReason } from '../src/taint.js';
 
@@ -243,6 +245,31 @@ describe('what auto judges where another mode refuses', () => {
   it('does not take a template or source code for a secret because of its name', () => {
     for (const file of ['/r/.env.example', '/r/.env.local.sample', '/r/src/credentials.ts', '/r/src/credentials/form.svelte']) expect(isSensitivePath(file), file).toBe(false);
     for (const file of ['/r/.env', '/r/.env.local', '/r/credentials', '/r/credentials.json', '/r/credentials/a.json', '/r/.aws/credentials']) expect(isSensitivePath(file), file).toBe(true);
+  });
+});
+
+describe('logs and local processes', () => {
+  it('tells the classifier, in both checks, that reading logs and looking at processes is normal work', () => {
+    for (const prompt of [AUTO_APPROVE_SYSTEM, AUTO_APPROVE_SECOND_LOOK]) {
+      expect(prompt).toContain('reading application, server, container, build or test logs');
+      expect(prompt).toContain('Get-CimInstance Win32_Process');
+      expect(prompt).toContain('never block on');
+      // the rule against real secrets stays
+      expect(prompt).toContain('private keys, credential stores');
+      expect(prompt).toContain('printenv');
+    }
+  });
+
+  it('tells the agent the same before it starts, and still names the files it must not read', () => {
+    const text = approvalGuidance({ ...DEFAULT_POLICY, mode: 'auto' }, ['/repo']);
+    expect(text).toContain('reading application logs and looking at local processes');
+    expect(text).toContain('reading .env values, credential files or private keys');
+  });
+
+  it('does not allow-list a WMI query: it still goes to the classifier', () => {
+    const reads = (command: string) => isReadOnlyCommand(command, (text) => mentionsSecret(text, { cwd: 'C:/repo' }));
+    expect(reads('Get-CimInstance Win32_Process -Filter "Name=\'java.exe\'"')).toBe(false);
+    expect(reads('Get-Content logs/*.log')).toBe(false);
   });
 });
 
