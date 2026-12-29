@@ -84,6 +84,9 @@ import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNot
 import { notificationRef, notify, openNotification, setAttention } from './notify';
 import { attentionOf } from './attention';
 import { shouldNotify } from './notifyPolicy';
+import { isHookSession } from './railSessions';
+
+const isHookRun = (session: Parameters<typeof isHookSession>[0] | null | undefined): boolean => !!session && isHookSession(session);
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor, userRowAttachments } from './pendingRows';
@@ -1152,6 +1155,8 @@ export class Store {
         return;
       }
       case 'notice': {
+        // A hidden hook run is no session the user can open: its notices are not theirs to see.
+        if (isHookRun(this.session(event.sessionId))) return;
         this.#sessionToast(event.level, event.text, event.sessionId);
         return;
       }
@@ -2626,6 +2631,7 @@ export class Store {
       visible: typeof document !== 'undefined' && !document.hidden,
       activeSessionId: this.sessionId,
       sessionId,
+      hidden: isHookRun(this.session(sessionId)),
     })) return;
     void notify(title, body, open ? notificationRef(this.session(sessionId)) : null);
   }

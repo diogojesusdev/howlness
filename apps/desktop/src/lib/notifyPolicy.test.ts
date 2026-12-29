@@ -23,4 +23,9 @@ describe('shouldNotify', () => {
   it('notifies when nothing is selected', () => {
     expect(shouldNotify({ ...base, activeSessionId: null })).toBe(true);
   });
+
+  it('never notifies for a hidden hook run, such as Auto approval', () => {
+    expect(shouldNotify({ ...base, sessionId: 'hook', hidden: true })).toBe(false);
+    expect(shouldNotify({ ...base, sessionId: 'hook', focused: false, hidden: true })).toBe(false);
+  });
 });

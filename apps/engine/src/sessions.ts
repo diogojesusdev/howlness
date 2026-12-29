@@ -5409,7 +5409,7 @@ export class SessionHost {
     // failed turn, nor on intermediate messages.
     if (!aborted && turn?.end === 'done') this.#attachTurnTime(live, turn);
     live.finalReplyId = undefined;
-    const quiet = live.silentPlanTurn || (!aborted && (live.notificationReply || turn?.from === 'internal')
+    const quiet = live.silentPlanTurn || !!live.record.hookRun || (!aborted && (live.notificationReply || turn?.from === 'internal')
       && (!live.lastText.trim() || isQuietReply(live.lastText))
       && !live.questions.size && !live.secrets.size && !live.approvals.size && !live.turnWork?.offeredNextSteps);
     // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
@@ -5667,10 +5667,11 @@ export class SessionHost {
     });
     this.#hub.publish({
       type: 'run.end', sessionId: live.record.id, runId, reason: 'error', error: message,
-      ...(live.silentPlanTurn ? { quiet: true } : {}),
+      ...(live.silentPlanTurn || live.record.hookRun ? { quiet: true } : {}),
     });
     this.#flushRefusalNotices(live, !isRefusedTurnError(message));
-    this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: message });
+    // A hidden hook run (Auto approval, `Hook · …`) is not a session the user can open: its failure stays in its own log.
+    if (!live.record.hookRun) this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: message });
     this.#publishSummary(live.record);
     const reject = live.settleReject;
     live.settleResolve = null;
@@ -6536,11 +6537,11 @@ export class SessionHost {
       }
       case 'auto_retry_start': {
         live.turn?.retry(`PI retry ${event.attempt}/${event.maxAttempts}: ${event.errorMessage ?? 'provider error'}`);
-        this.#hub.publish({ type: 'notice', sessionId, level: 'warn', text: `Retrying after an error (attempt ${event.attempt}/${event.maxAttempts})` });
+        if (!live.record.hookRun) this.#hub.publish({ type: 'notice', sessionId, level: 'warn', text: `Retrying after an error (attempt ${event.attempt}/${event.maxAttempts})` });
         return;
       }
       case 'auto_retry_end': {
-        if (!event.success && event.finalError) {
+        if (!event.success && event.finalError && !live.record.hookRun) {
           this.#hub.publish({ type: 'notice', sessionId, level: 'error', text: event.finalError });
         }
         return;
@@ -6705,7 +6706,7 @@ export class SessionHost {
         return;
       }
       case 'notice': {
-        this.#hub.publish({ type: 'notice', sessionId, level: event.level, text: event.text });
+        if (!live.record.hookRun) this.#hub.publish({ type: 'notice', sessionId, level: event.level, text: event.text });
         return;
       }
       default:
@@ -6908,14 +6909,14 @@ export class SessionHost {
    */
   #noticeRefusal(live: LiveSession, text: string): void {
     if (live.copilot) (live.refusalNotices ??= []).push(text);
-    else this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
+    else if (!live.record.hookRun) this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
   }
 
   /** `show`: the turn went on or failed otherwise, so its refusals are news; a refused turn is told once by its error. */
   #flushRefusalNotices(live: LiveSession, show: boolean): void {
     const held = live.refusalNotices ?? [];
     live.refusalNotices = [];
-    if (!show) return;
+    if (!show || live.record.hookRun) return;
     for (const text of new Set(held)) this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
   }
 

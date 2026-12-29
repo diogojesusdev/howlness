@@ -279,6 +279,34 @@ describe('agentic hooks', () => {
     }
   }, 90_000);
 
+  it('keeps a hidden hook run quiet: its run.end is quiet and it raises no notice', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    const saved = await save(hook({
+      name: 'Quiet check', triggers: [{ on: 'before-agent-output' }], actions: ['rewrite-reply'],
+      prompt: '[rewrite-output] Rewrite the answer.', runAs: 'session', tools: 'session',
+    }));
+    const events: EngineEvent[] = [];
+    const socket = new WebSocket(`${harness.base.replace('http', 'ws')}/events?token=${harness.token}`);
+    socket.on('message', (data) => events.push(JSON.parse(String(data)) as EngineEvent));
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', resolve);
+      socket.once('error', reject);
+    });
+    try {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'Answer the request.' });
+      await harness.waitFor(async () => events.find((event) => event.sessionId === session.id && event.type === 'run.end'));
+      const others = events.filter((event) => event.sessionId !== session.id);
+      const hookEnds = others.filter((event) => event.type === 'run.end');
+      expect(hookEnds.length).toBeGreaterThan(0);
+      expect(hookEnds.every((event) => event.type === 'run.end' && event.quiet === true)).toBe(true);
+      expect(others.some((event) => event.type === 'notice')).toBe(false);
+    } finally {
+      socket.close();
+      await harness.api('DELETE', `/api/hooks/${saved.id}`);
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
   it('stops an output check without publishing its pending answer', async () => {
     await harness.api('POST', '/api/settings', { backend: 'copilot' });
     const saved = await save(hook({
