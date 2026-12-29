@@ -252,7 +252,7 @@ class CheckNames {
 }
 export const checkNames = new CheckNames();
 
-/** Starts the picked checks in one Checks session that runs them in parallel and writes one combined report (ADR-0088). */
+/** Starts the picked checks in one Checks session that runs them in parallel and writes one combined report (ADR-0090). */
 export async function runChecks(scopeId: string, change: string, names: string[], notes?: string): Promise<ChecksRunResult> {
   return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names, ...(notes?.trim() ? { notes: notes.trim() } : {}) });
 }

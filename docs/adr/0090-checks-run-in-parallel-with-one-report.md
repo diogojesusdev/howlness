@@ -1,4 +1,4 @@
-# ADR-0088: Code checks run side by side in one Checks session, report only, and hand their combined report to a persona session
+# ADR-0090: Code checks run side by side in one Checks session, report only, and hand their combined report to a persona session
 
 - **Status:** Accepted
 - **Date:** 2026-12-29

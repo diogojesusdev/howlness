@@ -6,7 +6,7 @@ describe('built-in presets', () => {
     const limited = BUILTIN_PRESETS.filter((preset) => preset.tools?.length || preset.excludeTools?.length).map((preset) => preset.id);
     expect(limited.sort()).toEqual(['checker', 'read-only', 'workspace-master']);
     expect(BUILTIN_PRESETS.find((preset) => preset.id === 'read-only')?.hidden).toBe(true);
-    // The parallel checks (ADR-0088) report and never fix: no file tools, but the shell for tests and linters.
+    // The parallel checks (ADR-0090) report and never fix: no file tools, but the shell for tests and linters.
     const checker = BUILTIN_PRESETS.find((preset) => preset.id === 'checker');
     expect(checker?.hidden).toBe(true);
     expect(checker?.excludeTools).toEqual(expect.arrayContaining(['edit', 'write', 'delete', 'move']));

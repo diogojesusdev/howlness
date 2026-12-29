@@ -7,7 +7,7 @@ import { sameRepo } from '../../env/localenv.js';
 
 /**
  * The check documents of a change (Phase 5.5, port of the legacy tool's
- * `codeReviews.js`): a Checks run (ADR-0088) writes one combined report, `checks-YYYYMMDD-HHMM.md`, into
+ * `codeReviews.js`): a Checks run (ADR-0090) writes one combined report, `checks-YYYYMMDD-HHMM.md`, into
  * `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`; older Code review runs wrote one Markdown file per
  * target repo there, and older E2E Validation runs a single `e2e.md`.
  * They are not files of any repo and are never committed; the panel lists

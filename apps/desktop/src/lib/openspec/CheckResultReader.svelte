@@ -20,7 +20,7 @@ import ChecksHandoffDialog from '../components/ChecksHandoffDialog.svelte';
  * What a finished check produced, read beside the change instead of opening its session: a reporting check's Markdown
  * (Code review writes one file per repo and E2E Validation its `e2e.md`, in the change's review folder; when it wrote
  * several the reader lists them and shows the picked one), or the check session's own answer for a check that writes no
- * file (Code quality, SonarQube). A check that ran in a Checks session (ADR-0088) shows its own section of the combined
+ * file (Code quality, SonarQube). A check that ran in a Checks session (ADR-0090) shows its own section of the combined
  * report (`checks-*.md`), the whole report a click away, and hands its findings to a persona session that fixes them. Either source can be quoted — a selected range or the whole thing — into the composer.
  *
  * A new component rather than an existing reader: `ArtifactViewer` is bound to one artifact (its etag, editing,

@@ -400,7 +400,7 @@ export interface ToolHost extends ToolHostExtensions {
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Run a native orchestration pattern (`run_approach`): builder-verifier, parallel-lanes, best-of-n, council-of-models or specialist-reviewers. */
   runApproach?(input: unknown, signal?: AbortSignal): Promise<string>;
-  /** Run checks in parallel as read-only sub-agents and return the combined report (`run_checks`, ADR-0088). */
+  /** Run checks in parallel as read-only sub-agents and return the combined report (`run_checks`, ADR-0090). */
   runChecks?(input: unknown, signal?: AbortSignal): Promise<string>;
   /** Commands that go on running while the agent works (background.ts). */
   background?: BackgroundBridge;

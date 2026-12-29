@@ -425,7 +425,7 @@ context in one row, with the built-in and shipped stage prompts under it, option
 with no per-folder or per-library split). The workspace's
 OpenSpec artifacts tab has no Validate / Settings / Memory tools any more; the workspace's own Memories tab is
 unchanged. `GET/PUT /api/openspec/config` carries this app-wide configuration; `GET/PUT /scopes/:id/openspec/settings`
-now only carries the workspace's `stageSettings` and `checkOrder` (stored, unused since ADR-0088).
+now only carries the workspace's `stageSettings` and `checkOrder` (stored, unused since ADR-0090).
 
 ### 4.8 API
 
@@ -444,7 +444,7 @@ registered by `features/openspec/index.ts`.
 | POST | `/validate` | `{ change? }` → `ValidationReport` |
 | POST | `/doctor` | `openspec doctor --json` → `OpenSpecDoctorReport` (added in Phase 1 for the Health button) |
 | POST | `/changes/:change/archive` | Quick CLI archive |
-| GET/PUT | `/settings` | Per-scope stage settings and check order (`stageSettings`, `checkOrder`; the order is unused since ADR-0088) |
+| GET/PUT | `/settings` | Per-scope stage settings and check order (`stageSettings`, `checkOrder`; the order is unused since ADR-0090) |
 | GET | `/specs/:capability` | A main spec with parsed requirements |
 
 WS event: `{ type: 'openspec.changed', scopeId, change?: string | null, openspec: OpenSpecInfo | null }` (the info
@@ -563,7 +563,7 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   from the overview route, refreshed on `openspec.changed`.
 - **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the Workspace Master button that sat here
   moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its Workspace Master button and gets the strip too.
-- **Checks (3.8, `checks.ts`; ADR-0088).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
+- **Checks (3.8, `checks.ts`; ADR-0090).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
   Code quality, Code security today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
   stage like the built-in ones. Every check is its own chip; the user picks any of them and **Run N checks** starts one
   **Checks** session (`checker` preset, tagged `{ change, stage: 'Checks', checks }`, titled "Checks · <change>") that calls

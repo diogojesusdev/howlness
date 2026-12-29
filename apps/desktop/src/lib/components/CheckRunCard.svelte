@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * A parallel checks run (`run_checks`, ADR-0088) in the session history: each check with its live state, what it
+   * A parallel checks run (`run_checks`, ADR-0090) in the session history: each check with its live state, what it
    * concluded and how much it found, a Stop button while it runs, and once it is over the combined report and the
    * hand-off of its findings to a persona session. A check row opens its sub-agent in the side panel. Updates arrive as
    * `timeline.item` events; the row is persisted, so reopening the session shows the final state.

@@ -301,7 +301,7 @@ describe('StageRunner.newChange', () => {
   });
 });
 
-describe('StageRunner: the picked checks run in one Checks session (ADR-0088)', () => {
+describe('StageRunner: the picked checks run in one Checks session (ADR-0090)', () => {
   it('starts one session for the picked checks, in stage order, expanding the legacy merged name and refusing unknown ones', async () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code security', 'Code Review', 'Nope'], notes: 'Look at auth.' });
     expect(result.started).toHaveLength(1);

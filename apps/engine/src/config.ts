@@ -386,7 +386,7 @@ export const BUILTIN_PRESETS: Preset[] = [
       + INSTRUCTIONS_ARE_BINDING,
   },
   {
-    // Not offered to pick: what each check of a parallel checks run (`run_checks`, ADR-0088) and the Checks session that
+    // Not offered to pick: what each check of a parallel checks run (`run_checks`, ADR-0090) and the Checks session that
     // starts them run on. It reports and never fixes: the report is handed to a persona session for that.
     id: 'checker',
     name: 'Checker',

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Hands a combined checks report to a persona session (ADR-0088): pick the categories to act on (the ones with something
+   * Hands a combined checks report to a persona session (ADR-0090): pick the categories to act on (the ones with something
    * to fix come ticked) and the persona, and a new session starts with the findings, told to judge each one against the
    * code before it fixes only the real, relevant ones. "Copy the prompt" gives the same text for a session already running.
    */

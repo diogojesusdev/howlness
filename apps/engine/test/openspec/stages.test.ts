@@ -103,7 +103,7 @@ describe('stage definitions', () => {
     expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
     // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4);
-    // A check answers its Checks session, which writes the combined report (ADR-0088): no stage writes into `{review folder}` itself.
+    // A check answers its Checks session, which writes the combined report (ADR-0090): no stage writes into `{review folder}` itself.
     for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|env folder)\}|PBI|Jira|Figma|java/i);
     expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual([]);
   });

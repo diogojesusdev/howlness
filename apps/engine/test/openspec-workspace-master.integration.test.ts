@@ -13,7 +13,7 @@ import { removeTempDir } from './helpers/tmp.js';
  * PI sessions through the tool-host contributor, a change's Change Master
  * starts stages with openspec_run_stage (the mock scripts the call), a closed
  * gate comes back as the tool result, the Change Master hears when its child
- * finishes, a check runs in a Checks session through run_checks (ADR-0088), and
+ * finishes, a check runs in a Checks session through run_checks (ADR-0090), and
  * a commit after a finished Code review makes it stale.
  */
 let harness: Harness;
@@ -109,7 +109,7 @@ describe('OpenSpec orchestration (engine)', () => {
       text: `Run a code review. ${call('openspec_run_stage', { stage: 'Code review', name: 'Code review: first pass', notes: 'Focus on the reset flow.' })}`,
     });
     const result = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
-    // A check starts as a Checks session (ADR-0088): one read-only session that runs the picked checks side by side.
+    // A check starts as a Checks session (ADR-0090): one read-only session that runs the picked checks side by side.
     expect(result.resultText).toMatch(/^Started a Checks session for harden-auth \(session \S+\) running Code review in parallel\./);
 
     const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Checks') ?? null);

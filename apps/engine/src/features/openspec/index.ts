@@ -132,7 +132,7 @@ export function registerOpenSpec(
     headless: deps.headless,
   });
   // `run_checks` in a session of a change (or naming one) runs that change's check stages and writes the report into its
-  // review folder (ADR-0088); any other session gets the built-in checks.
+  // review folder (ADR-0090); any other session gets the built-in checks.
   deps.sessions.setCheckProvider({
     prepare: async (session, input) => {
       const scope = deps.scopes.get(session.scopeId);

@@ -7,7 +7,7 @@ import { actionEnabled, actionWaitText, STAGES, stageByName, stageFinished, stag
 /**
  * The code checks of a change (the stages flagged `check`: E2E Validation, Code review, Code security and Code quality,
  * and custom check stages) and whether each is still true: `never` run, `fresh`, or `stale` when the code changed
- * after the check last finished. Since ADR-0088 the picked checks run side by side in one Checks session, each as a
+ * after the check last finished. Since ADR-0090 the picked checks run side by side in one Checks session, each as a
  * read-only sub-agent; every check keeps a run record (`codeState.ts`) with when it ended, its status and its counts.
  *
  * "The code" is a folder outside its `openspec/`: the newest of the last
@@ -93,7 +93,7 @@ export function lastFinishedRuns(sessions: SessionSummary[]): Map<string, { at: 
 const COMPLETED = new Set(['pass', 'findings', 'unknown']);
 
 /**
- * The newest run of each check: from the run records of Checks runs (ADR-0088, ended with an answer) and from the
+ * The newest run of each check: from the run records of Checks runs (ADR-0090, ended with an answer) and from the
  * finished sessions of a check stage that ran on its own before that (`lastFinishedRuns`). The newer one wins.
  */
 export function lastCheckRuns(sessions: SessionSummary[], records: ChangeReviewRun[] = []): Map<string, { at: number; sessionId: string }> {

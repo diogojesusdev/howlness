@@ -197,7 +197,7 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
   }, 60_000);
 
   it('Code review runs in a Checks session; the reviews route lists and reads the change\'s review folder', async () => {
-    // A check stage starts a Checks session (ADR-0088), whose run writes the combined report into the review folder.
+    // A check stage starts a Checks session (ADR-0090), whose run writes the combined report into the review folder.
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code review`, {});
     expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Checks', checks: ['Code review'] } });
     const folder = path.join(harness.dataDir, 'openspec', 'reviews', scope.id, 'harden-auth');

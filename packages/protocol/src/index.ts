@@ -320,7 +320,7 @@ export interface OpenSpecSessionTag {
    * stage with different subjects are different things: neither replaces the other.
    */
   subject?: string;
-  /** A Checks session (ADR-0088): the checks its parallel run covers, by name. */
+  /** A Checks session (ADR-0090): the checks its parallel run covers, by name. */
   checks?: string[];
 }
 export interface StageFollowUp {
@@ -425,7 +425,7 @@ export interface StageStartInput {
   subject?: string;
   /** false: send the full prompt even when the stage already ran. */
   followUp?: boolean;
-  /** A Checks start (ADR-0088): the checks its parallel run covers, by name; absent = the one stage started. */
+  /** A Checks start (ADR-0090): the checks its parallel run covers, by name; absent = the one stage started. */
   checks?: string[];
 }
 
@@ -558,7 +558,7 @@ export interface CheckState {
   name: string;
   icon: string | null;
   run: CheckRun;
-  /** What its last run found (ADR-0088), when it ran in a Checks run: status and counts by severity, and the combined report file in the review folder. */
+  /** What its last run found (ADR-0090), when it ran in a Checks run: status and counts by severity, and the combined report file in the review folder. */
   result?: { status: import('./checks.js').CheckStatus; counts: import('./checks.js').CheckCounts; report?: string | null } | null;
   enabled: boolean;
   /** Why it cannot start now, or null. */
@@ -906,7 +906,7 @@ export interface ChecksReport {
 }
 
 export interface ChecksRunResult {
-  /** The one Checks session that runs the picked checks side by side (ADR-0088), or nothing when every check was refused. */
+  /** The one Checks session that runs the picked checks side by side (ADR-0090), or nothing when every check was refused. */
   started: SessionSummary[];
   refused: Array<{ name: string; reason: string }>;
 }
@@ -1219,7 +1219,7 @@ export interface ChangeReviewRun {
   stage: string;
   startedAt: string;
   code: ReviewCodeState[];
-  /** When the check ended, for one check of a parallel Checks run (ADR-0088); absent on a stage session's record. */
+  /** When the check ended, for one check of a parallel Checks run (ADR-0090); absent on a stage session's record. */
   endedAt?: string;
   status?: import('./checks.js').CheckStatus;
   counts?: import('./checks.js').CheckCounts;
@@ -2939,7 +2939,7 @@ export type TimelineItem =
       error?: string;
     }
   /**
-   * A parallel checks run (`run_checks`, ADR-0088): each picked check as a read-only sub-agent, live, then one combined
+   * A parallel checks run (`run_checks`, ADR-0090): each picked check as a read-only sub-agent, live, then one combined
    * report. Persisted like any other timeline item; updates in place via `timeline.item` events.
    */
   | {

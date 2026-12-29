@@ -687,7 +687,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'web_search', 'web_fetch',
   // Sub-agents are howlness's own child sessions, listed in the Sub-agents tab (ADR-0085); the CLI's built-in task is switched off.
   'task',
-  // Parallel checks with one combined report (ADR-0088): the checks are sub-agents too.
+  // Parallel checks with one combined report (ADR-0090): the checks are sub-agents too.
   'run_checks',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
@@ -992,7 +992,7 @@ export class SessionHost {
   #spawning = new Map<string, number>();
   /** Native orchestration runs in flight (`run_approach`), by run id, so Stop and a session stop reach their children. */
   #approachRuns = new Map<string, { sessionId: string; runId: string; controller: AbortController }>();
-  /** Parallel checks runs in flight (`run_checks`, ADR-0088), by run id. */
+  /** Parallel checks runs in flight (`run_checks`, ADR-0090), by run id. */
   #checkRuns = new Map<string, { sessionId: string; runId: string; controller: AbortController }>();
   /** A feature that runs some sessions' checks its own way (OpenSpec); the built-in checks otherwise. */
   #checkProvider: CheckProvider | null = null;
@@ -8557,7 +8557,7 @@ export class SessionHost {
     return true;
   }
 
-  // ---------- parallel checks (run_checks, ADR-0088) ----------
+  // ---------- parallel checks (run_checks, ADR-0090) ----------
 
   /** A feature (OpenSpec) that runs its sessions' checks its own way: its prompts, its report folder. */
   setCheckProvider(provider: CheckProvider | null): void {
@@ -8689,7 +8689,7 @@ export class SessionHost {
   }
 
   /**
-   * The combined report of a finished checks run, for the hand-off to a persona session (ADR-0088): the Workspace
+   * The combined report of a finished checks run, for the hand-off to a persona session (ADR-0090): the Workspace
    * artifact it was published as, or the file it was written to (an OpenSpec change's review folder).
    */
   checkRunReport(sessionId: string, runId: string): { text: string; where: string } {

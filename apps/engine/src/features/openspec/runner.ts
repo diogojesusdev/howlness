@@ -97,7 +97,7 @@ export interface RunnerDeps {
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
   envFolder?: (scopeId: string, change: string) => string;
-  /** Where the combined reports of the change's Checks runs are written (ADR-0088), and older review documents: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
+  /** Where the combined reports of the change's Checks runs are written (ADR-0090), and older review documents: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
   reviewFolder?: (scopeId: string, change: string) => string;
   /** When the code of a change last changed, per place (default: the target repos, else git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
@@ -125,7 +125,7 @@ export const changeRef = (root: string, files: ChangeFiles): ChangeRef => ({
 /** A `CodeChange` with its time in ms, for the staleness rule. */
 export type CodeReading = CodeChange & { ms: number | null };
 
-/** The read-only persona every check, and the Checks session that runs them, works on (ADR-0088). */
+/** The read-only persona every check, and the Checks session that runs them, works on (ADR-0090). */
 export const CHECKER_PRESET = 'checker';
 
 /** `checks-YYYYMMDD-HHMM.md`, with `-2`, `-3`… when a run in the same minute wrote one already. */
@@ -702,7 +702,7 @@ export class StageRunner {
   }
 
   /**
-   * Starts the picked checks of a change in one Checks session (ADR-0088): it calls `run_checks`, which runs each check
+   * Starts the picked checks of a change in one Checks session (ADR-0090): it calls `run_checks`, which runs each check
    * as a read-only sub-agent side by side, and the combined report lands in the review folder. Legacy names (the merged
    * "Code Review") are expanded; a check that is not a check stage of this folder, or that runs already, is refused.
    * The session supersedes the finished Checks sessions of the change and older per-check sessions of the same checks.

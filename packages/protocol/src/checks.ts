@@ -1,5 +1,5 @@
 /**
- * Parallel checks (ADR-0088): one Checks run starts each picked check as a read-only sub-agent, side by side, and folds
+ * Parallel checks (ADR-0090): one Checks run starts each picked check as a read-only sub-agent, side by side, and folds
  * their answers into one Markdown report with a section per check. The report is the hand-off: a persona session reads
  * it, judges each finding and fixes only the relevant ones. These are the pieces the engine and the app share: the
  * built-in catalog, the old OpenSpec names that still arrive, and the report's format and parser.

@@ -74,7 +74,7 @@ describe('OpenSpec extras (engine)', () => {
     await expect(harness.api('PUT', '/api/openspec/config', { customStages: [{ name: 'Apply', task: 'x' }] })).rejects.toThrow(/400.*built-in stage/);
 
     const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    // Every check is its own row (ADR-0088): the built-in ones, SonarQube (on by default) and a custom check stage.
+    // Every check is its own row (ADR-0090): the built-in ones, SonarQube (on by default) and a custom check stage.
     expect(report.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube', 'Lint check']);
     expect(report.checks.find((check) => check.name === 'Lint check')).toMatchObject({ icon: '🧹', enabled: true, run: { kind: 'never' } });
 

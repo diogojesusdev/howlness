@@ -16,7 +16,7 @@ import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks } from
 import { lastSeen, remember } from './lastSeen';
 
 /**
- * The Checks row of a change (ADR-0088): a chip per check (Code review, Code quality, Code security, Tests, SonarQube
+ * The Checks row of a change (ADR-0090): a chip per check (Code review, Code quality, Code security, Tests, SonarQube
  * and custom check stages) with a dashed circle when it never ran, a tick when up to date, an alert when the code
  * changed after its last run, and what that run found. A chip only ticks it; what never ran or went stale starts
  * ticked. "Run N checks" starts ONE Checks session that runs the ticked checks side by side, as read-only sub-agents,

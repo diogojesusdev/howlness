@@ -15,7 +15,7 @@ const ACTION_LABELS: Record<string, string> = { Summary: 'Generate Human Summary
 
 export const stageActionLabel = (name: string): string => ACTION_LABELS[name] ?? name;
 
-/** The session that runs the picked checks side by side (`CHECKS_STAGE` in the engine's stages.ts, ADR-0088). */
+/** The session that runs the picked checks side by side (`CHECKS_STAGE` in the engine's stages.ts, ADR-0090). */
 export const CHECKS_STAGE_NAME = 'Checks';
 
 /** `Code review` → `stage-code-review`. */

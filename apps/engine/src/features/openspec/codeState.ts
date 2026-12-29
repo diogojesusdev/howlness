@@ -10,7 +10,7 @@ import { CHECKS_STAGE, reportingStage, stageByName } from './stages.js';
  *
  * The app reads it when the run starts, writes it beside the review documents (`{review folder}/.runs/<session>.json`,
  * a folder `listReviews` never lists) and tells the agent in its prompt. It never blocks a run: uncommitted work is part
- * of what a check reads. A parallel Checks run (ADR-0088) keeps one record per check, with when it ended, its status,
+ * of what a check reads. A parallel Checks run (ADR-0090) keeps one record per check, with when it ended, its status,
  * its counts and the combined report it wrote.
  */
 
@@ -133,7 +133,7 @@ export const repoOfReview = (repo: string): string => repo.replace(/-\d{8}-\d{4}
 /** The single document an E2E Validation run writes into the review folder (`e2e.md`). */
 export const E2E_REPORT = /^e2e(?:-validation)?\.md$/i;
 
-/** The combined report a Checks run writes into the review folder (ADR-0088). */
+/** The combined report a Checks run writes into the review folder (ADR-0090). */
 export const CHECKS_REPORT = /^checks-\d{8}-\d{4}(?:-\d+)?\.md$/i;
 
 /**

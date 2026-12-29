@@ -1,6 +1,6 @@
 import type { CheckCounts, CheckRunTimelineItem, CheckStatus, Preset } from '@howlness/protocol';
 
-/** How a parallel checks run (`run_checks`, ADR-0088) is drawn: its card, the Checks strip and the hand-off. */
+/** How a parallel checks run (`run_checks`, ADR-0090) is drawn: its card, the Checks strip and the hand-off. */
 
 export type CheckRunItem = CheckRunTimelineItem;
 

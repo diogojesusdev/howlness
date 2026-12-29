@@ -1190,7 +1190,7 @@ async function main(): Promise<void> {
       if (!sessions.stopApproachRun(params.id!, params.runId!)) throw new HttpError(404, 'no running approach run with that id');
       return { ok: true };
     })
-    // Stops a running parallel checks run (`run_checks`, ADR-0088): its checks stop, the report keeps what came back.
+    // Stops a running parallel checks run (`run_checks`, ADR-0090): its checks stop, the report keeps what came back.
     .post('/api/sessions/:id/check-runs/:runId/stop', ({ params }) => {
       if (!sessions.stopCheckRun(params.id!, params.runId!)) throw new HttpError(404, 'no running checks run with that id');
       return { ok: true };

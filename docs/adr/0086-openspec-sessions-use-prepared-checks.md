@@ -1,6 +1,6 @@
 # ADR-0086: OpenSpec sessions run prepared check stages, scope in `notes`, and suggest the next check as a typed step
 
-- **Status:** Accepted (point 4 and the merged "Code Review" check: superseded by ADR-0088)
+- **Status:** Accepted (point 4 and the merged "Code Review" check: superseded by ADR-0090)
 - **Date:** 2026-12-29
 - **Sources:** the user's report about the Change Master session `26937d4c` (sprint-127452); ADR-0080, ADR-0084; `docs/NEXT-ACTIONS.md`; `apps/engine/src/features/openspec/prompt.ts` (`CHECK_DELEGATION`, `NEXT_CHECKS`), `next-candidates.ts`, `packages/protocol/src/next-actions.ts`
 

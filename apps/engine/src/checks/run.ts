@@ -12,7 +12,7 @@ import type { CheckSpec } from './catalog.js';
 import { parseCheckAnswer } from './report.js';
 
 /**
- * The parallel checks run (`run_checks`, ADR-0088): every picked check as its own read-only sub-agent, at most three at
+ * The parallel checks run (`run_checks`, ADR-0090): every picked check as its own read-only sub-agent, at most three at
  * a time (the sub-agent cap of a session), then one combined report with a section per check. The flow is pure over a
  * host that spawns the sub-agents, persists the run card and saves the report, so it is unit-testable without a model.
  */

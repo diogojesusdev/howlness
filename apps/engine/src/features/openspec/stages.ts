@@ -29,7 +29,7 @@ import { DEFAULT_ARTIFACTS } from './parse.js';
  * session: the change is judged without the context that wrote it. The code checks (E2E Validation, Code review,
  * Code security, Code quality and custom check stages) run in the Apply step, never as sessions of their own: one
  * `Checks` session (CHECKS_STAGE) runs the picked ones side by side as read-only sub-agents and writes one combined
- * report (ADR-0088). Nothing a check finds is fixed by the check: the report is handed to a persona session that judges
+ * report (ADR-0090). Nothing a check finds is fixed by the check: the report is handed to a persona session that judges
  * and fixes the relevant findings. Open PR runs on the `pr-description` skill that ships with
  * howlness unless the folder has its own.
  */
@@ -177,14 +177,14 @@ export const TASK_STAGES = ['Apply', 'Update change'];
 export const stageByName = (name: string | null | undefined, stages: StageDef[] = STAGES): StageDef | null => stages.find((stage) => stage.name === name) ?? null;
 
 /**
- * The stage tag of the session that runs a change's code checks side by side (ADR-0088). It is not a stage of its own
+ * The stage tag of the session that runs a change's code checks side by side (ADR-0090). It is not a stage of its own
  * (no button, no template): its session's `openspec.checks` names the checks it runs, and for the stage rules it stands
  * for each of them.
  */
 export const CHECKS_STAGE = 'Checks';
 
 /**
- * Whether a check only reports and never changes the code. Every code check does since ADR-0088 (they run on the
+ * Whether a check only reports and never changes the code. Every code check does since ADR-0090 (they run on the
  * read-only `checker` persona); the name rule still covers the review stages of older sessions. Such a run records the
  * code it read; its own writes never count as the user's work in progress.
  */
@@ -322,7 +322,7 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
 /**
  * Whether starting `name` now clashes with what runs (`running`: stage names).
  * Two sessions of one stage write the same files, and Archive moves the change
- * folder away under any other session. The code checks only read (ADR-0088), so
+ * folder away under any other session. The code checks only read (ADR-0090), so
  * they run side by side with each other and with everything else; a check that
  * is running already is not started twice. `checks` is kept for the callers.
  */

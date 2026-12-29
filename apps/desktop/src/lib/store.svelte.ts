@@ -2668,7 +2668,7 @@ export class Store {
     await this.api.post(`/api/sessions/${this.sessionId}/approach-runs/${encodeURIComponent(runId)}/stop`, {});
   }
 
-  /** Stops a running parallel checks run (`run_checks`, ADR-0088); its card settles with what had come back. */
+  /** Stops a running parallel checks run (`run_checks`, ADR-0090); its card settles with what had come back. */
   async stopCheckRun(runId: string): Promise<void> {
     if (!this.sessionId) return;
     await this.api.post(`/api/sessions/${this.sessionId}/check-runs/${encodeURIComponent(runId)}/stop`, {});

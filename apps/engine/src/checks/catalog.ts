@@ -1,7 +1,7 @@
 import { BUILTIN_CHECKS, builtinCheck, expandCheckNames, type CheckCatalogEntry } from '@howlness/protocol';
 
 /**
- * The built-in checks' prompts (ADR-0088). Each check runs as one read-only sub-agent with a fresh context, so its
+ * The built-in checks' prompts (ADR-0090). Each check runs as one read-only sub-agent with a fresh context, so its
  * prompt carries everything: what to check, how, and the answer block the combined report is built from. A feature
  * (OpenSpec) can supply its own prompts for the same checks through a check provider; these are the defaults.
  */
