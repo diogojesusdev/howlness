@@ -259,6 +259,42 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   // No Code reviews list in the column any more.
   await expect(panel.getByRole('region', { name: 'Code reviews' })).toHaveCount(0);
 
+  // A code repo's `2 open` opens the same triage dialog as Triage, and neither launches a session by itself; the specs
+  // store's own line (below) keeps the read-only list.
+  const ghDir = path.join(path.dirname(workspace), 'env-code-repo-gh');
+  if (!fs.existsSync(ghDir)) {
+    fs.mkdirSync(ghDir, { recursive: true });
+    fs.writeFileSync(path.join(ghDir, 'README.md'), '# widgets\n');
+    const codeGit = (args: string[]) => execFileSync('git', ['-C', ghDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
+    codeGit(['init', '-q', '-b', 'feat/harden-auth']);
+    codeGit(['add', '-A']);
+    codeGit(['commit', '-q', '-m', 'start']);
+    codeGit(['remote', 'add', 'origin', 'https://h.example/acme/widgets.git']);
+  }
+  await api('PUT', `${changeBase}/repos`, { repos: [{ kind: 'folder', path: ghDir }] });
+  // The code repo's lane is the second one in the graph: its PR step opens the step detail with the pull request line.
+  const prSteps = panel.getByRole('button', { name: /^PR: open/ });
+  await expect(prSteps).toHaveCount(2, { timeout: 45_000 });
+  await prSteps.last().click();
+  const codeLine = panel.getByRole('group', { name: 'Pull request of widgets' });
+  const sessionsBefore = (await api<{ sessions: unknown[] }>('GET', `/api/scopes/${scope.id}/sessions`)).sessions.length;
+  await expect(codeLine.getByRole('button', { name: /2 open/ })).toBeVisible({ timeout: 45_000 });
+  const triageDialog = page.getByRole('dialog', { name: /Triage the comments of/ });
+  const triageDialogs: string[] = [];
+  for (const trigger of [codeLine.getByRole('button', { name: /2 open/ }), codeLine.getByRole('button', { name: /^Triage the comments of/ })]) {
+    await trigger.click();
+    await expect(triageDialog).toBeVisible();
+    await expect(triageDialog).toContainText('2 of 2 comments selected');
+    await expect(triageDialog.getByRole('button', { name: /^Triage 2 comments$/ })).toBeVisible();
+    triageDialogs.push((await triageDialog.innerText()).replace(/\s+/g, ' '));
+    await page.keyboard.press('Escape');
+    await expect(triageDialog).toHaveCount(0);
+  }
+  expect(triageDialogs[0]).toBe(triageDialogs[1]);
+  expect((await api<{ sessions: unknown[] }>('GET', `/api/scopes/${scope.id}/sessions`)).sessions.length).toBe(sessionsBefore);
+  await api('PUT', `${changeBase}/repos`, { repos: [] });
+  await expect(repos).toContainText('No code repo picked yet');
+
   // The pull request (#5) has open comments: one compact line under its repo (the resolved thread is not counted), and Triage.
   const prLine = repos.getByRole('group', { name: 'Pull request of this folder' });
   // The count opens every comment in a modal (48d9ee7): the two open ones first, the resolved one dimmed.

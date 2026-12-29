@@ -8,17 +8,22 @@ import PrCommentsModal from './PrCommentsModal.svelte';
 
 /**
  * One repo's pull request in a single line, only when it asks for something:
- * conflicts with its base, open review comments (click to peek, Triage opens a
- * picker of the comments to send to the read-only triage session), failing
+ * conflicts with its base, open review comments (Triage opens a picker of the
+ * comments to send to the read-only triage session; the count opens the same
+ * picker on a code repo, and the read-only list on the specs store), failing
  * checks, a change request. Replies, resolving and the full list stay in the
  * Source control tab.
+ *
+ * countTriages: a code repo's N open opens the same triage dialog as Triage.
  */
-let { pr, entry, prs, label }: { pr: PullRequest | null; entry: ChangePrCommentsEntry | null; prs: ChangePrs; label: string } = $props();
+let { pr, entry, prs, label, countTriages = false }: { pr: PullRequest | null; entry: ChangePrCommentsEntry | null; prs: ChangePrs; label: string; countTriages?: boolean } = $props();
 
 let showAll = $state(false);
 let showTriage = $state(false);
 
 const attention = $derived(prAttention(pr, entry));
+// Like the Triage button, the triage dialog is not offered while another pull request's triage is starting.
+const countOpensTriage = $derived(countTriages && !!entry && !prs.busy);
 const allItems = $derived(entry?.comments?.items ?? []);
 const code = $derived(entry ? (file: string, from: number, to: number) => prs.code(entry.name, file, from, to) : null);
 </script>
@@ -31,7 +36,7 @@ const code = $derived(entry ? (file: string, from: number, to: number) => prs.co
       </span>
     {/if}
     {#if attention.open > 0}
-      <button type="button" class="os-pr-count" title="Show all the comments of this pull request" onclick={() => (showAll = true)}>
+      <button type="button" class="os-pr-count" title={countOpensTriage ? 'Pick the comments of this pull request a read-only session should triage' : 'Show all the comments of this pull request'} onclick={() => { if (countOpensTriage) showTriage = true; else showAll = true; }}>
         <Icon name="message-square" size={10} />{attention.open} open
       </button>
     {/if}

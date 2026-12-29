@@ -480,7 +480,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           {@const group = groups.byRepo.get(target.name)}
           {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices repo={target.repo ?? target.name} shown={nameOf(target)} />{/if}
         {/if}
-        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
+        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} countTriages />
       </div>
     {/each}
     {#if !repos.repos.some((target) => target.self)}
@@ -605,7 +605,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {/if}
       {/if}
       {#if only.show === 'pr' || only.show === 'rest'}
-        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
+        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} countTriages />
       {/if}
     </div>
   {/if}
