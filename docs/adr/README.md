@@ -60,6 +60,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0067](0067-session-log-in-chapters.md) | The session log is one view of plain-word chapters, built from the agent's own notes | Accepted | 2026-12-28 |
 | [0068](0068-subagents-and-session-messages-in-the-log.md) | The log shows sub-agents and messages between sessions by their real names, where they happen | Accepted (superseded in part by ADR-0085) | 2026-12-28 |
 | [0071](0071-no-run-commands-compact-in-the-context-popover.md) | Add no run commands to the composer; compact a session from the context meter | Accepted | 2026-12-28 |
+| [0088](0088-smart-compact-fresh-context-when-big-and-idle.md) | Smart compact starts a fresh model context by itself (recap, no summary call) when a session is big and idle; a per-session switch in the context meter | Accepted | 2026-12-29 |
 | [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
 | [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |

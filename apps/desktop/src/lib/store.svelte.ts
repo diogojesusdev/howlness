@@ -1428,6 +1428,15 @@ export class Store {
     }
   }
 
+  /** Turns Smart compact (the automatic fresh context, ADR-0088) on or off for one session. */
+  async setSmartCompact(id: string, on: boolean): Promise<void> {
+    try {
+      this.upsertSession(await this.api.post<SessionSummary>(`/api/sessions/${id}/config`, { smartCompact: on }));
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async clearHistory(id: string): Promise<void> {
     await this.api.post(`/api/sessions/${id}/clear-history`, {});
     // A "Clear view" stamp from before the history was deleted would claim there is a conversation to show again.

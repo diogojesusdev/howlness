@@ -1,8 +1,10 @@
-import type { TimelineItem } from '@howlness/protocol';
-import { transcriptText } from './coordination.js';
+import type { SessionPlan, TimelineItem } from '@howlness/protocol';
+import { authorOf, oneLine, transcriptText } from './coordination.js';
+import { filesTouched } from './handoff.js';
+import { describePlan } from './plan.js';
 
 /** Why a backend's first prompt carries the chat it never saw. */
-export type RecapReason = 'lost' | 'rewound' | 'switch' | 'imported' | 'side';
+export type RecapReason = 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | 'rollover';
 
 const WHY: Record<RecapReason, string> = {
   lost: 'The app could not resume your earlier conversation with the user, so you start without it. ',
@@ -10,6 +12,7 @@ const WHY: Record<RecapReason, string> = {
   switch: 'This session was moved here from another backend, so you start without the earlier conversation. ',
   imported: 'This session was copied here from another copy of the chat, so you start without the earlier conversation. ',
   side: 'This is a side chat: a throwaway aside the user opened next to their main session, copied from it at this point. The main session goes on without it and never sees this chat. ',
+  rollover: 'The app started you on a fresh context to keep the cost down: the conversation below is the same one, and the user sees all of it. ',
 };
 
 /**
@@ -26,11 +29,95 @@ export function previousConversation(input: {
   readsTranscript: boolean;
   /** For a side chat: the main session it was copied from, which the model can read for what happened there since. */
   of?: string | null;
+  /** The session's plan, for a rollover: the goal and todos are what keeps the new context on course. */
+  plan?: SessionPlan;
 }): string {
+  if (input.reason === 'rollover') return rolloverRecap({ id: input.id, items: input.items, plan: input.plan, readsTranscript: input.readsTranscript });
   const recap = transcriptText(input.items, { limit: 40 });
   const more = input.readsTranscript ? ` (read_session with session_id ${input.id} and part=transcript reads earlier items)` : '';
   const main = input.reason === 'side' && input.of && input.readsTranscript
     ? `The main session is ${input.of}: read_session with that session_id shows what happened there after the copy. `
     : '';
   return `<previous_conversation>\n${WHY[input.reason]}${main}This is the end of that chat as the user sees it${more}:\n${recap}\n</previous_conversation>\n\n`;
+}
+
+/** How many of the latest turns a rollover recap carries word for word. */
+export const ROLLOVER_TURNS = 6;
+/** The pinned opening request, one conversation line, and the whole recap's turn text; nothing pasted can re-bloat the new context. */
+export const ROLLOVER_OPENING_MAX = 1200;
+const ROLLOVER_USER_MAX = 1500;
+const ROLLOVER_ASSISTANT_MAX = 2000;
+export const ROLLOVER_TURNS_MAX = 14_000;
+const ROLLOVER_FILES_MAX = 30;
+
+const clip = (value: string, max: number): string => {
+  const text = value.trim();
+  return text.length > max ? `${text.slice(0, max - 1)}… (cut, ${text.length} characters)` : text;
+};
+
+const isInternal = (item: TimelineItem): boolean => item.kind === 'user' && item.from === 'internal';
+
+/** The conversation as turns: each starts at a message that is not howlness's own, and holds only words, never tool calls. */
+function conversationTurns(items: TimelineItem[]): string[][] {
+  const turns: string[][] = [];
+  let hiding = false;
+  for (const item of items) {
+    if (item.kind === 'user') {
+      hiding = isInternal(item);
+      if (hiding) continue;
+      turns.push([`${authorOf(item)}: ${clip(item.text, ROLLOVER_USER_MAX)}`]);
+      continue;
+    }
+    const turn = turns[turns.length - 1];
+    if (hiding || !turn) continue;
+    switch (item.kind) {
+      case 'assistant':
+        if (item.text.trim()) turn.push(`assistant: ${clip(item.text, ROLLOVER_ASSISTANT_MAX)}`);
+        break;
+      case 'question':
+        turn.push(`question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt ? ` → answered: ${oneLine(item.question.answer ?? '', 400)}` : ' (not answered)'}`);
+        break;
+      case 'error':
+        turn.push(`error: ${clip(item.text, 500)}`);
+        break;
+      case 'cancelled':
+        turn.push(`cancelled message: ${clip(item.text, 400)}`);
+        break;
+      default:
+        break;
+    }
+  }
+  return turns;
+}
+
+/**
+ * The `<previous_conversation>` block of a rollover (Smart compact): the same chat on a fresh model context, told as
+ * the conversation only. It anchors the new context with the goal and plan, the user's opening request (kept even when
+ * it is older than the window), and the files the agent wrote, then the latest turns. Tool calls and outputs, and
+ * howlness's own reminders, are left out; `read_session` reads them on demand.
+ */
+export function rolloverRecap(input: { id: string; items: TimelineItem[]; plan?: SessionPlan; readsTranscript: boolean }): string {
+  const turns = conversationTurns(input.items);
+  const window = turns.slice(-ROLLOVER_TURNS);
+  const sections: string[] = [];
+  const plan = input.plan;
+  if (plan && (plan.goal || plan.todos.length)) sections.push(`Current goal and plan:\n${describePlan(plan)}`);
+  const firstUser = input.items.find((item): item is Extract<TimelineItem, { kind: 'user' }> => item.kind === 'user' && !isInternal(item));
+  if (firstUser && turns.length > window.length) {
+    sections.push(`The user's opening request, earlier than the turns below:\n${clip(firstUser.text, ROLLOVER_OPENING_MAX)}`);
+  }
+  const files = filesTouched(input.items);
+  if (files.length) {
+    const shown = files.slice(-ROLLOVER_FILES_MAX);
+    sections.push(`Files edited or created so far${files.length > shown.length ? ` (the latest ${shown.length} of ${files.length})` : ''}:\n${shown.map((file) => `- ${file}`).join('\n')}`);
+  }
+  let kept = window.map((turn) => turn.join('\n'));
+  while (kept.length > 1 && kept.join('\n\n').length > ROLLOVER_TURNS_MAX) kept = kept.slice(1);
+  const body = kept.join('\n\n');
+  const tail = body.length > ROLLOVER_TURNS_MAX ? `… ${body.slice(body.length - ROLLOVER_TURNS_MAX)}` : body;
+  sections.push(`The latest ${kept.length === 1 ? 'turn' : `${kept.length} turns`}, oldest first (tool calls and their output are not included):\n${tail || 'None yet.'}`);
+  const more = input.readsTranscript
+    ? `\nFor anything older, or a tool's output, read_session with session_id ${input.id} and part=transcript reads the whole thread.`
+    : '';
+  return `<previous_conversation>\n${WHY.rollover}Carry on from this; do not mention the fresh context unless it matters.\n\n${sections.join('\n\n')}${more}\n</previous_conversation>\n\n`;
 }

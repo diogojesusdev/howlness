@@ -80,6 +80,7 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
 import { previousConversation } from './recap.js';
+import { rolloverReason } from './rollover.js';
 import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
@@ -238,11 +239,11 @@ export interface SessionRecord {
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
-  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | null;
+  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | 'rollover' | null;
   /** PI starts a fresh conversation on the next prompt (after a move from another backend): it carries a recap too. */
   piRecap?: boolean;
-  /** Why the PI recap is sent: another backend moved it here, or it was copied from another session. */
-  piRecapReason?: 'switch' | 'imported' | 'side' | null;
+  /** Why the PI recap is sent: another backend moved it here, it was copied from another session, or Smart compact started a fresh context. */
+  piRecapReason?: 'switch' | 'imported' | 'side' | 'rollover' | null;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
   copilotRewound?: boolean;
   /**
@@ -317,6 +318,8 @@ export interface SessionRecord {
   mcp?: string[] | null;
   /** This session's own tool-approval mode; unset means the global settings decide. */
   approvals?: ApprovalMode | null;
+  /** Smart compact (ADR-0088): unset means on; only an explicit false turns the automatic fresh context off. */
+  smartCompact?: boolean;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
   depth: number;
@@ -2130,6 +2133,7 @@ export class SessionHost {
       tokens: record.tokens,
       ...(record.credits == null ? {} : { credits: record.credits }),
       ...(record.approvals ? { approvals: record.approvals } : {}),
+      smartCompact: record.smartCompact !== false,
       ...(record.taintedBy?.length ? { taintedBy: record.taintedBy } : {}),
       parentId: record.parentId ?? null,
       ...(record.hookRun?.sessionId ? { hookOf: record.hookRun.sessionId } : {}),
@@ -4276,9 +4280,14 @@ export class SessionHost {
     if (record.backend === 'copilot') return this.#rewindCopilot(record, itemId);
     const live = await this.#ensureLive(record);
     if (!live.session) throw fail('the PI session is not open', 409);
+    // A fresh context (Smart compact) left the earlier prompts out of the model's history: they cannot be rewound to.
+    const rolledAt = items.reduce((at, item, position) => (item.kind === 'compaction' && item.rollover ? position : at), -1);
+    if (index < rolledAt) throw fail("This prompt is from before the context was refreshed, so it is not in the model's history and the session cannot be rewound to it.", 409);
     // Which of the model's prompts this is: the same text can be sent twice, so the nth sender of it is the nth match.
-    const same = items.slice(0, index + 1).filter((item) => item.kind === 'user' && !item.from && item.text === target.text).length;
-    const candidates = live.session.getUserMessagesForForking().filter((entry) => entry.text.includes(target.text));
+    const same = items.slice(rolledAt + 1, index + 1).filter((item) => item.kind === 'user' && !item.from && item.text === target.text).length;
+    // The first prompt after a fresh context starts with a recap of the chat, which quotes older prompts: it is matched by its own text.
+    const ownText = (text: string) => text.replace(/^<previous_conversation>[\s\S]*?<\/previous_conversation>\s*/, '');
+    const candidates = live.session.getUserMessagesForForking().filter((entry) => ownText(entry.text).includes(target.text));
     const entry = candidates[same - 1];
     if (!entry) throw fail("This prompt is not in the model's history any more (it was compacted away), so the session cannot be rewound to it.", 409);
     const result = await live.session.navigateTree(entry.entryId, { summarize: false });
@@ -4914,7 +4923,9 @@ export class SessionHost {
     await this.#applyPendingConfig(live);
     await this.#applyMode(live);
     await this.#applyPersona(live);
-    // The user's own message is in the thread before the hooks judge it, so their row lands under it.
+    // Smart compact: a large, idle conversation starts this prompt on a fresh model context (ADR-0088).
+    if (!inbox) await this.#rolloverIfDue(live, from, retry);
+    // The user's own message is in the thread before the hooks judge it, so their row lands under it., so their row lands under it.
     if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     let sentText = live.silentPlanTurn
       ? `<internal_plan_reminder>${text}\nUpdate the plan if needed. Do not acknowledge this reminder; reply exactly ${QUIET_REPLY} when done.</internal_plan_reminder>`
@@ -5016,7 +5027,7 @@ export class SessionHost {
       record.copilotPersona = persona.id;
       if (record.copilotRecap) {
         const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
-        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp, of: record.sideOf }) + prompt;
+        prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: mcp, of: record.sideOf, plan: live.meta.plan }) + prompt;
         record.copilotRecap = false;
         record.copilotRecapReason = null;
         record.copilotRewound = false;
@@ -5029,7 +5040,8 @@ export class SessionHost {
     } else if (record.backend !== 'copilot' && record.piRecap) {
       // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
       // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
-      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true, of: record.sideOf }) + prompt;
+      const reason = record.piRecapReason ?? 'switch';
+      prompt = previousConversation({ id: record.id, items: this.#recapItems(record.id, reason), reason, readsTranscript: true, of: record.sideOf, plan: live.meta.plan }) + prompt;
       record.piRecap = false;
       record.piRecapReason = null;
       this.#save();
@@ -5868,6 +5880,112 @@ export class SessionHost {
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+  }
+
+  /** The thread a recap is written from: a rollover's stops at its divider, so the prompt being sent is not told twice. */
+  #recapItems(sessionId: string, reason: string): TimelineItem[] {
+    const items = this.#timeline.list(sessionId);
+    if (reason !== 'rollover') return items;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index]!;
+      if (item.kind === 'compaction' && item.rollover) return items.slice(0, index);
+    }
+    return items;
+  }
+
+  /**
+   * Smart compact (ADR-0088): before a prompt, when the session is large and its prompt cache has gone cold (a lead also
+   * when the context is simply big), the model's conversation starts over. Nothing is summarised by a model: the next
+   * prompt carries a recap of the chat as words (see `rolloverRecap`), the thread keeps every message and gets one divider,
+   * and the session's spend carries over. Never during a turn, and never for a prompt howlness wrote itself.
+   */
+  async #rolloverIfDue(live: LiveSession, from: MessageOrigin | undefined, retry: boolean): Promise<void> {
+    const { record } = live;
+    const hasThread = live.copilot ? record.copilotGreeted === true && !record.copilotRecap : !!live.session && !record.piRecap;
+    if (!hasThread) return;
+    const reason = rolloverReason({
+      smartCompact: record.smartCompact,
+      lead: !!leadRole(record),
+      excluded: !!record.parentId || !!record.hookRun || !!record.sideOf,
+      contextTokens: record.contextTokens ?? 0,
+      lastTurnEndedAt: record.lastTurnEndedAt ?? null,
+      hasReply: this.#timeline.list(record.id).some((item) => item.kind === 'assistant'),
+      internal: retry || live.silentPlanTurn === true || from === 'internal',
+      now: Date.now(),
+    });
+    if (!reason) return;
+    if (record.cwd && !fs.existsSync(record.cwd)) return;
+    try {
+      if (live.copilot) await this.#rolloverCopilot(live);
+      else await this.#rolloverPi(live);
+    } catch (error) {
+      // The old context is still open and still works: the prompt goes on it, and the next one tries again.
+      console.error(`[session] smart compact skipped for ${record.id}: ${messageOf(error)}`);
+      return;
+    }
+    live.lastContext = undefined;
+    live.lastWorkspace = undefined;
+    live.lastApprovals = undefined;
+    live.promptsSinceGuidance = 0;
+    record.updatedAt = nowIso();
+    const item: TimelineItem = { kind: 'compaction', id: timelineItemId('c'), at: nowIso(), rollover: true };
+    this.#timeline.append(record.id, item);
+    this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+    // The meter shows the fresh context at once instead of the size it left behind.
+    this.#setContext(record, 0, record.contextWindow ?? null);
+    this.#publishSummary(record);
+  }
+
+  /** A new CLI conversation next to the old one, which closes once the new one is bound: a failure leaves the old one untouched. */
+  async #rolloverCopilot(live: LiveSession): Promise<void> {
+    const { record } = live;
+    const old = live.copilot!;
+    const oldId = record.copilotSessionId ?? null;
+    // What the old conversation spent is folded into the session's total, which the new one's log starts again from zero.
+    this.#refreshCredits(record);
+    const creditsBefore = record.credits ?? 0;
+    const liveRef: { current: LiveSession | null } = { current: null };
+    const early: CopilotEvent[] = [];
+    record.copilotSessionId = null;
+    let session: CopilotSession;
+    try {
+      session = await this.#connectCopilot(record, liveRef, this.#copilotModel(record.model), early);
+    } catch (error) {
+      record.copilotSessionId = oldId;
+      throw error;
+    }
+    await this.#copilot.closeSession(old.id).catch(() => undefined);
+    live.copilot = session;
+    liveRef.current = live;
+    record.copilotCreditsBefore = creditsBefore;
+    record.copilotSessionId = session.id;
+    record.copilotGreeted = false;
+    record.copilotRecap = true;
+    record.copilotRecapReason = 'rollover';
+    record.copilotRewound = false;
+    for (const event of early.splice(0)) this.#onCopilotEvent(live, event);
+    Object.assign(record, session.contextSelection());
+    const actualModel = session.currentModelId();
+    if (actualModel) record.model = `copilot/${actualModel}`;
+    const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
+    record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
+    this.#save();
+  }
+
+  /** PI opens a new conversation file in the same live session; the old file stays on disk. */
+  async #rolloverPi(live: LiveSession): Promise<void> {
+    const { record } = live;
+    const oldFile = record.piFile ?? null;
+    record.piFile = null;
+    try {
+      await this.#open(record, this.#presetFor(record), this.#models.find(record.model), live);
+    } catch (error) {
+      record.piFile = oldFile;
+      throw error;
+    }
+    record.piRecap = true;
+    record.piRecapReason = 'rollover';
+    this.#save();
   }
 
   /**
@@ -7630,6 +7748,8 @@ export class SessionHost {
       presetId?: string | null;
       skills?: string[];
       approvals?: ApprovalMode | null;
+      /** Smart compact (ADR-0088) on or off for this session; takes effect from the next prompt and leaves no line in the thread. */
+      smartCompact?: boolean;
       /**
        * `defer`: remember the model and apply it to the next prompt, leaving the running
        * turn on the model it started with. `now` (the default): apply it immediately.
@@ -7738,6 +7858,10 @@ export class SessionHost {
         record.approvals = patch.approvals ?? null;
         recordChange({ field: 'approvals', from: before.approvals ?? 'settings', to: record.approvals ?? 'settings', applied: !running });
       }
+    }
+    if (patch.smartCompact !== undefined) {
+      if (typeof patch.smartCompact !== 'boolean') throw fail('smartCompact must be true or false.', 400);
+      record.smartCompact = patch.smartCompact ? undefined : false;
     }
     if (patch.skills) {
       record.skills = patch.skills;

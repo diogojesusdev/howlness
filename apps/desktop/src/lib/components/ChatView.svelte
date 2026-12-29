@@ -11,6 +11,7 @@ import { ApiError } from '../api';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Popover from '../ui/Popover.svelte';
+import Switch from '../ui/Switch.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, PullRequest, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
@@ -1316,6 +1317,8 @@ let detailsOpen = $state(false);
 /** Why the last compaction of a session did not happen, kept beside the button that started it. */
 let compactError = $state<{ id: string; text: string; failed: boolean } | null>(null);
 const compacting = $derived(!!session && !!store.compacting[session.id]);
+/** Smart compact is on unless the session says false. */
+const smartCompactOn = $derived(session?.smartCompact !== false);
 /** Why Compact cannot run now, or null when it can. */
 const compactBlocked = $derived(
   draft || !session || !store.timeline.some((item) => item.kind === 'assistant') ? 'There is nothing to compact yet.'
@@ -2042,7 +2045,7 @@ const kindLabel = $derived(session && !lead && !stage
           {:else if item.kind === 'hook'}
             <HookRow {item} />
           {:else if item.kind === 'compaction'}
-            <div class="ws-faint small hl-compaction">— context compacted —</div>
+            <div class="ws-faint small hl-compaction">{item.rollover ? '— fresh context started —' : '— context compacted —'}</div>
           {:else if item.kind === 'note'}
             <div class="ws-faint small hl-compaction">{item.text}</div>
           {:else if item.kind === 'error'}
@@ -2345,6 +2348,12 @@ const kindLabel = $derived(session && !lead && !stage
           {/if}
         </dl>
       <div class="hl-compact-box">
+        {#if session && !draft}
+          <div class="hl-smart">
+            <Switch checked={smartCompactOn} label="Smart compact" text="Smart compact" onchange={(next) => void store.setSmartCompact(session.id, next)} />
+            <p>{smartCompactOn ? 'Starts a fresh context by itself when this chat is large and idle. The messages here stay.' : 'Off: the context only shrinks when you compact it.'}</p>
+          </div>
+        {/if}
         <Button size="sm" action="compact" busy={compacting} disabled={!!compactBlocked} onclick={() => void compactNow()}>Compact session</Button>
         {#if compactError && compactError.id === session?.id}
           <p class:hl-compact-error={compactError.failed} role="status">{compactError.text}</p>
@@ -2367,6 +2376,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-metrics-facts dd { margin: 0; text-align: right; }
   .hl-compact-box { display: grid; gap: 6px; justify-items: start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
   .hl-compact-box p { margin: 0; max-width: 26ch; font: var(--type-hint) var(--sans); color: var(--muted); }
+  .hl-smart { display: grid; gap: 4px; justify-items: start; margin-bottom: 6px; }
   .hl-compact-box .hl-compact-error { color: var(--error); }
   .hl-compacting { flex: 1; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
 

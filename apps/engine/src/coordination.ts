@@ -650,7 +650,7 @@ export function transcriptLine(item: TimelineItem): string | null {
     case 'cancelled':
       return `cancelled message: ${clipText(item.text, 400)}`;
     case 'compaction':
-      return 'the context was compacted';
+      return item.rollover ? 'a fresh model context started here (the chat above is unchanged)' : 'the context was compacted';
     case 'note':
       return `app note: ${clipText(item.text, 400)}`;
     case 'config':

@@ -1935,6 +1935,8 @@ export interface SessionSummary {
   credits?: number | null;
   /** This session's tool-approval mode; absent means the global setting decides. */
   approvals?: ApprovalMode | null;
+  /** Smart compact (ADR-0088): the engine starts a fresh model context between turns when this session is large and idle. Off only when false. */
+  smartCompact?: boolean;
   /** Where untrusted content entered this session; the header shows a quiet marker while it is set. */
   taintedBy?: string[];
   parentId?: string | null;
@@ -2903,7 +2905,8 @@ export type TimelineItem =
   | { kind: 'error'; id: string; at: string; text: string; }
   /** One quiet line about the session itself, not about its work: the app moved it to another backend here. */
   | { kind: 'note'; id: string; at: string; text: string; }
-  | { kind: 'compaction'; id: string; at: string; summary?: string; }
+  /** `rollover`: not a summary but a fresh model context (Smart compact, ADR-0088); the chat above it stays whole. */
+  | { kind: 'compaction'; id: string; at: string; summary?: string; rollover?: boolean; }
   /** Agentic hooks that ran at one trigger: one compact row naming each, which opens the run. */
   | {
     kind: 'hook'; id: string; at: string; trigger: import('./hooks.js').HookTriggerId; runs: import('./hooks.js').HookRunSummary[];
