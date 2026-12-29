@@ -384,7 +384,7 @@ describe('session tools', () => {
     it('messages any session with notify_me, and says how the answer comes back', async () => {
       const { bridge, tools } = full();
       const sent = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 'howlness:session/s7', text: 'Check the parser', notify_me: true }));
-      expect(bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Check the parser', notifyMe: true, immediate: false });
+      expect(bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Check the parser', notifyMe: true, immediate: false, notes: [] });
       expect(sent).toMatch(/arrives as your next message/);
       const plain = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 's8', text: 'FYI' }));
       expect(plain).toMatch(/wait_for_session/);
@@ -394,7 +394,7 @@ describe('session tools', () => {
       const steer = full({ messageSession: vi.fn(async () => 'steer' as const) });
       expect(outputOf(await findTool(steer.tools, 'message_session').execute('c', { session_id: 's7', text: 'Use the other approach', immediate: true })))
         .toMatch(/^Steered: the text is scheduled for the running turn/);
-      expect(steer.bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Use the other approach', notifyMe: false, immediate: true });
+      expect(steer.bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Use the other approach', notifyMe: false, immediate: true, notes: [] });
       const queued = full({ messageSession: vi.fn(async () => 'queued' as const) });
       expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'Later' , immediate: true })))
         .toMatch(/^Received in the target session's private inbox\. The model has not read it yet/);
@@ -480,8 +480,24 @@ describe('session tools', () => {
       skills: ['ui-check'],
       worktree: true,
       notifyMe: false,
+      notes: [],
     });
     expect(outputOf(result)).toContain('Started session s1');
+  });
+
+  it('adds what became of the referenced attachments to the result of a start and a message', async () => {
+    const fill = (notes?: string[]) => { notes?.push('Attachment #2 (two.png) went with the message.', 'Attachment #9 was not sent: the sending session has no such attachment.'); };
+    const bridge = makeBridge({
+      startSession: vi.fn(async (input: { notes?: string[] }) => { fill(input.notes); return 's1'; }),
+      messageSession: vi.fn(async (input: { notes?: string[] }) => { fill(input.notes); return 'started' as const; }),
+    });
+    const tools = createCustomTools(makeHost(bridge));
+    const started = outputOf(await findTool(tools, 'start_session').execute('c', { prompt: 'Look at ⟦att:2⟧' }));
+    expect(started).toContain('Started session s1');
+    expect(started).toContain('\n\nAttachment #2 (two.png) went with the message.\nAttachment #9 was not sent: the sending session has no such attachment.');
+    const messaged = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 's7', text: 'Look at ⟦att:2⟧' }));
+    expect(messaged).toMatch(/^Message sent\./);
+    expect(messaged).toContain('Attachment #9 was not sent');
   });
 
   it('turns a refused start into a readable result instead of a crash', async () => {
@@ -594,7 +610,7 @@ describe('session tools', () => {
       expect(lead.map((entry) => entry.name)).not.toContain('message_workspace_master');
       const sent = outputOf(await findTool(lead, 'message_change_master').execute('c1', { change: 'harden-auth', text: 'Fix N1' }));
       expect(sent).toMatch(/^Message sent to the Change Master of harden-auth\. When it finishes you get its last message/);
-      expect(master.messageSession).toHaveBeenCalledWith({ sessionId: 'cm-harden-auth', text: 'Fix N1', notifyMe: true });
+      expect(master.messageSession).toHaveBeenCalledWith({ sessionId: 'cm-harden-auth', text: 'Fix N1', notifyMe: true, notes: [] });
       expect(outputOf(await findTool(lead, 'message_change_master').execute('c2', { change: '', text: 'x' }))).toMatch(/^Not sent: say which change/);
       expect(outputOf(await findTool(lead, 'message_change_master').execute('c3', { change: 'a', text: ' ' }))).toMatch(/^Not sent: write the whole request/);
 
@@ -603,7 +619,7 @@ describe('session tools', () => {
       expect(change.map((entry) => entry.name)).toContain('message_workspace_master');
       expect(change.map((entry) => entry.name)).not.toContain('message_change_master');
       expect(outputOf(await findTool(change, 'message_workspace_master').execute('c4', { text: 'Start a new change' }))).toMatch(/^Message sent to the Workspace Master\./);
-      expect(workspaceMasterBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true });
+      expect(workspaceMasterBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true, notes: [] });
     });
 
     it('returns a refused hand-off as text', async () => {

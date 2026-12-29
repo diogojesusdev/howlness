@@ -46,6 +46,8 @@ export interface SubagentRequest {
   /** The isolated worktree and branch to record on the child session. */
   worktree?: string;
   branch?: string;
+  /** Filled in by the host: what became of the attachments the task points at (`⟦att:N⟧`), for the tool result. */
+  notes?: string[];
 }
 
 export interface SubagentResult {
@@ -95,13 +97,16 @@ export interface SessionBridge {
     notifyMe?: boolean;
     /** Multi-repo workspaces only: the repo (label or id) of the workspace to start it in; default this session's own. */
     repo?: string;
+    /** Filled in by the host: what became of the attachments the prompt points at (`⟦att:N⟧`), for the tool result. */
+    notes?: string[];
   }): Promise<string>;
   /**
    * `notifyMe`: the target's next turn end arrives as this session's next message.
    * `immediate` is accepted for older callers; all messages now take the earliest safe delivery path.
+   * `notes` is filled in by the host with what became of the attachments the text points at (`⟦att:N⟧`).
    * Returns what happened to the text: steered mid-turn, queued for its next turn, or started its turn.
    */
-  messageSession(input: { sessionId: string; text: string; notifyMe?: boolean; immediate?: boolean }): Promise<MessageDelivery | void>;
+  messageSession(input: { sessionId: string; text: string; notifyMe?: boolean; immediate?: boolean; notes?: string[] }): Promise<MessageDelivery | void>;
   /** Ends the turn `sessionId` is running, as the user's Stop button does; resolves with what was stopped. */
   stopSession?(input: { sessionId: string }): Promise<{ id: string; title: string }>;
   /**
@@ -725,7 +730,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
         + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
         + 'A sub-agent that needs a decision may ask you or the user, or end its turn asking in its reply when ask cards are off; give it everything it needs and expect a written result. '
-        + 'The sub-agent does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
+        + 'The sub-agent does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the sub-agent can read. '
         + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
         + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
       promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result (parallel when called several times in one message).',
@@ -745,8 +750,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       }, ['task']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
         const optional = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+        const notes: string[] = [];
         const result = await host.spawnSubagent({
           task: String(params.task ?? ''),
+          notes,
           name: typeof params.name === 'string' ? params.name : undefined,
           preset: typeof params.preset === 'string' ? params.preset : undefined,
           readOnly: params.read_only === true,
@@ -754,12 +761,13 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           effort: optional(params.effort),
           background: params.background === true,
         }, signal);
-        if (!result.ok) return text(result.childId ? result.text : `The sub-agent failed: ${result.text}`);
+        const withNotes = (value: string) => (notes.length ? `${value}\n\n${notes.join('\n')}` : value);
+        if (!result.ok) return text(withNotes(result.childId ? result.text : `The sub-agent failed: ${result.text}`));
         if (params.background === true) {
-          return text(`Sub-agent ${result.childId} started in the background. Carry on; its result arrives as your next message `
-            + '(or call wait_for_session with its id when you need it in this turn).');
+          return text(withNotes(`Sub-agent ${result.childId} started in the background. Carry on; its result arrives as your next message `
+            + '(or call wait_for_session with its id when you need it in this turn).'));
         }
-        return text(result.text || '(the sub-agent finished without a final message)');
+        return text(withNotes(result.text || '(the sub-agent finished without a final message)'));
       },
     },
   ];
@@ -1453,9 +1461,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     const handOff = async (resolve: () => Promise<string>, body: string, started: string, follow: string) => {
       if (!body) return text('Not sent: write the whole request in `text`, then call the tool again.');
       try {
-        const delivery = await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true });
+        const notes: string[] = [];
+        const delivery = await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true, notes });
         const receipt = delivery === 'queued' ? inboxReceipt : delivery === 'steer' ? steerReceipt : started;
-        return text(`${receipt} ${follow}`);
+        return text(`${receipt} ${follow}${notes.length ? `\n\n${notes.join('\n')}` : ''}`);
       } catch (error) {
         return text(`Not sent: ${failure(error)}.`);
       }
@@ -1468,7 +1477,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Start a new session in this repo/folder that works in the background on its own, and return its id without '
           + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
-          + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. Use task instead when you need the result inside this turn. '
+          + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the new session can read (same workspace only; the result says what was not sent). Use task instead when you need the result inside this turn. '
           + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
           + 'In a multi-repo workspace, `repo` starts it in another repo of the workspace. '
           + (coordinator
@@ -1502,6 +1511,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           if (!prompt) return text('Not started: give the session a prompt with the whole request, then call start_session again.');
           const refused = bridge.claim?.('start') ?? null;
           if (refused) return text(`Not started: ${refused}`);
+          const notes: string[] = [];
+          const withNotes = (value: string) => (notes.length ? `${value}\n\n${notes.join('\n')}` : value);
           try {
             const title = typeof params.title === 'string' ? oneLine(params.title, SESSION_NAME_MAX) : '';
             const id = await bridge.startSession({
@@ -1513,13 +1524,14 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               ...optionalChoices(params),
               notifyMe: params.notify_me === true,
               repo: typeof params.repo === 'string' && params.repo.trim() ? params.repo.trim() : undefined,
+              notes,
             });
-            return text(coordinator
+            return text(withNotes(coordinator
               ? `Started session ${id}. It works on its own. End your turn now without calling any other tool and without writing more than `
                 + 'a short note to the user: when that session finishes, its last message arrives as the next message.'
               : params.notify_me === true
                 ? `Started session ${id}. It works in the background; when its first turn ends, its last message arrives as your next message.`
-                : `Started session ${id}. It works in the background; read_session or wait_for_session follow it.`);
+                : `Started session ${id}. It works in the background; read_session or wait_for_session follow it.`));
           } catch (error) {
             bridge.release?.('start');
             return text(`Could not start that session: ${failure(error)}.`);
@@ -1535,7 +1547,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'returns immediately and does not wait for an answer. Never for a session that waits for the user\'s answer, and never '
           + 'to answer a question for the user. An idle target starts a turn; a running PI target takes the message at its next '
           + 'supported model boundary. A running Copilot target receives it privately for after its active prompt, without interruption. '
-          + 'The other session does not see your conversation: write the whole request, including the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
+          + 'The other session does not see your conversation: write the whole request, including the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the other session can read (same workspace only; the result says what was not sent). '
           + (coordinator
             ? 'Then end your turn: when that session finishes, its last message arrives as the next message.'
             : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here).'),
@@ -1553,14 +1565,15 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           try {
             const notifyMe = coordinator || params.notify_me === true;
             const immediate = params.immediate === true;
-            const delivery = await bridge.messageSession({ sessionId, text: body, notifyMe, immediate });
+            const notes: string[] = [];
+            const delivery = await bridge.messageSession({ sessionId, text: body, notifyMe, immediate, notes });
             // The message went, but a session whose agent cannot do the work refuses it: say so now, not after its turn fails.
             const target = bridge.sessionRoster({ allScopes: true }).find((entry) => entry.id === sessionId);
             const note = target?.limits?.length
               ? `\n\nCareful: that session runs the ${target.preset ?? 'default'} agent, which ${target.limits.join(' and ')}. `
                 + 'If this work needs that, it will be refused: start a session with a preset that can do it instead.'
               : '';
-            const reply = (value: string) => text(`${value}${note}`);
+            const reply = (value: string) => text(`${value}${note}${notes.length ? `\n\n${notes.join('\n')}` : ''}`);
             const receipt = delivery === 'steer' ? steerReceipt : delivery === 'queued' ? inboxReceipt : 'Message sent.';
             const follow = coordinator
               ? ' When that session finishes you get its last message as a new message. Send any other message this turn needs, then end your turn without calling other tools.'

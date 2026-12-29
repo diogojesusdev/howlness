@@ -212,6 +212,12 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  if (text.includes('[inspect-prompt]')) {
+    await answer(`PROMPT-IMAGES=${session.lastImages ?? 0}\n${text}\nPROMPT-END`);
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[slow]')) {
     session.slowFinish = finish;
     setTimeout(() => {
@@ -496,6 +502,8 @@ function handleRequest(message) {
     const text = Array.isArray(params.prompt)
       ? params.prompt.map((block) => (block && block.type === 'text' ? String(block.text ?? '') : '')).join('\n')
       : '';
+    const images = Array.isArray(params.prompt) ? params.prompt.filter((block) => block && block.type === 'image').length : 0;
+    session.lastImages = images;
     void runPrompt(session, id, text).catch((error) => {
       respondError(id, -32603, error instanceof Error ? error.message : String(error));
     });

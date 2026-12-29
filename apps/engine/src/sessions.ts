@@ -57,7 +57,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { backendAutoApprover, backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendAutoApprover, backendDefaults, canonicalSessionValue, canonicalStageName, extractRefs, findLeakedToolCalls, isQuietReply, mapRefs, parsePrompt, QUIET_REPLY, serializePrompt, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -352,6 +352,9 @@ function sanitizeNumbers(value: unknown): Record<string, number> {
   }
   return out;
 }
+
+/** The most files one delegation (start_session, message_session, task) carries along by reference. */
+const MAX_FORWARDED_ATTACHMENTS = 8;
 
 /** The attachments of a message that have a number, in the shape the reference table needs. */
 function numberedAttachments(attachments: AttachmentRef[]): RefAttachment[] {
@@ -3494,12 +3497,15 @@ export class SessionHost {
     text: string,
     from: MessageOrigin,
     sender: MessageSender,
-    options: Pick<InboxMessage, 'notifySessionId' | 'parentQuestion' | 'quiet'> = {},
+    options: Pick<InboxMessage, 'notifySessionId' | 'parentQuestion' | 'quiet' | 'attachments'> = {},
   ): Promise<MessageDelivery> {
     const { record, meta } = this.#metaOf(sessionId);
     if (record.archivedAt) throw fail('that session is archived', 409);
     if (record.cwd && !fs.existsSync(record.cwd)) throw fail('the folder of that session is gone', 409);
-    const item: InboxMessage = { id: shortId('qm'), text, createdAt: nowIso(), from, sender, ...options };
+    const { attachments, ...rest } = options;
+    // Files sent along take this session's numbers now, so the text and the files agree whenever the message is read.
+    const numbered = attachments?.length ? this.numberAttachments(sessionId, attachments, text) : null;
+    const item: InboxMessage = { id: shortId('qm'), text: numbered?.text ?? text, createdAt: nowIso(), from, sender, ...rest, ...(numbered ? { attachments: numbered.attachments } : {}) };
     meta.inbox.push(item);
     try {
       this.#saveMeta(record, meta);
@@ -6049,6 +6055,50 @@ export class SessionHost {
     return { attachments: out, text: fixed };
   }
 
+  /**
+   * The files a delegation points at (`⟦att:N⟧`), resolved in the session that writes it, so the receiver gets them as
+   * its own attachments instead of a number that means nothing there. Only attachments this session holds, that are
+   * still stored, go to a session of the same workspace, at most `MAX_FORWARDED_ATTACHMENTS` of them. A reference that
+   * cannot go is replaced in the text by a plain sentence saying why (never left as a number the receiver could read as
+   * one of its own) and listed in `notes` for the sender. The files keep their numbers here; the receiver's
+   * `numberAttachments` renumbers on a collision. Text without an attachment reference comes back untouched.
+   */
+  #forwardAttachments(source: SessionRecord, text: string, targetScopeId: string, notes?: string[]): { text: string; attachments: AttachmentRef[] } {
+    if (!extractRefs(text).some((ref) => ref.kind === 'att')) return { text, attachments: [] };
+    const idOfNumber = new Map(Object.entries(this.#meta(source).attachmentNumbers).map(([id, number]) => [String(number), id]));
+    const group = workspaceOf(this.#scopes, source.scopeId);
+    const sameWorkspace = source.scopeId === targetScopeId || (!!group && workspaceOf(this.#scopes, targetScopeId)?.id === group.id);
+    const sent: AttachmentRef[] = [];
+    const kept = new Set<string>();
+    const refused = new Map<string, string>();
+    for (const ref of extractRefs(text)) {
+      if (ref.kind !== 'att') continue;
+      const id = idOfNumber.get(ref.id);
+      const stored = id ? this.#attachments.get(id) : null;
+      const why = !id ? 'the sending session has no such attachment'
+        : !stored ? 'the file is no longer stored'
+          : !sameWorkspace ? 'the receiving session is in another workspace'
+            : sent.length >= MAX_FORWARDED_ATTACHMENTS ? `at most ${MAX_FORWARDED_ATTACHMENTS} files go with one message`
+              : null;
+      if (why || !stored) {
+        refused.set(ref.id, why ?? 'the file is no longer stored');
+        continue;
+      }
+      kept.add(ref.id);
+      sent.push({
+        id: stored.id, name: stored.name, mime: stored.mime, size: stored.size, kind: stored.kind, number: Number(ref.id),
+        ...(stored.extractedChars !== undefined ? { extractedChars: stored.extractedChars } : {}),
+      });
+    }
+    for (const attachment of sent) notes?.push(`Attachment #${attachment.number} (${attachment.name}) went with the message.`);
+    for (const [number, why] of refused) notes?.push(`Attachment #${number} was not sent: ${why}.`);
+    if (!refused.size) return { text, attachments: sent };
+    const fixed = serializePrompt(parsePrompt(text).map((segment) => (segment.type === 'ref' && segment.ref.kind === 'att' && refused.has(segment.ref.id)
+      ? { type: 'text' as const, text: `[attachment #${segment.ref.id} was not sent: ${refused.get(segment.ref.id)}]` }
+      : segment)));
+    return { text: fixed, attachments: sent };
+  }
+
   /** The lookups references resolve against: this session's (or a new session's) folder and what howlness knows. */
   refSources(scopeId: string, cwd: string, sessionId: string | null): RefSources {
     const scope = this.#scopes.get(scopeId);
@@ -7998,6 +8048,7 @@ export class SessionHost {
       if (hooked.context.length) request = { ...request, task: `${request.task}\n\n${hookNoteText(hooked.context)}` };
     }
     this.#spawning.set(parent.record.id, spawning + 1);
+    const forwarded = this.#forwardAttachments(parent.record, request.task, parent.record.scopeId, request.notes);
     const child = await this.create({
       scope,
       title: request.name?.trim() ? `${name} · ${request.task.slice(0, 40)}` : request.task.slice(0, 60),
@@ -8010,7 +8061,8 @@ export class SessionHost {
       parentWaits: request.background !== true,
       depth,
       wait: true,
-      prompt: request.task,
+      prompt: forwarded.text,
+      attachments: forwarded.attachments,
       backend,
       // A sub-agent runs in the parent's mode, on its model and effort unless the task call picks others.
       mode: parseSessionMode(parent.record.mode) ?? DEFAULT_SESSION_MODE,
@@ -8319,14 +8371,15 @@ export class SessionHost {
     const scope = () => this.#scopes.get(record.scopeId);
     // The Workspace Master hears every session it messages, a Change Master included. A Change Master
     // handing work to the Workspace Master does not wait for it: that could be a loop.
-    const sendTo = async (sessionId: string, text: string, notifyMe: boolean): Promise<MessageDelivery> => {
+    const sendTo = async (sessionId: string, text: string, notifyMe: boolean, notes?: string[]): Promise<MessageDelivery> => {
       const refused = messageRefusal(record, this.#coordinated(sessionId));
       if (refused) throw new Error(refused);
       const target = this.#records.get(sessionId)!;
       const subscribe = (notifyMe || record.kind === 'workspace-master')
         && !(leadRole(record) === 'change master' && leadRole(target) === 'workspace-master');
-      const delivery = await this.#receiveSessionMessage(sessionId, text, record.kind === 'workspace-master' ? 'workspace-master' : 'session',
-        this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined });
+      const forwarded = this.#forwardAttachments(record, text, target.scopeId, notes);
+      const delivery = await this.#receiveSessionMessage(sessionId, forwarded.text, record.kind === 'workspace-master' ? 'workspace-master' : 'session',
+        this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined, ...(forwarded.attachments.length ? { attachments: forwarded.attachments } : {}) });
       if (subscribe) this.#watchFailures(record, sessionId);
       target.messagedBy = record.id;
       target.messagedAt = nowIso();
@@ -8420,7 +8473,7 @@ export class SessionHost {
       // archive sessions of its own scope. The Workspace Master preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
-        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo }) => {
+        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo, notes }) => {
           const target = repo?.trim() ? this.#workspaceRepo(record, repo.trim()) : scope();
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
@@ -8439,11 +8492,13 @@ export class SessionHost {
               throw new Error(`unknown preset "${wanted}"; available presets: ${available}`);
             }
           }
+          const forwarded = this.#forwardAttachments(record, prompt, target.id, notes);
           const created = await this.create({
             scope: target,
             title: title || prompt.slice(0, 60),
             kind: 'work',
-            prompt,
+            prompt: forwarded.text,
+            attachments: forwarded.attachments,
             worktree: worktree === true,
             presetId: wanted || undefined,
             skills,
@@ -8461,7 +8516,7 @@ export class SessionHost {
           this.#markWork(record.id, 'started');
           return created.record.id;
         },
-        messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
+        messageSession: ({ sessionId, text, notifyMe, notes }) => sendTo(sessionId, text, notifyMe === true, notes),
         stopSession: async ({ sessionId }) => {
           const refused = stopRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);

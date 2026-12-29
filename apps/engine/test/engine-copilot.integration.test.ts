@@ -124,6 +124,47 @@ describe('engine with the Copilot backend (mock CLI)', () => {
       expect(items.some((item) => item.kind === 'cancelled')).toBe(false);
     }, 60_000);
 
+    it('delivers a file a message points at to a running Copilot session once its turn ends', async () => {
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+      const team = await createScope('copilot-inbox-files');
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+      let sender: { id: string };
+      try {
+        sender = await createSession('Ready to send a file', {}, team);
+      } finally {
+        await harness.api('POST', '/api/settings', { backend: 'copilot' });
+      }
+      await waitForAssistant(sender.id);
+      const upload = async (name: string) => {
+        const response = await fetch(`${harness.base}/api/attachments?session=${sender.id}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent(name) },
+          body: png,
+        });
+        expect(response.ok).toBe(true);
+        return await response.json() as { id: string; number: number };
+      };
+      await upload('sent.png');
+      await upload('kept-back.png');
+      const target = await createSession('[slow] keep this Copilot turn running', {}, team);
+      const body = `[inspect-prompt] see ⟦att:1⟧`;
+      await harness.api('POST', `/api/sessions/${sender.id}/message`, { text: `[call message_session ${JSON.stringify({ session_id: target.id, text: body })}]` });
+      const receipt = await harness.waitFor(async () => (await chat(sender.id)).items.find((item) => item.name === 'message_session' && item.resultText) ?? null);
+      expect(receipt.resultText).toContain('private inbox');
+      expect(receipt.resultText).toContain('Attachment #1 (sent.png) went with the message.');
+
+      // Still waiting in the private inbox, the message already carries its file.
+      const inbox = JSON.parse(fs.readFileSync(path.join(harness.dataDir, 'sessions', `${target.id}.meta.json`), 'utf8')) as { inbox: Array<{ text: string; attachments?: Array<{ name: string }> }> };
+      expect(inbox.inbox.map((item) => ({ text: item.text, files: item.attachments?.map((file) => file.name) }))).toEqual([{ text: body, files: ['sent.png'] }]);
+
+      const reply = await waitForItem(harness, target.id, (item) => item.kind === 'assistant' && !!item.text?.includes('PROMPT-IMAGES='), 60_000);
+      expect(reply.text).toContain('PROMPT-IMAGES=1');
+      expect(reply.text).toContain('⟦att:1⟧ · image #1 · sent.png');
+      expect(reply.text).not.toContain('kept-back.png');
+      const row = (await chat(target.id)).items.find((item) => item.kind === 'user' && item.text === body);
+      expect(row?.attachments?.map((file) => file.name)).toEqual(['sent.png']);
+    }, 90_000);
+
     it('recovers pending but not acknowledged messages without reopening a stopped turn', async () => {
       const first = await startEngine(await freePort());
       let restarted: Harness | undefined;

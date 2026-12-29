@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { waitForItem, type TimelineLike } from './helpers/engine.js';
-import { chat, createScope, createSession, createWorkspaceMaster, harness, type QueueResult, scopeId, token, useEngine, waitForAssistant, waitForQuestion } from './helpers/engine-chat.js';
+import { chat, createScope, createSession, createWorkspaceMaster, harness, imageBlocksGiven, type QueueResult, scopeId, token, useEngine, waitForAssistant, waitForQuestion } from './helpers/engine-chat.js';
 
 /** Sessions that start or lead other sessions, plus worktrees, skills, MCP servers and stored secrets. */
 describe('sessions, sub-agents and the library (mock provider)', () => {
@@ -326,6 +326,105 @@ describe('sessions, sub-agents and the library (mock provider)', () => {
     const done = await harness.waitFor(async () => (await sessions()).find((item) => item.id === started.id && item.lastResult) ?? null, 30_000);
     expect(done.lastResult).toMatch(/^You said: “Write the release notes”/);
   }, 240_000);
+
+  it('sends the files a delegation points at with start_session and message_session, and nothing else', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const upload = async (name: string, session: string) => {
+      const response = await fetch(`${harness.base}/api/attachments?session=${session}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent(name) },
+        body: png,
+      });
+      expect(response.ok).toBe(true);
+      return await response.json() as { id: string; name: string; number: number };
+    };
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    const team = await createScope('forwarded-attachments');
+    const master = await createWorkspaceMaster('Coordinate.', team);
+    await waitForAssistant(master.id);
+    // Three files the user gave the Workspace Master; only the ones a delegation names may leave it.
+    const [one, two, three] = [await upload('one.png', master.id), await upload('two.png', master.id), await upload('three.png', master.id)];
+    expect([one.number, two.number, three.number]).toEqual([1, 2, 3]);
+    const toolResult = async (name: string, count: number) => (await harness.waitFor(async () => {
+      const found = (await chat(master.id)).items.filter((item) => item.kind === 'tool' && item.name === name && item.resultText !== undefined);
+      return found.length >= count ? found : null;
+    }, 90_000))[count - 1]!.resultText ?? '';
+    const promptOf = async (sessionId: string, marker: string) => (await harness.waitFor(async () => {
+      const data = await chat(sessionId);
+      return data.items.find((item) => item.kind === 'assistant' && item.text?.includes('PROMPT-END') && item.text.includes(marker)) ?? null;
+    }, 90_000)).text!;
+    const before = imageBlocksGiven();
+
+    // start_session: #2 twice, #3 under a number the sender never had, #9 that does not exist. The child gets one file.
+    await harness.api('POST', `/api/sessions/${master.id}/message`, {
+      text: call('start_session', { prompt: `[echo] launch look at ⟦att:2⟧ and again ⟦att:2⟧, not ⟦att:9⟧`, title: 'Launched with a file' }),
+    });
+    const started = await toolResult('start_session', 1);
+    expect(started).toContain('Attachment #2 (two.png) went with the message.');
+    expect(started).toContain('Attachment #9 was not sent: the sending session has no such attachment.');
+    const child = await harness.waitFor(async () => {
+      const { sessions } = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null }> }>('GET', '/api/state');
+      return sessions.find((item) => item.launchedBy === master.id) ?? null;
+    });
+    const childPrompt = await promptOf(child.id, 'launch look');
+    expect(childPrompt).toContain('- ⟦att:2⟧ · image #2 · two.png · image/png');
+    expect(childPrompt).not.toContain('one.png');
+    expect(childPrompt).not.toContain('three.png');
+    expect(childPrompt).toContain('[attachment #9 was not sent: the sending session has no such attachment]');
+    expect(childPrompt).not.toContain('⟦att:9⟧');
+    const childRow = (await chat(child.id)).items.find((item) => item.kind === 'user' && item.text?.includes('launch look'));
+    expect(childRow?.attachments?.map((item) => `${item.number}:${item.name}`)).toEqual(['2:two.png']);
+    // The picture itself reached the model, once.
+    expect(imageBlocksGiven() - before).toBe(1);
+
+    // message_session: the receiver already holds a different file as #1, so the sent #1 takes the next number and its token follows.
+    const idle = await createSession('Look around', { title: 'Receiver' }, team);
+    await waitForAssistant(idle.id);
+    const own = await upload('own.png', idle.id);
+    expect(own.number).toBe(1);
+    await harness.api('POST', `/api/sessions/${master.id}/message`, {
+      text: call('message_session', { session_id: idle.id, text: `[echo] steer: compare ⟦att:1⟧ with ⟦att:1⟧` }),
+    });
+    const messaged = await toolResult('message_session', 1);
+    expect(messaged).toContain('Attachment #1 (one.png) went with the message.');
+    const idlePrompt = await promptOf(idle.id, 'steer: compare');
+    expect(idlePrompt).toContain('steer: compare ⟦att:2⟧ with ⟦att:2⟧');
+    expect(idlePrompt).toContain('- ⟦att:2⟧ · image #2 · one.png · image/png');
+    expect(idlePrompt).not.toContain('three.png');
+    const idleRow = (await chat(idle.id)).items.find((item) => item.kind === 'user' && item.text?.includes('steer: compare'));
+    expect(idleRow?.attachments?.map((item) => `${item.number}:${item.name}`)).toEqual(['2:one.png']);
+    expect(idleRow?.sender?.sessionId).toBe(master.id);
+  }, 240_000);
+
+  it('gives a sub-agent the files its task names, at most eight, and says which did not go', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const parent = await createSession('Hello there', { title: 'Delegating parent' });
+    await waitForAssistant(parent.id);
+    for (let index = 1; index <= 10; index += 1) {
+      const response = await fetch(`${harness.base}/api/attachments?session=${parent.id}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': `pic-${index}.png` },
+        body: png,
+      });
+      expect((await response.json() as { number: number }).number).toBe(index);
+    }
+    const before = imageBlocksGiven();
+    const refs = Array.from({ length: 10 }, (_, index) => `⟦att:${index + 1}⟧`).join(' ');
+    await harness.api('POST', `/api/sessions/${parent.id}/message`, { text: `[call task ${JSON.stringify({ task: `[echo] sub-agent check ${refs}`, name: 'Looker' })}]` });
+    const tool = await waitForItem(harness, parent.id, (item) => item.kind === 'tool' && item.name === 'task' && item.resultText !== undefined, 90_000);
+    expect(tool.resultText).toContain('Attachment #8 (pic-8.png) went with the message.');
+    expect(tool.resultText).toContain('Attachment #9 was not sent: at most 8 files go with one message.');
+    expect(tool.resultText).toContain('Attachment #10 was not sent: at most 8 files go with one message.');
+    const child = await harness.waitFor(async () => {
+      const { sessions } = await harness.api<{ sessions: Array<{ id: string; parentId?: string | null }> }>('GET', '/api/state');
+      return sessions.find((item) => item.parentId === parent.id) ?? null;
+    });
+    const row = await waitForItem(harness, child.id, (item) => item.kind === 'user' && !!item.text?.includes('sub-agent check'));
+    expect(row.attachments?.map((item) => item.name)).toEqual(Array.from({ length: 8 }, (_, index) => `pic-${index + 1}.png`));
+    expect(row.text).toContain('[attachment #9 was not sent: at most 8 files go with one message]');
+    await harness.waitFor(async () => (imageBlocksGiven() - before >= 8 ? true : null), 60_000);
+    expect(imageBlocksGiven() - before).toBe(8);
+  }, 120_000);
 
   it('keeps completion and failure reports out of a waiting lead’s human queue', async () => {
     const team = await createScope('report-inbox');
