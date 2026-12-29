@@ -1,15 +1,14 @@
 import type { BackgroundCommand } from '@howlness/protocol';
-import type { SubagentRow } from './subagentGroup';
+import { fmtDuration } from './format';
 
 /**
- * The side panel's Running tab (ADR-0054): the commands the open session runs in the background and the sub-agents it
- * started, as one list. What runs now comes first, oldest first, so a row does not move while the reader looks at it;
- * what ended follows, newest first.
+ * The side panel's Running tab (ADR-0054): the commands the open session runs in the background. What runs now comes
+ * first, oldest first, so a row does not move while the reader looks at it; what ended follows, newest first. The
+ * sub-agents have their own tab (`subagentsPanel.ts`, ADR-0085).
  */
 export interface WorkRow {
-  /** `command:<id>` or `agent:<session id>`. */
+  /** `command:<id>`. */
   key: string;
-  kind: 'command' | 'agent';
   id: string;
   name: string;
   live: boolean;
@@ -21,11 +20,9 @@ export interface WorkRow {
   startedAt: number;
   /** Null while it runs, and when nobody saw it end. */
   endedAt: number | null;
-  command?: BackgroundCommand;
-  agent?: SubagentRow;
+  command: BackgroundCommand;
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const time = (iso: string | null | undefined): number | null => {
   const at = iso ? Date.parse(iso) : Number.NaN;
   return Number.isFinite(at) ? at : null;
@@ -42,41 +39,27 @@ export function commandBadge(command: BackgroundCommand): Pick<WorkRow, 'word' |
   }
 }
 
-/** `activity`: the last step seen of each sub-agent, by its session id. */
-export function workRows(
-  commands: readonly BackgroundCommand[],
-  agents: readonly SubagentRow[],
-  activity: Readonly<Record<string, string>> = {},
-): WorkRow[] {
-  const rows: WorkRow[] = [
-    ...commands.map((command): WorkRow => ({
-      key: `command:${command.id}`,
-      kind: 'command',
-      id: command.id,
-      name: command.name,
-      live: command.state === 'running',
-      ...commandBadge(command),
-      line: command.lastLine || command.command,
-      startedAt: time(command.startedAt) ?? 0,
-      endedAt: time(command.endedAt),
-      command,
-    })),
-    ...agents.map((agent): WorkRow => ({
-      key: `agent:${agent.info.childId}`,
-      kind: 'agent',
-      id: agent.info.childId,
-      name: agent.name,
-      live: agent.live,
-      word: agent.live && agent.mark === 'needs' ? 'needs you' : agent.badge.text,
-      tone: agent.live && agent.mark === 'needs' ? 'warn' : agent.badge.tone,
-      line: oneLine((agent.live ? activity[agent.info.childId] : agent.info.text) || agent.info.task),
-      startedAt: time(agent.info.startedAt) ?? 0,
-      endedAt: agent.live ? null : time(agent.info.endedAt),
-      agent,
-    })),
-  ];
+export function workRows(commands: readonly BackgroundCommand[]): WorkRow[] {
+  const rows = commands.map((command): WorkRow => ({
+    key: `command:${command.id}`,
+    id: command.id,
+    name: command.name,
+    live: command.state === 'running',
+    ...commandBadge(command),
+    line: command.lastLine || command.command,
+    startedAt: time(command.startedAt) ?? 0,
+    endedAt: time(command.endedAt),
+    command,
+  }));
   return rows.sort((a, b) => {
     if (a.live !== b.live) return a.live ? -1 : 1;
     return a.live ? a.startedAt - b.startedAt : (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt);
   });
+}
+
+/** How long a row ran or has run, in whole seconds (tenths would flicker on a running row); '' when nobody saw it start or end. */
+export function workElapsed(row: { live: boolean; startedAt: number; endedAt: number | null }, now: number): string {
+  const end = row.live ? now : row.endedAt;
+  if (!row.startedAt || end === null) return '';
+  return fmtDuration(Math.max(1000, Math.round((end - row.startedAt) / 1000) * 1000)).replace('.0s', 's');
 }

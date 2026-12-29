@@ -84,6 +84,12 @@ describe('the header sub-agent group', () => {
     expect(row?.live).toBe(false);
   });
 
+  it('reads an ended sub-agent as working again while a follow-up message runs in its session', () => {
+    const [row] = subagentRows([info({ state: 'done', outcome: 'complete', endedAt: '2026-12-17T11:00:00.000Z' })], [child({ state: 'running' })]);
+    expect(row?.live).toBe(true);
+    expect(row?.badge.text).toBe('running');
+  });
+
   it('marks a sub-agent that waits for the user as needs, so it is never buried under a finished one', () => {
     const rows = subagentRows([info({ state: 'done', outcome: 'complete', endedAt: '2026-12-17T11:00:00.000Z' })], [child({ state: 'needs', hasQuestions: true })]);
     const [row] = rows;

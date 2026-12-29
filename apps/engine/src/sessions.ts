@@ -533,6 +533,8 @@ interface LiveSession {
   turnDenials?: string[];
   /** Copilot: commands `start_command` may run once, because the CLI's own permission request was already answered. */
   approvedStarts?: string[];
+  /** Copilot: `task` calls that wait for their sub-agent over the engine's MCP endpoint; a Stop of this session ends them. */
+  taskCalls?: Set<AbortController>;
   /** Notes agentic hooks left for the agent, sent with its next prompt (the Copilot CLI cannot take them mid-turn). */
   hookNotes?: string[];
   /**
@@ -670,6 +672,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
   // Public web pages and search, the same two tools PI sessions have.
   'web_search', 'web_fetch',
+  // Sub-agents are howlness's own child sessions, listed in the Sub-agents tab (ADR-0085); the CLI's built-in task is switched off.
+  'task',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
   // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
@@ -680,11 +684,11 @@ const GATEWAY_TOOLS = new Set(['mcp_find_tools', 'mcp_call_tool']);
 
 /**
  * One of the engine's own MCP tools named without its server: a permission request can carry just `set_goal`, where the
- * tool events say `howlness-set_goal`. web_search and web_fetch are left out because the CLI has built-ins of those names.
+ * tool events say `howlness-set_goal`. web_search, web_fetch and task are left out because the CLI has built-ins of those names.
  */
 const bareOwnMcpTool = (name: string | undefined): string | null => {
   const bare = (name ?? '').trim().toLowerCase();
-  return bare !== 'web_search' && bare !== 'web_fetch' && (COPILOT_MCP_TOOLS.has(bare) || UI_TOOLS.has(bare)) ? bare : null;
+  return bare !== 'web_search' && bare !== 'web_fetch' && bare !== 'task' && (COPILOT_MCP_TOOLS.has(bare) || UI_TOOLS.has(bare)) ? bare : null;
 };
 
 /** The engine's own MCP tool a Copilot tool call is, by any name or title the CLI gives it. */
@@ -4414,7 +4418,8 @@ export class SessionHost {
   /**
    * What a Copilot session reaches over the engine's MCP endpoint: its artifact tools and the session and OpenSpec tools
    * PI sessions get as custom tools (the CLI has none of howlness's own). Blocking or UI-bound tools stay out: the CLI
-   * has its own questions and subagents, and waiting for a session would hold the request open.
+   * has its own questions, and waiting for a session would hold the request open. Its built-in sub-agent tools are off
+   * (see CopilotHost) and `task` here starts a howlness child session instead (ADR-0085).
    */
   copilotMcpTools(sessionId: string): McpToolHost {
     const record = this.#records.get(sessionId);
@@ -4422,6 +4427,9 @@ export class SessionHost {
     const cards = askCardsAllowed(record.mode);
     const shell = !presetToolDenial(this.#presetFor(record), 'bash');
     const excluded = new Set(this.#presetFor(record).excludeTools ?? []);
+    // A preset with a tool list delegates only when it lists task, as for PI.
+    const listed = this.#presetFor(record).tools;
+    if (listed?.length && !listed.includes('task')) excluded.add('task');
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
       && !excluded.has(tool.name)
       && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name))
@@ -4437,7 +4445,25 @@ export class SessionHost {
         const tool = [...own, ...ui].find((item) => item.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         if (name === 'start_command') await this.#gateCopilotStart(sessionId, args);
-        const result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
+        let result: Awaited<ReturnType<typeof tool.execute>>;
+        if (name === 'task') {
+          // A task call waits for its sub-agent: a Stop of this session, or the CLI dropping the request, ends it.
+          const live = this.#live.get(sessionId);
+          const calls = live ? (live.taskCalls ??= new Set()) : new Set<AbortController>();
+          const controller = new AbortController();
+          const stop = () => controller.abort();
+          if (signal?.aborted) stop();
+          else signal?.addEventListener('abort', stop, { once: true });
+          calls.add(controller);
+          try {
+            result = await tool.execute(shortId('mcp'), args as never, controller.signal, undefined, undefined as never);
+          } finally {
+            calls.delete(controller);
+            signal?.removeEventListener('abort', stop);
+          }
+        } else {
+          result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
+        }
         if (UI_TOOLS.has(name)) {
           // The browser's own results: no envelope (as for PI), and the screenshots travel as image blocks.
           const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
@@ -4969,6 +4995,11 @@ export class SessionHost {
         sections.push('Commands that keep running (a dev server, a watcher) or take more than about a minute: use howlness\'s start_command, '
           + 'not your own shell\'s background or async mode, & or nohup. The user sees and can stop only the ones started with it, and you get a message when one ends. '
           + 'Stop a server with stop_command when the work that needed it is done, unless the user wants to keep it.');
+      }
+      if (mcp && this.copilotMcpTools(record.id).tools().some((tool) => tool.name === 'task')) {
+        sections.push('To hand work to a sub-agent, use howlness\'s task tool (howlness-task), never a built-in sub-agent, agent or fleet tool. '
+          + 'The user sees each one in the Sub-agents tab, can stop it or write to it there, and its result comes back to you. '
+          + 'A long job goes out with background: true and its result arrives as your next message.');
       }
       const offSkills = scopeCopilotOff('skill', record.scopeId);
       const offMcp = scopeCopilotOff('mcp', record.scopeId);
@@ -5677,6 +5708,8 @@ export class SessionHost {
     // A native orchestration run of this session stops with it: its participant children are aborted and the run card
     // settles as stopped with whatever it had.
     for (const run of this.#approachRuns.values()) if (run.sessionId === sessionId) run.controller.abort();
+    // A Copilot `task` call waiting for its sub-agent stops it with the turn.
+    for (const call of live.taskCalls ?? []) call.abort();
     this.#hooks?.cancel(sessionId);
     for (const [, pending] of live.questions) {
       pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });

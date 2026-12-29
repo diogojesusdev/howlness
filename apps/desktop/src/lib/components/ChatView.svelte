@@ -58,7 +58,6 @@ import Markdown from './Markdown.svelte';
 import { inInternalTurn, internalTurnActivity, withoutInternalTurns } from '../internalTurns';
 import { groupNotifications, inNotificationTurn, isNotification, isQuietReply, type NotificationGroup } from '../notifications';
 import MessageDetails from './MessageDetails.svelte';
-import { isLane } from '../agentLanes';
 import MessageFrom from './MessageFrom.svelte';
 import SessionTalk from './SessionTalk.svelte';
 import AutoMessage from './AutoMessage.svelte';
@@ -1359,8 +1358,6 @@ async function revealHit(index: number) {
   if (!hit) return;
   const chapter = entries.find((entry): entry is Chapter => entry.kind === 'chapter' && entry.items.some((item) => item.id === hit.itemId));
   if (chapter) runFolds.set(chapter.id, true);
-  const item = store.timeline.find((entry) => entry.id === hit.itemId);
-  if (item && isLane(item)) runFolds.set(`lane:${item.id}`, true);
   const talk = entries.find((entry) => entry.kind === 'talk' && entry.ids.includes(hit.itemId));
   if (talk) runFolds.set(`talk:${talk.kind === 'talk' ? talk.id : ''}`, true);
   openedMsgs = { ...openedMsgs, [hit.itemId]: true };

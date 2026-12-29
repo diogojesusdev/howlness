@@ -48,10 +48,12 @@ export function subagentRows(infos: readonly SubagentInfo[], sessions: readonly 
     // A `running` entry whose child is not running any more never reported an end: the app stopped while it ran, or
     // its session is gone. Either way nothing is working on it, and it reads interrupted rather than claiming the work.
     const orphaned = info.state === 'running' && !(child && (child.state === 'running' || child.state === 'needs'));
-    const state: SubagentInfo['state'] = orphaned ? 'interrupted' : info.state;
+    // A follow-up turn (a message written to it) wakes an ended sub-agent: its session works again, its record still says it ended.
+    const resumed = info.state !== 'running' && child?.state === 'running';
+    const state: SubagentInfo['state'] = orphaned ? 'interrupted' : resumed ? 'running' : info.state;
     const badge = subagentBadge({
       state,
-      outcome: info.outcome ?? null,
+      outcome: resumed ? null : info.outcome ?? null,
       reason: info.reason ?? (state === 'interrupted' ? 'the app stopped while it ran' : undefined),
     });
     const live = state === 'running' || mark === 'needs';

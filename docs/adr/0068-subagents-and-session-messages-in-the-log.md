@@ -1,6 +1,6 @@
 # ADR-0068: The log shows sub-agents and messages between sessions by their real names, where they happen
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0085: a click on a sub-agent line goes to the side panel, and Copilot sub-agents are howlness sub-agents)
 - **Date:** 2026-12-28
 - **Sources:** the user's decisions on the design mockup of 2026-12-28; extends ADR-0067; `docs/UX.md` section 6
 

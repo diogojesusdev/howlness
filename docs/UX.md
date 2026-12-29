@@ -173,10 +173,12 @@ the thing being read get emphasis.
   removed, until the agent has read it; only then is it a row of the thread. Shift+Enter is always a new line. A backend
   that cannot take a message mid-turn (Copilot) queues on Enter, and its button says Queue.
 - **What runs beside the chat is followed beside the chat.** The side panel's Running tab lists the open session's
-  background commands and sub-agents (ADR-0054): running ones first, then the ended ones, newest first. A row is a name, how long it took and
-  its latest line; only trouble gets a word ("failed · exit 1", "needs you"). Clicking one opens its live output or its
-  conversation in the panel, with a box to write to a sub-agent, and the main chat stays open. The tab is there only when
-  the session has something for it, and it never brings itself to the front.
+  background commands (ADR-0054) and its Sub-agents tab lists its sub-agents (ADR-0085): running ones first, then the ended
+  ones, newest first. A row is a name, how long it took and its latest line; only trouble gets a word ("failed · exit 1",
+  "needs you"). Clicking one opens its live output or its conversation in the panel, with a Stop for a working sub-agent,
+  a box to write to it and its question or approval to answer, and the main chat stays open. Each tab is there only when
+  the session has something for it, and it never brings itself to the front (a click on a sub-agent line in the log is
+  the user asking for it).
 - **The composer says what the next prompt will get.** One button reads `persona · model · effort · context · mode · skills ·
   permissions` and opens one panel with every setting and its value, in that same order. The Default persona, normal mode and
   automatic skills say nothing; picked skills are a count (`2 skills`), with their names in the tooltip and the panel. In a
@@ -652,8 +654,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   steps while closed. Raw commands, paths and output appear only in an opened step or a tooltip. Only a decision the
   agent made is a filled block. The free space right of the text names the files a chapter touched, changed ones first,
   and goes away when it is narrow: nothing is said only there.
-- **Sub-agents and messages between sessions show where they happen, by their real names (ADR-0068).** A sub-agent is a
-  line of the chapter that started it, visible while the chapter is closed; what it needs from the user is answered on
+- **Sub-agents and messages between sessions show where they happen, by their real names (ADR-0068, in part ADR-0085).** A
+  sub-agent is a line of the chapter that started it, visible while the chapter is closed; a click on it goes to the
+  sub-agent in the side panel's Sub-agents tab, and the line does not fold open. What it needs from the user is answered on
   that line. A message to another session and its answer are one entry. The words sub-agent, session, Workspace Master and
   background command explain themselves on hover (`Term.svelte`): never replace them with a softer synonym, and never call
   a sub-agent a session.

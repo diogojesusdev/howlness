@@ -58,7 +58,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0026](0026-plain-replies-collapsed-details.md) | Replies and questions are written in plain words, with technical details collapsed | Accepted | 2026-12-21 |
 | [0070](0070-warm-voice-learned-quietly.md) | Replies sound warm, and agents learn the user's style quietly, with no notice in the chat | Accepted | 2026-12-28 |
 | [0067](0067-session-log-in-chapters.md) | The session log is one view of plain-word chapters, built from the agent's own notes | Accepted | 2026-12-28 |
-| [0068](0068-subagents-and-session-messages-in-the-log.md) | The log shows sub-agents and messages between sessions by their real names, where they happen | Accepted | 2026-12-28 |
+| [0068](0068-subagents-and-session-messages-in-the-log.md) | The log shows sub-agents and messages between sessions by their real names, where they happen | Accepted (superseded in part by ADR-0085) | 2026-12-28 |
 | [0071](0071-no-run-commands-compact-in-the-context-popover.md) | Add no run commands to the composer; compact a session from the context meter | Accepted | 2026-12-28 |
 | [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
 | [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
@@ -72,6 +72,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0080](0080-delegate-early-keep-the-user-talking.md) | Masters delegate early and keep answering; ordinary sessions hand off bounded subtasks, not the whole request | Accepted | 2026-12-29 |
 | [0083](0083-plan-reminders-ride-on-tool-answers.md) | Plan reminders ride on tool answers as a one-line footer, `set_goal` takes the steps, `todo_tick` auto-advances, Copilot `sql` todos are mirrored; no extra silent turns | Accepted | 2026-12-29 |
 | [0084](0084-masters-never-run-checks-themselves.md) | A Master never runs tests, E2E or checks itself: it has no file-write, background-command or browser tools, its shell refuses runners, and its buttons must delegate | Accepted | 2026-12-29 |
+| [0085](0085-subagents-tab-and-copilot-task-over-mcp.md) | Sub-agents have their own side-panel tab, Copilot's run as howlness sub-agents, and a click in the log goes to the tab | Accepted | 2026-12-29 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets
@@ -124,7 +125,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0041](0041-windows-commands-on-mac.md) | Off Windows, run .ps1 through pwsh and refuse other Windows-only commands with the reason | Accepted | 2026-12-22 |
 | [0042](0042-mac-smoke-set-reports-only.md) | Run the browser smoke set on macOS on every push, reporting only | Accepted | 2026-12-22 |
 
-| [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted | 2026-12-27 |
+| [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted (superseded in part by ADR-0085) | 2026-12-27 |
 | [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted (superseded in part by ADR-0069) | 2026-12-28 |
 | [0069](0069-auto-approval-second-look.md) | Auto blocks only after a second look, skips plainly read-only commands, and lets the user's own words clear most rules | Accepted | 2026-12-28 |
 | [0072](0072-approvals-see-copilot-files-and-change-worktrees.md) | Approvals see every file a call names, patches included, and trust the worktrees made for a change | Accepted | 2026-12-28 |

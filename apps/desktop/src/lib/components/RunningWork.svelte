@@ -1,19 +1,16 @@
 <script lang="ts">
 import { untrack } from 'svelte';
-import { fmtDuration } from '../format';
-import type { WorkRow } from '../runningWork';
+import { workElapsed, type WorkRow } from '../runningWork';
 import { store } from '../store.svelte';
-import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import CommandOutput from './CommandOutput.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
-import SubagentThread from './SubagentThread.svelte';
 
 /**
- * The body of the side panel's Running tab: what the open session has going beside its chat (ADR-0054). Two views, like
- * Session artifacts: the list (a row per background command and sub-agent, with its latest line and a Stop), or one of
- * them opened, live, with a bar to go back. The chat stays where it is.
+ * The body of the side panel's Running tab: the background commands of the open session (ADR-0054; its sub-agents have
+ * their own tab, ADR-0085). Two views, like Session artifacts: the list (a row per command, with its latest line and a
+ * Stop), or one of them opened, live, with a bar to go back. The chat stays where it is.
  */
 let { rows, reveal, visible }: {
   rows: WorkRow[];
@@ -53,17 +50,13 @@ $effect(() => {
 });
 
 function elapsed(row: WorkRow): string {
-  const end = row.live ? now : row.endedAt;
-  if (!row.startedAt || end === null) return '';
-  // Whole seconds: tenths would flicker on a running row.
-  return fmtDuration(Math.max(1000, Math.round((end - row.startedAt) / 1000) * 1000)).replace('.0s', 's');
+  return workElapsed(row, now);
 }
 
 async function stop(row: WorkRow): Promise<void> {
   stopping[row.key] = true;
   try {
-    if (row.kind === 'command') await store.api.post(`/api/sessions/${store.sessionId}/background/${row.id}/stop`, {});
-    else await store.api.post(`/api/sessions/${row.id}/abort`, {});
+    await store.api.post(`/api/sessions/${store.sessionId}/background/${row.id}/stop`, {});
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -74,11 +67,11 @@ async function stop(row: WorkRow): Promise<void> {
 
 {#snippet mark(row: WorkRow)}
   <span class="rw-mark" aria-hidden="true">
-    {#if row.live && row.tone !== 'warn'}<Spinner size={12} />{:else}<Icon name={row.kind === 'command' ? 'terminal' : 'git-fork'} size={13} />{/if}
+    {#if row.live && row.tone !== 'warn'}<Spinner size={12} />{:else}<Icon name="terminal" size={13} />{/if}
   </span>
 {/snippet}
 {#snippet facts(row: WorkRow)}
-  {#if row.word && row.word !== 'running' && row.word !== 'done'}<span class={`rw-word ${row.tone}`} data-tip={row.agent?.badge.title}>{row.word}</span>{/if}
+  {#if row.word && row.word !== 'running' && row.word !== 'done'}<span class={`rw-word ${row.tone}`}>{row.word}</span>{/if}
   <span class="rw-time" data-tip={row.live ? 'Running for' : 'Took'}>{elapsed(row)}</span>
 {/snippet}
 {#snippet stopButton(row: WorkRow)}
@@ -94,25 +87,20 @@ async function stop(row: WorkRow): Promise<void> {
     {@render mark(opened)}
     <span class="rw-name" data-tip={opened.name}>{opened.name}</span>
     {@render facts(opened)}
-    {#if opened.agent?.child}
-      {@const child = opened.agent.child}
-      <Button size="sm" quiet icon="arrow-up-right" title="Open the sub-agent's own session" onclick={() => void store.openSessionFromCard(child.scopeId, child.id)}>Open</Button>
-    {/if}
     {@render stopButton(opened)}
   </div>
   {#key opened.key}
-    {#if opened.command && store.sessionId}<CommandOutput sessionId={store.sessionId} command={opened.command} {visible} />
-    {:else if opened.agent}<SubagentThread agent={opened.agent} {visible} />{/if}
+    {#if store.sessionId}<CommandOutput sessionId={store.sessionId} command={opened.command} {visible} />{/if}
   {/key}
 {:else}
-  <ul class="rw-list" aria-label="Background commands and sub-agents of this session">
+  <ul class="rw-list" aria-label="Background commands of this session">
     {#each rows as row (row.key)}
       <li class="rw-row" class:ended={!row.live}>
         <button type="button" class="rw-open" onclick={() => (openKey = row.key)}>
           {@render mark(row)}
           <span class="rw-main">
             <span class="rw-head"><span class="rw-name">{row.name}</span>{@render facts(row)}</span>
-            <span class="rw-line" class:code={row.kind === 'command'}>{row.line}</span>
+            <span class="rw-line code">{row.line}</span>
           </span>
         </button>
         {@render stopButton(row)}

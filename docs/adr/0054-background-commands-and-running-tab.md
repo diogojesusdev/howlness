@@ -1,6 +1,6 @@
 # ADR-0054: Background commands wake the agent, and the side panel shows what runs
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0085: sub-agents moved to their own Sub-agents tab)
 - **Date:** 2026-12-27
 - **Sources:** the user's request and choices in conversation (2026-12-27): background tasks as in Claude Code, with "a sidebar, similar to session artifacts" that lets them check the work "while keeping the main chat open", "Yes, wake it" for an idle agent, and approval of the proposed rules below; `apps/engine/src/background.ts`
 

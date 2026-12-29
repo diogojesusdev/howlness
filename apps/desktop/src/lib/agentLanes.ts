@@ -1,4 +1,4 @@
-import type { SessionSummary, SubagentInfo, TimelineItem } from '@howlness/protocol';
+import type { Approval, Question, SessionSummary, SubagentInfo, TimelineItem } from '@howlness/protocol';
 import { markdownPlain } from './markdownText';
 import { subagentRows, type SubagentRow } from './subagentGroup';
 
@@ -121,6 +121,19 @@ export function laneView(
     endedAt: row.live ? null : time(info.endedAt),
     row,
   };
+}
+
+/**
+ * What a sub-agent's own thread waits on: the approvals nobody decided and the one batch of questions nobody answered
+ * (a batch is shown whole, in its order). The log and the side panel answer them with the same cards (ADR-0085).
+ */
+export function pendingAsks(items: readonly TimelineItem[] | null): { approvals: Approval[]; questions: Question[] } {
+  const all = items ?? [];
+  const approvals = all.flatMap((item) => (item.kind === 'approval' && !item.approval.decision ? [item.approval] : []));
+  const waiting = all.flatMap((item) => (item.kind === 'question' && !item.question.answeredAt && !item.question.dismissedAt ? [item.question] : []));
+  const batch = waiting[0]?.batchId;
+  const questions = batch ? waiting.filter((question) => question.batchId === batch).sort((a, b) => (a.batchIndex ?? 1) - (b.batchIndex ?? 1)) : waiting.slice(0, 1);
+  return { approvals, questions };
 }
 
 /** The first words of a report or a message, for one line of the log; opening it shows the rest. */

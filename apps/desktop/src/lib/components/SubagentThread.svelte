@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { ChatPayload, QueuedMessage, TimelineItem } from '@howlness/protocol';
 import { onDestroy } from 'svelte';
+import { pendingAsks } from '../agentLanes';
 import { store } from '../store.svelte';
 import type { SubagentRow } from '../subagentGroup';
 import Button from '../ui/Button.svelte';
@@ -9,12 +10,13 @@ import Loading from '../ui/Loading.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Markdown from './Markdown.svelte';
 import Spinner from './Spinner.svelte';
+import SubagentNeeds from './SubagentNeeds.svelte';
 import ToolCard from './ToolCard.svelte';
 
 /**
- * A sub-agent's conversation inside the side panel, so the user can follow it and write to it while the main chat stays
- * open. It reads the sub-agent's own thread and draws the plain parts of it: what it was asked, what it does and says.
- * A question or an approval is answered in its own session, one click away.
+ * A sub-agent's conversation inside the side panel's Sub-agents tab (ADR-0085), so the user can follow it, write to it and
+ * answer it while the main chat stays open. It reads the sub-agent's own thread and draws the plain parts of it: what it
+ * was asked, what it does and says. What it waits on (an approval, a question) is answered right under it.
  */
 let { agent, visible }: { agent: SubagentRow; visible: boolean } = $props();
 
@@ -23,6 +25,7 @@ const id = $derived(agent.info.childId);
 const waits = $derived(agent.live && agent.mark === 'needs');
 const working = $derived(!waits && agent.child?.state === 'running');
 let items = $state<TimelineItem[] | null>(null);
+const asks = $derived(waits ? pendingAsks(items) : { approvals: [], questions: [] });
 /** Sent, but not read by the sub-agent yet: it is not part of the conversation until then. */
 let unread = $state<QueuedMessage[]>([]);
 let failed = $state(false);
@@ -71,12 +74,10 @@ $effect(() => {
 $effect(() => {
   void shown.length;
   void unread.length;
+  void asks.approvals.length;
+  void asks.questions.length;
   if (box && follow) box.scrollTop = box.scrollHeight;
 });
-
-function open(): void {
-  if (agent.child) void store.openSessionFromCard(agent.child.scopeId, agent.child.id);
-}
 
 async function send(): Promise<void> {
   const message = text.trim();
@@ -119,11 +120,10 @@ function onkeydown(event: KeyboardEvent): void {
     {#each unread as message (message.id)}
       <div class="st-user unread" data-tip="The sub-agent reads it when its current step ends">{message.text}<span class="st-note">Not read yet</span></div>
     {/each}
+    {#if waits}<SubagentNeeds childId={id} approvals={asks.approvals} questions={asks.questions} child={agent.child} reload={load} />{/if}
   {/if}
 </div>
-{#if waits}
-  <div class="st-waits"><span>It waits for your answer.</span><Button size="sm" variant="primary" onclick={open}>Answer in its session</Button></div>
-{:else if agent.child}
+{#if !waits && agent.child}
   <div class="st-reply">
     <Textarea bind:value={text} autosize minRows={1} maxRows={6} rows={1} placeholder={`Message ${agent.name}`} aria-label={`Message ${agent.name}`} {onkeydown} />
     <Button size="sm" busy={sending} disabled={!text.trim()} onclick={() => void send()}>Send</Button>
@@ -138,7 +138,6 @@ function onkeydown(event: KeyboardEvent): void {
   .st-note { display: block; margin-top: 3px; font: var(--type-micro) var(--sans); color: var(--faint); }
   .st-error { color: var(--error); font: var(--type-hint) var(--sans); overflow-wrap: anywhere; }
   .st-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: var(--type-hint) var(--sans); }
-  .st-waits, .st-reply { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px; }
-  .st-waits { align-items: center; justify-content: space-between; color: var(--warn); font: var(--type-hint) var(--sans); }
+  .st-reply { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 8px 10px; }
   .st-reply :global(textarea) { flex: 1; min-width: 0; }
 </style>

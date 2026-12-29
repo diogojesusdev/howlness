@@ -1105,7 +1105,10 @@ async function main(): Promise<void> {
       const header = String(req.headers.authorization ?? '');
       const token = header.startsWith('Bearer ') ? header.slice(7) : '';
       if (!sessions.hasSession(params.sessionId!) || !artifacts.checkSessionToken(params.sessionId!, token)) throw new HttpError(401, 'unauthorized');
-      const answer = await handleMcp(body, sessions.copilotMcpTools(params.sessionId!));
+      // A call that waits (task) ends when the CLI drops the request, e.g. after its turn was cancelled.
+      const dropped = new AbortController();
+      res.once('close', () => { if (!res.writableEnded) dropped.abort(); });
+      const answer = await handleMcp(body, sessions.copilotMcpTools(params.sessionId!), dropped.signal);
       if (!answer) {
         res.writeHead(202).end();
         return undefined;

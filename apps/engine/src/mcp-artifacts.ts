@@ -73,7 +73,7 @@ type JsonRpcResponse = { jsonrpc: '2.0'; id: string | number | null; result?: un
 const reply = (id: JsonRpcRequest['id'], result: unknown): JsonRpcResponse => ({ jsonrpc: '2.0', id: id ?? null, result });
 const failure = (id: JsonRpcRequest['id'], code: number, message: string): JsonRpcResponse => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
-async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonRpcResponse | null> {
+async function answer(request: JsonRpcRequest, host: McpToolHost, signal?: AbortSignal): Promise<JsonRpcResponse | null> {
   if (!request || typeof request !== 'object' || typeof request.method !== 'string') return failure(request?.id, -32600, 'Invalid request');
   // A notification (no id) gets no answer.
   const isNotification = request.id === undefined;
@@ -96,7 +96,7 @@ async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonR
       if (!host.tools().some((tool) => tool.name === name)) return failure(request.id, -32602, `Unknown tool: ${name}`);
       const args = request.params?.arguments && typeof request.params.arguments === 'object' ? request.params.arguments as Record<string, unknown> : {};
       try {
-        const result = await host.call(name, args);
+        const result = await host.call(name, args, signal);
         const { text: raw, images = [], isError = false } = typeof result === 'string' ? { text: result } : result;
         // Howlness's own tools answer the Copilot CLI through here: stored values and unmistakable credentials stop here.
         const text = redactText(raw);
@@ -113,12 +113,12 @@ async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonR
   }
 }
 
-/** Answers one POSTed JSON-RPC message or batch; null when there is nothing to send back (only notifications). */
-export async function handleMcp(body: unknown, host: McpToolHost): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+/** Answers one POSTed JSON-RPC message or batch; null when there is nothing to send back (only notifications). `signal` ends calls that wait (the client dropped the request). */
+export async function handleMcp(body: unknown, host: McpToolHost, signal?: AbortSignal): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
   if (Array.isArray(body)) {
-    const answers = (await Promise.all(body.map((item) => answer(item as JsonRpcRequest, host)))).filter((item): item is JsonRpcResponse => !!item);
+    const answers = (await Promise.all(body.map((item) => answer(item as JsonRpcRequest, host, signal)))).filter((item): item is JsonRpcResponse => !!item);
     return answers.length ? answers : null;
   }
   if (!body || typeof body !== 'object') return failure(null, -32700, 'Parse error');
-  return answer(body as JsonRpcRequest, host);
+  return answer(body as JsonRpcRequest, host, signal);
 }

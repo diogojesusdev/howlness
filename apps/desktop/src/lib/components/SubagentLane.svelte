@@ -1,32 +1,22 @@
 <script lang="ts">
 /**
- * One sub-agent in the chapter that started it (ADR-0068): the question it works on, what it does now or what it came
- * back with, and when it worked. Opened, it shows its own chapters. What it needs from the user is asked right here.
+ * One sub-agent in the chapter that started it (ADR-0068, ADR-0085): the question it works on, what it does now or what it
+ * came back with, and when it worked. A click teleports to it in the side panel's Sub-agents tab, where its conversation,
+ * its Stop and its reply box are; the line does not fold open here. What it needs from the user is still asked right
+ * here, so a waiting sub-agent is never missed.
  */
-import type { ApprovalDecision, ChatPayload, Question, QuestionAnswer, TimelineItem } from '@howlness/protocol';
+import type { ChatPayload, TimelineItem } from '@howlness/protocol';
 import { onDestroy } from 'svelte';
-import { firstWords, type LaneView } from '../agentLanes';
-import { toChapters } from '../chapters';
-import { runFolds } from '../foldState.svelte';
+import { firstWords, pendingAsks, type LaneView } from '../agentLanes';
+import { approvalText } from '../approvalText';
 import { fmtDuration } from '../format';
-import { groupTimeline } from '../processGroups';
 import { stepPhrase } from '../stepText';
 import { chatStore } from '../store.svelte';
-import Button from '../ui/Button.svelte';
-import Loading from '../ui/Loading.svelte';
-import ApprovalCard from './ApprovalCard.svelte';
-import { approvalText } from '../approvalText';
-import AskCard from './AskCard.svelte';
-import ChapterView from './Chapter.svelte';
-import DecisionNote from './DecisionNote.svelte';
-import HookRow from './HookRow.svelte';
+import { laneKey } from '../subagentsPanel';
 import Icon from './Icon.svelte';
-import Markdown from './Markdown.svelte';
-import SessionTalk from './SessionTalk.svelte';
 import Spinner from './Spinner.svelte';
+import SubagentNeeds from './SubagentNeeds.svelte';
 import Term from './Term.svelte';
-import Thinking from './Thinking.svelte';
-import ToolCard from './ToolCard.svelte';
 
 const store = chatStore();
 let { lane, bar, now, root = '', flash = false }: {
@@ -41,14 +31,11 @@ let { lane, bar, now, root = '', flash = false }: {
 
 const childId = $derived(lane.row?.info.childId ?? '');
 const child = $derived(lane.row?.child ?? null);
-const foldId = $derived(`lane:${lane.id}`);
-const open = $derived(runFolds.isOpen(foldId, false));
 const elapsed = $derived((lane.endedAt ?? (lane.live ? now : lane.startedAt)) - lane.startedAt);
 
 /** What it does this moment, from its own events. */
 let doing = $state('');
 let items = $state<TimelineItem[] | null>(null);
-let failed = $state(false);
 let timer: ReturnType<typeof setTimeout> | null = null;
 let gone = false;
 onDestroy(() => {
@@ -62,9 +49,8 @@ async function load(): Promise<void> {
     const chat = await store.api.get<ChatPayload>(`/api/sessions/${wanted}/chat`);
     if (gone || wanted !== childId) return;
     items = chat.items;
-    failed = false;
   } catch {
-    if (!gone && wanted === childId) failed = items === null;
+    // Its cards are not read; the way to its own session is there instead.
   }
 }
 
@@ -77,11 +63,10 @@ $effect(() => {
   });
 });
 
-/** Its conversation is read only when it is needed: opened, or waiting for the user. */
-const wantsChat = $derived(!!childId && (open || lane.needs));
+/** Its conversation is read only while it waits for the user: the side panel reads it for anything else. */
 $effect(() => {
   const wanted = childId;
-  if (!wantsChat) return;
+  if (!wanted || !lane.needs) return;
   void load();
   return store.onEvent((event) => {
     if (event.sessionId !== wanted || event.type === 'text.delta' || event.type === 'thinking.delta' || event.type === 'tool.update' || timer) return;
@@ -92,84 +77,28 @@ $effect(() => {
   });
 });
 
-/** Its own log: everything after the task it was given, which stands above it. */
-const inside = $derived.by(() => {
-  if (!open || !items) return [];
-  const from = items.findIndex((item) => item.kind === 'user');
-  return toChapters(groupTimeline(items.slice(from + 1), lane.live && !lane.needs, true), child?.cwd ?? root);
-});
-const approvals = $derived((lane.needs && items ? items : []).flatMap((item) => (item.kind === 'approval' && !item.approval.decision ? [item.approval] : [])));
-const questions = $derived.by((): Question[] => {
-  const waiting = (lane.needs && items ? items : []).flatMap((item) => (item.kind === 'question' && !item.question.answeredAt && !item.question.dismissedAt ? [item.question] : []));
-  const batch = waiting[0]?.batchId;
-  return batch ? waiting.filter((question) => question.batchId === batch).sort((a, b) => (a.batchIndex ?? 1) - (b.batchIndex ?? 1)) : waiting.slice(0, 1);
-});
-
+const asks = $derived(lane.needs ? pendingAsks(items) : { approvals: [], questions: [] });
 const report = $derived(firstWords(lane.report));
-const line = $derived(lane.needs ? (approvals[0] ? `Needs you: ${approvalText(approvals[0], child?.cwd ?? root).phrase}` : questions[0] ? 'Needs you: it has a question' : 'Needs you')
+const line = $derived(lane.needs ? (asks.approvals[0] ? `Needs you: ${approvalText(asks.approvals[0], child?.cwd ?? root).phrase}` : asks.questions[0] ? 'Needs you: it has a question' : 'Needs you')
   : lane.live ? doing || 'Working' : report || (lane.row?.info.reason ?? (lane.word ? lane.row?.badge.title ?? '' : 'It reported nothing back')));
 
-const post = (path: string, body: unknown) => store.api.post(`/api/sessions/${childId}/${path}`, body);
-async function decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
-  await post('approval', { approvalId, decision });
-  await load();
-}
-async function answer(answers: QuestionAnswer[], submit: boolean): Promise<void> {
-  await post('questions/answers', { answers, submit });
-  if (submit) await load();
-}
-function openSession(): void {
-  if (child) void store.openSessionFromCard(child.scopeId, child.id);
+/** Teleports to it in the side panel: the panel opens, picks its tab and opens its thread. */
+function teleport(): void {
+  store.pendingSubagent = { key: laneKey(lane) };
 }
 </script>
 
-{#snippet row(item: TimelineItem)}
-  {#if item.kind === 'tool'}<ToolCard {item} root={child?.cwd ?? root} />
-  {:else if item.kind === 'thinking'}<Thinking id={item.id} text={item.text} />
-  {:else if item.kind === 'assistant'}<Markdown text={item.text} history agentLinks />
-  {:else if item.kind === 'hook'}<HookRow {item} nested />
-  {:else if item.kind === 'error'}<div class="hl-lane-error">{item.text}</div>
-  {:else if item.kind === 'approval' && item.approval.decision}<ApprovalCard approval={item.approval} root={child?.cwd ?? root} onDecide={() => undefined} />
-  {:else if item.kind === 'question' && item.question.answeredAt}<div class="hl-lane-asked">Asked: {item.question.question}{#if item.question.answer}<br />Answer: {item.question.answer}{/if}</div>{/if}
-{/snippet}
-
-<div class="hl-lane" class:flash class:open id={childId ? `hl-sa-${childId}` : undefined} data-find-id={lane.id}>
-  <button type="button" class="hl-lane-head" aria-expanded={open} onclick={() => runFolds.set(foldId, !open)}>
+<div class="hl-lane" class:flash id={childId ? `hl-sa-${childId}` : undefined} data-find-id={lane.id}>
+  <button type="button" class="hl-lane-head" onclick={teleport} data-tip="Show it in the side panel">
     <span class="hl-lane-grid">
       <span class="hl-lane-name">{lane.name} <span class="hl-lane-tag"><Term term="sub-agent" text="Sub-agent" />{#if lane.word}{' '}<span class={lane.tone}>· {lane.word}</span>{/if}</span></span>
       <span class="hl-lane-line" class:needs={lane.needs}>{#if lane.live && !lane.needs}<Spinner size={11} />{/if}{line}</span>
     {#if bar}<span class="hl-lane-bar" data-tip="When it worked, next to the others"><i class:needs={lane.needs} style:left="{bar.left}%" style:width="{bar.width}%"></i></span>{/if}
-    <span class="hl-lane-time">{elapsed >= 1000 ? fmtDuration(elapsed) : ''}<Icon name={open ? 'chevron-down' : 'chevron-right'} size={13} /></span>
+    <span class="hl-lane-time">{elapsed >= 1000 ? fmtDuration(elapsed) : ''}<Icon name="panel-right-open" size={13} /></span>
     </span>
   </button>
-  {#if lane.needs}
-    {#each approvals as approval (approval.id)}<ApprovalCard {approval} root={child?.cwd ?? root} onDecide={(decision) => decide(approval.id, decision)} onExplain={async (why) => { await post('message', { text: why, attachments: [], quotes: [] }); }} />{/each}
-    {#if questions.length}
-      {#key questions[0]!.id}
-        <AskCard inline sessionId={childId} {questions} onSave={(answers) => answer(answers, false)} onSubmit={(answers) => answer(answers, true)}
-          onDecide={() => answer(questions.map((question) => ({ questionId: question.id, answer: 'You decide: pick the most sensible option and continue.' })), true)}
-          onDismiss={async () => { await post('abort', {}); }} />
-      {/key}
-    {:else if !approvals.length && child}<Button size="sm" variant="primary" onclick={openSession}>Answer in its session</Button>{/if}
-  {/if}
-  {#if open}
-    <div class="hl-lane-in">
-      <details class="hl-lane-task"><summary>What it was asked</summary><Markdown text={lane.task} history agentLinks /></details>
-      {#if childId && !failed}
-        {#if items === null}<Loading what="its log" />{/if}
-        {#each inside as entry (entry.kind === 'item' ? entry.item.id : `${entry.kind}:${entry.id}`)}
-          {#if entry.kind === 'chapter'}
-            {@const id = `${lane.id}/${entry.id}`}
-            <ChapterView nested chapter={entry} open={runFolds.isOpen(id, false)} root={child?.cwd ?? root} {row}
-              onToggle={() => runFolds.set(id, !runFolds.isOpen(id, false))} onStep={() => runFolds.set(id, true)} />
-          {:else if entry.kind === 'decision'}<DecisionNote decision={entry.decision} />
-          {:else if entry.kind === 'talk'}<SessionTalk nested talk={entry} {row} />
-          {:else}{@render row(entry.item)}{/if}
-        {/each}
-      {:else if lane.report}<Markdown text={lane.report} history agentLinks />
-      {:else if !lane.live}<div class="hl-lane-asked">Its log is no longer kept.</div>{/if}
-      {#if child}<button type="button" class="hl-lane-go" onclick={openSession}>Open the sub-agent’s own session<Icon name="arrow-up-right" size={12} /></button>{/if}
-    </div>
+  {#if lane.needs && childId}
+    <SubagentNeeds {childId} approvals={asks.approvals} questions={asks.questions} {root} {child} reload={load} />
   {/if}
 </div>
 
@@ -186,7 +115,8 @@ function openSession(): void {
   }
   .hl-lane-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 14px; align-items: start; }
   .hl-lane-head:hover .hl-lane-name { color: var(--text-bright); }
-  .hl-lane-head:focus-visible, .hl-lane-go:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+  .hl-lane-head:hover .hl-lane-time { color: var(--accent); }
+  .hl-lane-head:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
   .hl-lane-name { grid-column: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
   .hl-lane-tag { margin-left: 5px; color: var(--subagent-text); font: var(--type-hint) var(--sans); white-space: nowrap; }
   .hl-lane-tag .warn { color: var(--warn); }
@@ -204,13 +134,4 @@ function openSession(): void {
     .hl-lane-line { grid-column: 1 / -1; }
     .hl-lane-time { min-width: 0; }
   }
-  .hl-lane-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 0 0 8px; color: var(--muted); font: var(--type-control)/1.5 var(--sans); }
-  .hl-lane-in :global(.hl-prose) { font-size: var(--type-control); }
-  .hl-lane-task > summary { width: fit-content; color: var(--muted); font: var(--type-hint)/1.8 var(--sans); cursor: pointer; }
-  .hl-lane-task > summary:hover { color: var(--text); }
-  .hl-lane-task[open] { padding-bottom: 4px; }
-  .hl-lane-error { color: var(--error); overflow-wrap: anywhere; }
-  .hl-lane-asked { overflow-wrap: anywhere; }
-  .hl-lane-go { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 0; border: 0; background: none; color: var(--muted); font: var(--type-hint)/1.8 var(--sans); cursor: pointer; }
-  .hl-lane-go:hover { color: var(--accent); }
 </style>

@@ -293,8 +293,10 @@ export class Store {
   subagents = $state<SubagentInfo[]>([]);
   /** The open session's background commands, oldest first. */
   background = $state<BackgroundCommand[]>([]);
-  /** A background command or sub-agent the side panel was asked to open (`command:<id>`, `agent:<session id>`). */
+  /** A command the side panel was asked to open (`command:<id>`). */
   pendingWork = $state<{ key: string } | null>(null);
+  /** A sub-agent the side panel was asked to open in its Sub-agents tab (`agent:<session id>`, `legacy:<log item id>`; ADR-0085). */
+  pendingSubagent = $state<{ key: string } | null>(null);
   streaming = $state<{ text: string; thinking: string }>({ text: '', thinking: '' });
   /** Messages waiting for the running turn to end, in order. */
   queueItems = $state<QueuedMessage[]>([]);

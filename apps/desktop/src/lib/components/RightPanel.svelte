@@ -3,7 +3,8 @@
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
  * carrying the count of sessions that wait for the user) and Session artifacts (when this session has something for it:
- * its own artifacts or one opened here from a link) and Running (its background commands and sub-agents, ADR-0054) are
+ * its own artifacts or one opened here from a link), Sub-agents (every sub-agent of this session, to follow, stop and write
+ * to; ADR-0085) and Running (its background commands, ADR-0054) are
  * the tabs of it, so one body shows at a time and a collapsed
  * panel is one strip instead of one strip per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the
  * Overview's Summary) is deprecated in favour of the graph and no longer shown anywhere (ADR-0037).
@@ -23,7 +24,7 @@ import { workRows } from '../runningWork';
 import { sessionArtifactList } from '../sessionArtifacts';
 import { scopeViewAllowed } from '../noWorkspace';
 import { store } from '../store.svelte';
-import { subagentRows } from '../subagentGroup';
+import { agentEntries } from '../subagentsPanel';
 import { toolDisplayName, toolRowTitle } from '../toolText';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -34,6 +35,7 @@ import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import RunningWork from './RunningWork.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import SideChat from './SideChat.svelte';
+import SubagentsPanel from './SubagentsPanel.svelte';
 
 let { scopeId, openspec }: { scopeId: string; openspec: boolean } = $props();
 
@@ -72,12 +74,22 @@ $effect(() => store.onEvent((event) => {
   if (event.type !== 'tool.start' || !store.subagents.some((agent) => agent.childId === event.sessionId)) return;
   activity[event.sessionId] = `${toolDisplayName(event.name)} ${toolRowTitle(event.title, event.args)}`;
 }));
-const work = $derived(workRows(store.background, subagentRows(store.subagents, store.app?.sessions ?? []), activity));
+const agents = $derived(agentEntries({
+  infos: store.subagents,
+  sessions: store.app?.sessions ?? [],
+  timeline: store.timeline,
+  activity,
+  turnLive: (store.app?.sessions.find((session) => session.id === sessionId)?.state ?? 'idle') === 'running',
+}));
+const agentsLive = $derived(agents.filter((entry) => entry.live).length);
+const agentsNeed = $derived(agents.filter((entry) => entry.needs).length);
+const work = $derived(workRows(store.background));
 const workLive = $derived(work.filter((row) => row.live).length);
 let revealWork = $state<{ key: string } | null>(null);
+let revealAgent = $state<{ key: string } | null>(null);
 /** The side chat of the open session: a discardable conversation beside it (ADR-0058). */
 const sideChat = $derived(sessionId ? store.sideSessions[sessionId] ?? null : null);
-const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, running: work.length > 0 }));
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, subagents: agents.length > 0, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex, store.sessionId));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -160,6 +172,20 @@ $effect(() => {
   show('running');
 });
 
+/** A sub-agent in the log was clicked: show the Sub-agents tab with that one opened (ADR-0085). */
+$effect(() => {
+  const wanted = store.pendingSubagent;
+  if (!wanted) return;
+  store.pendingSubagent = null;
+  if (agents.some((entry) => entry.key === wanted.key)) {
+    revealAgent = wanted;
+    show('subagents');
+    return;
+  }
+  // Its row is not in this session's list (a history that was cleared): its own session is where it is.
+  if (wanted.key.startsWith('agent:')) void store.selectSession(wanted.key.slice('agent:'.length));
+});
+
 // A session asked to focus an artifact while the user was on another session, another workspace or another tab: it
 // waited for them (lib/artifactFocus.ts), and now that they are here the panel opens on it exactly as a publish does —
 // one path, not two. One-shot; dropped when the artifact is gone before they came back.
@@ -215,6 +241,8 @@ function seenNow(artifact: RepoArtifact): void {
       {#if unseen > 0}<span class="rp-dot" aria-label={`${unseen} new`}></span>{/if}
     {/if}
     {#if workLive > 0}<span class="rp-count" data-tip={`${workLive} running in the background`}>{workLive}</span>{/if}
+    {#if agentsNeed > 0}<Chip variant="count" tone="warn" title={`${agentsNeed} sub-agent${agentsNeed === 1 ? '' : 's'} wait for your answer`}>{agentsNeed}</Chip>
+    {:else if agentsLive > 0}<span class="rp-count" data-tip={`${agentsLive} sub-agent${agentsLive === 1 ? '' : 's'} working`}>{agentsLive}</span>{/if}
   </span>
 {/snippet}
 {#snippet body(tabId: string)}
@@ -224,6 +252,8 @@ function seenNow(artifact: RepoArtifact): void {
     <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
   {:else if tabId === 'side'}
     {#if store.sessionId}{#key store.sessionId}<SideChat parentId={store.sessionId} />{/key}{/if}
+  {:else if tabId === 'subagents'}
+    <SubagentsPanel entries={agents} reveal={revealAgent} visible={open && active === 'subagents'} />
   {:else if tabId === 'running'}
     <RunningWork rows={work} reveal={revealWork} visible={open && active === 'running'} />
   {:else}
@@ -239,6 +269,9 @@ function seenNow(artifact: RepoArtifact): void {
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
         ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),
+        ...(tabs.includes('subagents') ? [{ id: 'subagents', title: 'Sub-agents', icon: 'git-fork' as const, badge: agentsNeed > 0
+          ? { text: String(agentsNeed), title: `${agentsNeed} sub-agent${agentsNeed === 1 ? '' : 's'} wait for your answer`, tone: 'warn' }
+          : agentsLive > 0 ? { text: String(agentsLive), title: `${agentsLive} working now` } : undefined }] : []),
         ...(tabs.includes('running') ? [{ id: 'running', title: 'Running', icon: 'terminal' as const, badge: workLive > 0 ? { text: String(workLive), title: `${workLive} running now` } : undefined }] : []),
       ]}
       {edge} {body} />

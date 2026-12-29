@@ -75,6 +75,13 @@ interface ResolvedCommand {
 
 const PROBE_TIMEOUT_MS = 120_000;
 
+/**
+ * The CLI's own sub-agent tools, off for every session (ADR-0085): sub-agents are howlness's own child sessions, started
+ * with the engine's MCP `task` tool, so the user can list, stop and write to them. The CLI's built-in `task` runs them
+ * in a way howlness cannot see.
+ */
+export const OWN_SUBAGENT_ARGS = ['--excluded-tools', 'task', 'read_agent', 'write_agent', 'list_agents'];
+
 /** The shared CLI process was restarted on purpose (MCP servers switched on, another CLI path), not a crash. */
 export class CopilotRestartError extends Error {
   constructor(reason = 'to load the MCP servers switched on') {
@@ -346,7 +353,7 @@ export class CopilotHost {
       this.#clientOverride = launch?.key ?? '';
       const client = new AcpClient({
         command: resolved.command,
-        args: launch ? [...resolved.args, ...launch.args] : resolved.args,
+        args: launch ? [...resolved.args, ...launch.args, ...OWN_SUBAGENT_ARGS] : resolved.args,
         onNotification: (params) => this.#onNotification(params),
         onRequest: (method, params) => this.#onRequest(method, params),
         onExit: (error) => this.#onServerExit(error),
