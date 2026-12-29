@@ -1093,7 +1093,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         description:
           'Read where the OpenSpec changes of this folder stand: step, tasks done, the review verdict and the Apply gate, '
           + 'the code checks (fresh or out of date), every session of the change with its stage and state, and the next action. '
-          + 'Without `change` it lists every active change in one line each. Read-only; it reflects the files and sessions right now.',
+          + 'Without `change` it lists every active change in one line each. Read-only; it reflects the files and sessions right now. '
+          + 'It also reads git, pull requests and CI across the repos, so it can be slow: call it when you need that live state, not on every turn.',
         promptSnippet: 'openspec_status: the state of an OpenSpec change (step, tasks, review, checks, sessions, next action).',
         parameters: schema({
           change: { type: 'string', description: `The change id${own}. Pass "*" for every active change.` },

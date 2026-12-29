@@ -427,6 +427,9 @@ describe('the Change Master', () => {
     // What changes goes to a session; a stage that cannot start is the user's to start, never the Change Master's work.
     expect(text).toContain('tell the user which stage to start from the OpenSpec panel');
     expect(text).not.toContain('jira_get_issue');
+    expect(text).not.toContain('Start every turn');
+    expect(text).toContain('Call openspec_status when the turn needs the live state');
+    expect(text).toContain('skip it when the question is answered by the conversation');
     expect(changeMasterInstruction(info, 'harden-auth', { tools: true, jira: true })).toContain('jira_get_issue');
     const copilot = changeMasterInstruction(info, 'harden-auth', { tools: false });
     expect(copilot).toContain('does not get howlness\'s session tools');
