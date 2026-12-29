@@ -93,8 +93,14 @@ export async function startChecks(scopeId: string, detail: ChangeDetail, checks:
     const action = detail.actions.find((item) => item.name === name);
     return action ? action.enabled && !action.running : true;
   });
+  await startCheckSession(scopeId, detail.id, names);
+}
+
+/** Starts the named checks of a change in one Checks session and opens it; `notes` go to every check. */
+export async function startCheckSession(scopeId: string, change: string, names: string[], notes?: string): Promise<void> {
   const since = store.navEpoch;
-  const result = await runChecks(scopeId, detail.id, names);
+  const result = await runChecks(scopeId, change, names, notes);
+  if (!result.started.length && result.refused.length) throw new Error(result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
   for (const session of result.started) store.upsertSession(session);
   if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
   if (result.started[0]) await landOn(scopeId, result.started[0], since);

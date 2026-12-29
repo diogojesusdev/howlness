@@ -1,5 +1,7 @@
 import {
+  builtinCheck,
   NEXT_ACTION_SPECS,
+  OPENSPEC_STAGE_ACTIONS,
   parseNextAction,
   resolveNextAction,
   type NextAction,
@@ -24,6 +26,15 @@ function legacyAction(step: NextStepItem): NextAction | null {
   if (step.kind === 'open') return step.target ? { kind: 'open_url', url: step.target } : null;
   if (step.kind === 'session') return { kind: 'start_session', prompt: step.prompt, title: step.label };
   return { kind: 'send_prompt', prompt: step.prompt };
+}
+
+/**
+ * The code checks a stage step stands for, or null for an ordinary stage. A check has no session of its own (ADR-0090):
+ * it runs in the change's Checks session, so its step starts that instead of a stage draft.
+ */
+export function checksOfStage(effect: Extract<NextEffect, { type: 'stage' }>): string[] | null {
+  if (effect.checks?.length) return effect.checks;
+  return builtinCheck(effect.stage) || effect.stage === OPENSPEC_STAGE_ACTIONS.openspec_sonarqube ? [effect.stage] : null;
 }
 
 export function planStep(step: NextStepItem): StepPlan {

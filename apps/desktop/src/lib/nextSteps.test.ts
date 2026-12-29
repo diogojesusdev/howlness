@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { NextStepItem } from '@howlness/protocol';
-import { nextSessionStart, nextStepsHint, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from './nextSteps';
+import { checksOfStage, nextSessionStart, nextStepsHint, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from './nextSteps';
+
+describe('checksOfStage', () => {
+  const checks = (action: NextStepItem['action']) => {
+    const effect = planStep({ label: 'x', prompt: '', action }).effect;
+    if (effect?.type !== 'stage') throw new Error('not a stage step');
+    return checksOfStage(effect);
+  };
+
+  it('sends check steps to the Checks session and leaves the other stages as drafts', () => {
+    expect(checks({ kind: 'openspec_checks', checks: 'Code review, My check' })).toEqual(['Code review', 'My check']);
+    expect(checks({ kind: 'openspec_code_security' })).toEqual(['Code security']);
+    expect(checks({ kind: 'openspec_sonarqube' })).toEqual(['SonarQube']);
+    expect(checks({ kind: 'openspec_apply' })).toBeNull();
+    expect(checks({ kind: 'openspec_open_pr' })).toBeNull();
+  });
+});
 
 describe('toggleStepSelection', () => {
   const steps: NextStepItem[] = [

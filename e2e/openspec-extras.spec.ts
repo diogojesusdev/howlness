@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChangeDetail } from '@howlness/protocol';
 import { openspecPanel, pickChange, showGraph, showOverview } from './change-picker';
+import { newSessionFromRail } from './rail-new';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -84,6 +85,29 @@ test('All changes opens with fresh rows and marks live refreshes', async ({ page
   });
   await expect(board.getByRole('button', { name: /New title during a refresh/ })).toBeVisible();
   await expect(board.getByText('Updating…')).toHaveCount(0);
+});
+
+test('a check picked in Next steps starts a Checks session, not a stage prompt', async ({ page }, testInfo) => {
+  const root = path.join(path.dirname(workspace), `next-check-store-${testInfo.retry}`);
+  fs.cpSync(fixture, root, { recursive: true });
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
+  // The mock proposes steps for a change "demo" this store does not have: only what the click asks for matters here.
+  const asked: unknown[] = [];
+  await page.route(`**/api/scopes/${scope.id}/openspec/changes/demo/checks`, async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill({ json: { started: [], refused: [{ name: 'Code review', reason: 'Apply has not run' }] } });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openScope(page, path.basename(root));
+  await newSessionFromRail(page, page.locator('.hz-scope-row', { hasText: path.basename(root) }).first().locator('.hz-scope-new'));
+  await page.getByRole('textbox', { name: 'Message' }).fill('[next-spec] what now?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const steps = page.locator('.hl-next');
+  await expect(steps).toBeVisible({ timeout: 30_000 });
+  await steps.getByRole('button', { name: /Code review/ }).click();
+  await steps.getByRole('button', { name: /Run selected \(1\)/ }).click();
+  await expect(page.getByText('Apply has not run')).toBeVisible();
+  expect(asked).toEqual([{ names: ['Code review'] }]);
 });
 
 test('the OpenSpec Overview shows a custom stage, the cost per step and the answered questions of a change', async ({ page }, testInfo) => {

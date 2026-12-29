@@ -5,9 +5,9 @@ import LineRow from '../ui/LineRow.svelte';
 import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
-import { nextStepsTitle, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from '../nextSteps';
+import { checksOfStage, nextStepsTitle, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
-import { fetchChange, fetchRepos, openStageDraft, saveManualDeploy, startNext } from '../openspec/openspec.svelte';
+import { fetchChange, fetchRepos, openStageDraft, saveManualDeploy, startCheckSession, startNext } from '../openspec/openspec.svelte';
 import { clusterLink, fetchEnv } from '../openspec/envApi';
 import { openExternal } from '../shell';
 import { chatStore } from '../store.svelte';
@@ -58,10 +58,17 @@ async function perform(step: NextStepItem, effect: NextEffect) {
     case 'session':
       await startNextSession(store, effect, step.label);
       return;
-    case 'stage':
+    case 'stage': {
+      // Code checks run side by side in one Checks session: there is no stage prompt of their own to edit first.
+      const checks = checksOfStage(effect);
+      if (checks) {
+        await startCheckSession(store.scopeId ?? '', changeOf(effect), checks, effect.notes);
+        return;
+      }
       // A stage prompt is edited before it starts: the composer holds it, nothing is created yet.
       await openStageDraft(store.scopeId ?? '', changeOf(effect), effect.stage, effect.notes);
       return;
+    }
     case 'stage_next': {
       const change = changeOf(effect);
       const detail = await fetchChange(store.scopeId ?? '', change);
