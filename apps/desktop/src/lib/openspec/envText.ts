@@ -22,11 +22,18 @@ export function envStateWord(service: LocalEnvService): string | null {
   return ENV_STATUS_TEXT[service.status];
 }
 
+/** The web address a service can be opened at, or null: it needs an http(s) address and to be up (a remote one is always there). */
+export function envServiceUrl(service: LocalEnvService): string | null {
+  if (!service.url || !/^https?:\/\//i.test(service.url)) return null;
+  return service.remote || service.status === 'running' || service.status === 'unhealthy' ? service.url : null;
+}
+
 /** A service's full story for its tooltip: what it is, where it runs, why it stands as it does. */
 export function envServiceTip(service: LocalEnvService): string {
   return [
     `${service.name} (${service.remote ? 'K8s env, in the cluster: the app only checks its address' : 'Local env, on this computer'})`,
     service.detail,
+    service.url ? `${envServiceUrl(service) ? 'Click to open' : 'Address:'} ${service.url}` : null,
     service.repo ? `Repo: ${service.repo}` : null,
     service.namespace ? `Namespace: ${service.namespace}` : null,
     service.deployment ? `Deployment: ${service.deployment}` : null,

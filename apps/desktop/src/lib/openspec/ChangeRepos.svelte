@@ -19,7 +19,7 @@ import { ChangeEnv, ChangePrs, KUBERNETES_MCP, draftRepoRunbook, type RunbookGat
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import EnvRunPopover from './EnvRunPopover.svelte';
-import { envServiceLive, envServiceTip } from './envText';
+import { envServiceLive, envServiceTip, envServiceUrl } from './envText';
 import TextOverlay from './TextOverlay.svelte';
 import K8sRunbookGate from './K8sRunbookGate.svelte';
 import { ENV_LABEL, envRunControls, runbookGenerating } from './repoRunbook';
@@ -671,11 +671,24 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {#if list.length}
     <span class="os-repo-envsvcs">
       {#each list as service (service.name)}
-        <span class="os-repo-envsvc" data-tip={envServiceTip(service)}>
-          <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
-          <span class="os-repo-envsvc-name">{shortEnvName(service.name, shortNames)}</span>
-          {#if service.stale}<span class="os-env-stale">stale</span>{/if}
-        </span>
+        {@const url = envServiceUrl(service)}
+        {#if url}
+          <!-- A running service is a link to its address: the whole item is the target, and the shell opens it. -->
+          <a class="os-repo-envsvc os-repo-envsvc-link" href={url} target="_blank" rel="noreferrer" data-service={service.name}
+            data-tip={envServiceTip(service)} aria-label={`Open ${shortEnvName(service.name, shortNames)} at ${url}`}
+            onclick={(event) => { event.preventDefault(); void openExternal(url); }}>
+            <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
+            <span class="os-repo-envsvc-name">{shortEnvName(service.name, shortNames)}</span>
+            <Icon name="external-link" size={10} />
+            {#if service.stale}<span class="os-env-stale">stale</span>{/if}
+          </a>
+        {:else}
+          <span class="os-repo-envsvc" data-service={service.name} data-tip={envServiceTip(service)}>
+            <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
+            <span class="os-repo-envsvc-name">{shortEnvName(service.name, shortNames)}</span>
+            {#if service.stale}<span class="os-env-stale">stale</span>{/if}
+          </span>
+        {/if}
       {/each}
     </span>
   {:else}
@@ -826,6 +839,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-envsvc { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; font-size: var(--type-hint); }
   .os-repo-envsvc-name { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text); }
   .os-repo-envsvc .os-env-stale { flex: none; font-size: var(--type-micro); }
+  .os-repo-envsvc-link { color: var(--faint); text-decoration: none; cursor: pointer; }
+  .os-repo-envsvc-link :global(svg) { flex: none; }
+  .os-repo-envsvc-link:hover, .os-repo-envsvc-link:focus-visible { color: var(--accent); }
+  .os-repo-envsvc-link:hover .os-repo-envsvc-name, .os-repo-envsvc-link:focus-visible .os-repo-envsvc-name { color: var(--accent); text-decoration: underline; }
   .os-repo-envnone { flex: 1 1 auto; min-width: 0; font-size: var(--type-hint); color: var(--faint); }
   .os-repo-envctl { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
   /* The add-repo row under the graph sits on its own line, its button at the left; the picker and suggestions stretch below it. */
