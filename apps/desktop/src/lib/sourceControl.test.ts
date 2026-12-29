@@ -37,6 +37,18 @@ describe('source control header names', () => {
     expect(columns.map((column) => column.key)).toEqual(['specs', 'change:widget-aggregator', 'change:widget-planning-ui']);
     expect(columns.slice(1).map((column) => column.remoteRepo)).toEqual(['owner/widget-aggregator', 'owner/widget-planning-ui']);
   });
+
+  it('shows a repo the change names twice (its folder and its owner/name, or one checkout) in one column', () => {
+    const checkout = repo({ path: 'C:/clones/owner/widget-ui', sessionId: null });
+    const columns = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
+      { name: 'widget-ui', remoteRepo: 'owner/widget-ui', self: false, scopeId: 'f-ui', dir: 'C:/clones/owner/widget-ui', note: null, repo: checkout, pr: null },
+      { name: 'widget-api', remoteRepo: 'owner/widget-api', self: false, scopeId: 'api', dir: 'C:/wt/api', note: null, repo: null, pr: null },
+      { name: 'widget-ui', remoteRepo: 'Owner/Widget-UI', self: false, scopeId: 'r-ui', dir: null, note: null, repo: null, pr: null },
+      { name: 'api again', remoteRepo: null, self: false, scopeId: 'api2', dir: 'c:/wt/api/', note: null, repo: null, pr: null },
+    ]);
+    expect(columns.map((column) => column.key)).toEqual(['specs', 'change:widget-ui', 'change:widget-api']);
+    expect(columns[1]).toMatchObject({ scopeId: 'f-ui', repo: checkout });
+  });
 });
 
 describe('workspace source control warnings', () => {

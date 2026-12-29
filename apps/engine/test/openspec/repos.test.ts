@@ -17,6 +17,7 @@ import {
   readBranch,
   repoTarget,
   repoTargetKey,
+  sameRepo,
   sanitizeRepoTargets,
   scopeIdOfTarget,
   scopeOfTarget,
@@ -598,6 +599,50 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     result = await repos.updateChange(storeScope, store, await ref(), [appTarget(), otherTarget()]);
     expect(result.repos.map((row) => !!row.agent)).toEqual([false, false]);
     expect(repos.pickedRoots(storeScope).map((root) => root.dir).sort()).toEqual([path.resolve(app), path.resolve(other)].sort());
+  });
+
+  it('treats a folder and the owner/name it is a clone of as one repo: in a saved list, a user\'s edit and an agent\'s', async () => {
+    // The app's clone of a repo scope, picked once as that folder (by the user) and once as host/owner/name (by an agent).
+    const remote: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/fixture-app' };
+    scopes.push({ ...scopeFor(remote, 'fixture-app'), path: app });
+    expect(sameRepo(appTarget(), remote, scopes)).toBe(true);
+    expect(sameRepo(otherTarget(), remote, scopes)).toBe(false);
+    settings.setChangeRepos(storeScope.id, 'harden-auth', [appTarget(), otherTarget(), remote], [repoTargetKey(remote)]);
+    expect(repos.selected(storeScope, 'harden-auth')).toEqual([appTarget(), otherTarget()]);
+    let result = await repos.resolve(storeScope, store, await ref(), { prs: false });
+    expect(result.repos.map((row) => [row.name, !!row.agent])).toEqual([['fixture-app', false], [path.basename(other), false]]);
+
+    // An agent naming it again in the other form adds nothing; the user's own pick stays theirs.
+    result = await repos.updateChange(storeScope, store, await ref(), [remote], 'agent');
+    expect(result.repos.map((row) => [row.name, !!row.agent])).toEqual([[path.basename(other), false], ['fixture-app', false]]);
+    expect(settings.changeRepos(storeScope.id, 'harden-auth')).toEqual([otherTarget(), appTarget()]);
+    // The user's edit saves one entry per repo, in the form they picked it first.
+    await repos.updateChange(storeScope, store, await ref(), [remote, appTarget(), otherTarget()]);
+    expect(settings.changeRepos(storeScope.id, 'harden-auth')).toEqual([appTarget(), otherTarget()]);
+  });
+
+  it('knows a folder by its origin and a worktree by the checkout it was cut from', async () => {
+    git(other, ['remote', 'add', 'origin', 'https://h.example/Acme/Other.git']);
+    const remote: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/other' };
+    await repos.updateChange(storeScope, store, await ref(), [remote]);
+    // An agent that edited the user's own clone of it does not add the folder beside it.
+    let result = await repos.updateChange(storeScope, store, await ref(), [otherTarget()], 'agent');
+    expect(settings.changeRepos(storeScope.id, 'harden-auth')).toEqual([remote]);
+    expect(result.repos.map((row) => !!row.agent)).toEqual([false]);
+
+    const worktree = path.join(worktrees, 'app-wt');
+    git(app, ['worktree', 'add', '-q', '-b', 'feat/x', worktree]);
+    result = await repos.updateChange(storeScope, store, await ref(), [{ kind: 'folder', path: worktree }, appTarget()]);
+    expect(settings.changeRepos(storeScope.id, 'harden-auth')).toEqual([{ kind: 'folder', path: app }]);
+    expect(result.repos.map((row) => row.name)).toEqual(['fixture-app']);
+  });
+
+  it('shows a pick of the store\'s own repo as the store\'s row, once', async () => {
+    makeRepo(store, undefined, 'https://h.example/acme/specs.git');
+    const specs: RepoTarget = { kind: 'repo', host: 'h.example', repo: 'acme/specs' };
+    pick([specs, { kind: 'folder', path: store }, appTarget()]);
+    const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
+    expect(result.repos.map((row) => [row.name, row.self])).toEqual([['store', true], ['fixture-app', false]]);
   });
 
   it('looks up the pull request of the change\'s branch in the store and in each repo', async () => {

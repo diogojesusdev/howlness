@@ -267,6 +267,17 @@ function selection(): RepoTarget[] {
 const targetKey = (target: RepoTarget) => (target.kind === 'repo'
   ? `repo:${target.host.toLowerCase()}/${target.repo.toLowerCase()}`
   : `folder:${target.path.toLowerCase()}`);
+
+/** Every key the change's repos are known by: a picked folder also stands for its GitHub repo and its checkout. */
+function haveKeys(): Set<string> {
+  const keys = new Set<string>();
+  for (const row of repos?.repos ?? []) {
+    if (row.target) keys.add(targetKey(row.target));
+    if (row.host && row.repo) keys.add(targetKey({ kind: 'repo', host: row.host, repo: row.repo }));
+    if (row.dir) keys.add(targetKey({ kind: 'folder', path: row.dir }));
+  }
+  return keys;
+}
 $effect(() => { dismissed = JSON.parse(localStorage.getItem(dismissKey(change)) ?? '[]') as string[]; });
 
 // Suggest repos from the proposal and from REPOS.md: both are read, merged, and what the change already has is left out.
@@ -304,7 +315,7 @@ $effect(() => {
 });
 
 const newCandidates = $derived.by(() => {
-  const existing = new Set(selection().map(targetKey));
+  const existing = haveKeys();
   return suggestions.filter(({ target }) => !existing.has(targetKey(target)) && !dismissed.includes(targetKey(target)));
 });
 
@@ -362,7 +373,7 @@ async function addTarget(target: RepoTarget): Promise<void> {
 
 /** Adds several targets in one save (the picker's ticked repos); the ones the change has already are skipped. */
 async function addTargets(targets: RepoTarget[]): Promise<void> {
-  const have = new Set(selection().map(targetKey));
+  const have = haveKeys();
   const fresh = targets.filter((target) => !have.has(targetKey(target)) && have.add(targetKey(target)));
   if (!fresh.length) return;
   if (selection().length + fresh.length > MAX_CHANGE_REPOS) throw new Error(`A change can have at most ${MAX_CHANGE_REPOS} repos.`);

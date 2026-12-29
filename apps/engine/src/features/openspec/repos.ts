@@ -45,10 +45,27 @@ const MAX_CHANGES = 200;
 const CHANGE_NAME = /^[\w.-]{1,120}$/;
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
-const samePath = (a: string, b: string) => {
-  const norm = (dir: string) => path.resolve(dir).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+const normDir = (dir: string): string => {
+  const full = path.resolve(dir).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? full.toLowerCase() : full;
 };
+/** The same folder, whatever the trailing slash (and, on Windows, the casing). */
+export const samePath = (a: string, b: string): boolean => normDir(a) === normDir(b);
+
+/** The main checkout a git folder belongs to: itself, or the repo a worktree was cut from. */
+export function mainCheckout(top: string): string {
+  try {
+    const dotGit = path.join(top, '.git');
+    if (!fs.statSync(dotGit).isFile()) return top;
+    const pointer = /gitdir:\s*(.+)/.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]?.trim();
+    if (!pointer) return top;
+    const own = path.resolve(top, pointer);
+    const common = path.resolve(own, fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim());
+    return path.basename(common) === '.git' ? path.dirname(common) : top;
+  } catch {
+    return top;
+  }
+}
 
 // ---------- repo targets ----------
 
@@ -129,6 +146,63 @@ export function scopeIdOfTarget(target: RepoTarget): string {
 export function scopeOfTarget(target: RepoTarget, scopes: Scope[]): Scope | null {
   const id = scopeIdOfTarget(target);
   return scopes.find((scope) => scope.id === id) ?? null;
+}
+
+const checkoutKey = (dir: string): string => `dir:${normDir(mainCheckout(dir))}`;
+const remoteKey = (host: string, repo: string): string => repoTargetKey({ kind: 'repo', host, repo });
+
+/**
+ * Every key a target is known by: its own, its main checkout (a worktree counts as the checkout it was cut from) and
+ * its GitHub repo (a howlness repo scope at that folder, or its `origin`). Two targets that share a key are one repo:
+ * a folder that is a clone of a picked `host/owner/name`, or a worktree of a picked folder.
+ */
+export function repoIdentity(target: RepoTarget, scopes: Scope[]): string[] {
+  const keys = new Set([repoTargetKey(target)]);
+  const known = scopeOfTarget(target, scopes);
+  if (target.kind === 'repo') {
+    if (known?.path) keys.add(checkoutKey(known.path));
+    return [...keys];
+  }
+  const main = mainCheckout(path.resolve(target.path));
+  keys.add(checkoutKey(main));
+  const owner = known?.host && known.repo ? known : scopes.find((scope) => !!scope.host && !!scope.repo && (samePath(scope.path, main) || samePath(scope.path, target.path)));
+  if (owner?.host && owner.repo) keys.add(remoteKey(owner.host, owner.repo));
+  const remote = parseRemote(originOf(main));
+  if (remote) keys.add(remoteKey(remote.host, remote.repo));
+  return [...keys];
+}
+
+/** Whether two targets are the same repo, however each one names it. */
+export function sameRepo(a: RepoTarget, b: RepoTarget, scopes: Scope[]): boolean {
+  if (repoTargetKey(a) === repoTargetKey(b)) return true;
+  const known = new Set(repoIdentity(a, scopes));
+  return repoIdentity(b, scopes).some((key) => known.has(key));
+}
+
+/**
+ * The targets with one entry per repo, in order: a later name for a repo already listed is dropped, unless it is
+ * `preferred` (the user's own pick) and the one listed is not, in which case it takes that place.
+ */
+export function dedupeTargets(targets: RepoTarget[], scopes: Scope[], preferred: (target: RepoTarget) => boolean = () => false): RepoTarget[] {
+  const kept: Array<{ target: RepoTarget; keys: Set<string> }> = [];
+  for (const target of targets) {
+    const keys = repoIdentity(target, scopes);
+    const twin = kept.find((item) => keys.some((key) => item.keys.has(key)));
+    if (!twin) {
+      kept.push({ target, keys: new Set(keys) });
+      continue;
+    }
+    for (const key of keys) twin.keys.add(key);
+    if (preferred(target) && !preferred(twin.target)) twin.target = target;
+  }
+  return kept.map((item) => item.target);
+}
+
+/** A folder target in a worktree names the checkout it was cut from: the change gets its own worktree of that. */
+function canonicalTarget(target: RepoTarget): RepoTarget {
+  if (target.kind !== 'folder') return target;
+  const main = mainCheckout(path.resolve(target.path));
+  return samePath(main, target.path) ? target : { kind: 'folder', path: main };
 }
 
 // ---------- branch ----------
@@ -442,6 +516,32 @@ interface PlannedTarget {
 }
 
 /**
+ * One row per repo once git was asked: two rows whose checkout or GitHub repo turned out the same are one repo (a
+ * hand-edited or older saved list). The kept row is the user's pick over an agent's, then one with a checkout, then the
+ * first; it stays where the first of them was.
+ */
+export function dedupeRows(rows: TargetRepo[], scopes: Scope[]): TargetRepo[] {
+  const keysOf = (row: TargetRepo): string[] => [
+    ...(row.target ? repoIdentity(row.target, scopes) : []),
+    ...(row.dir ? [checkoutKey(row.dir)] : []),
+    ...(row.host && row.repo ? [remoteKey(row.host, row.repo)] : []),
+  ];
+  const rank = (row: TargetRepo): number => (row.self ? 4 : 0) + (row.agent ? 0 : 2) + (row.dir ? 1 : 0);
+  const kept: Array<{ row: TargetRepo; keys: Set<string> }> = [];
+  for (const row of rows) {
+    const keys = keysOf(row);
+    const twin = kept.find((item) => keys.some((key) => item.keys.has(key)));
+    if (!twin) {
+      kept.push({ row, keys: new Set(keys) });
+      continue;
+    }
+    for (const key of keys) twin.keys.add(key);
+    if (rank(row) > rank(twin.row)) twin.row = row;
+  }
+  return kept.map((item) => item.row);
+}
+
+/**
  * The repos of a change for the panel, the prompts and the code checks, and the
  * (cheap reads; PRs are cached by the host); the store's own remote is cached
  * for a moment.
@@ -493,9 +593,20 @@ export class TargetRepos {
 
   // ---------- a change's repos ----------
 
-  /** The repos a change targets right now: the ones picked for it (the user, or an agent through `openspec_repos`). */
+  /**
+   * The repos a change targets right now: the ones picked for it (the user, or an agent through `openspec_repos`), one
+   * entry per repo even when the saved list names one twice (a folder and its `host/owner/name`), the user's own first.
+   */
   selected(scope: Scope, change: string): RepoTarget[] {
-    return this.#deps.settings.changeRepos(scope.id, change);
+    const picked = this.#deps.settings.changeRepos(scope.id, change);
+    if (picked.length < 2) return picked;
+    const agent = new Set(this.#deps.settings.agentRepos(scope.id, change));
+    return dedupeTargets(picked, this.#deps.scopes(), (target) => !agent.has(repoTargetKey(target)));
+  }
+
+  /** Whether two targets are the same repo (a folder and its `host/owner/name`, a worktree and its checkout). */
+  sameRepo(a: RepoTarget, b: RepoTarget): boolean {
+    return sameRepo(a, b, this.#deps.scopes());
   }
 
   /** The repos of a change that deploy on push (by target key): the store's own folder for a plain OpenSpec root. */
@@ -573,14 +684,20 @@ export class TargetRepos {
    * change adds what it names as agent picks and cannot drop the user's own picks: those stay in the list.
    */
   async updateChange(scope: Scope, root: string, change: ChangeRef, repos: unknown, by: 'user' | 'agent' = 'user'): Promise<ChangeRepos> {
-    let wanted = sanitizeRepoTargets(repos);
+    const scopes = this.#deps.scopes();
+    let wanted = sanitizeRepoTargets(repos).map(canonicalTarget);
     const before = this.selected(scope, change.name);
     const beforeKeys = new Set(before.map(repoTargetKey));
     const agentBefore = new Set(this.#deps.settings.agentRepos(scope.id, change.name));
     if (by === 'agent') {
-      const wantedKeys = new Set(wanted.map(repoTargetKey));
-      wanted = [...before.filter((item) => !agentBefore.has(repoTargetKey(item)) && !wantedKeys.has(repoTargetKey(item))), ...wanted];
+      // A repo the user picked stays theirs, under the name they gave it, however the agent names it.
+      const users = before.filter((item) => !agentBefore.has(repoTargetKey(item)));
+      const named = wanted.map((target) => users.find((item) => sameRepo(item, target, scopes)) ?? target);
+      const namedKeys = new Set(named.map(repoTargetKey));
+      wanted = [...users.filter((item) => !namedKeys.has(repoTargetKey(item))), ...named];
     }
+    // One entry per repo: a folder and its `host/owner/name` (or a worktree and its checkout) are not two repos.
+    wanted = dedupeTargets(wanted, scopes, (target) => beforeKeys.has(repoTargetKey(target)) && !agentBefore.has(repoTargetKey(target)));
     for (const target of wanted) if (!scopeOfTarget(target, this.#deps.scopes())) this.#deps.addScope(target);
     const keys = wanted.map(repoTargetKey);
     // The user's edit takes over the repos it keeps; an agent's keeps what was the user's and marks what it adds.
@@ -613,9 +730,11 @@ export class TargetRepos {
     return [...new Set(dirs)];
   }
 
-  #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
-    // The workspace's folder and the change's own checkout of it (homes.ts) are the same repo.
-    const self = target.kind === 'folder' && (samePath(target.path, root) || samePath(target.path, scope.path));
+  #plan(target: RepoTarget, scope: Scope, root: string, storeKeys: Set<string> = new Set()): PlannedTarget {
+    // The workspace's folder and the change's own checkout of it (homes.ts) are the same repo, and so is a pick that
+    // names the store's own GitHub repo: it is the store's row, not a second column of it.
+    const self = (target.kind === 'folder' && (samePath(target.path, root) || samePath(target.path, scope.path)))
+      || repoIdentity(target, this.#deps.scopes()).some((key) => storeKeys.has(key));
     const known = self ? scope : scopeOfTarget(target, this.#deps.scopes());
     return { target, name: known?.label || repoTargetName(target), self, source: 'change', scope: known, note: null, suggest: known ? null : target };
   }
@@ -698,14 +817,18 @@ export class TargetRepos {
     const picked = single ? [] : this.selected(scope, change.name);
     this.#adopt(picked);
     const { branch, source } = this.branchOf(change);
+    const remote = await this.storeRemote(scope, root);
+    const storeKeys = new Set([checkoutKey(root), checkoutKey(scope.path), ...(remote.host && remote.repo ? [remoteKey(remote.host, remote.repo)] : [])]);
     const planned = single
       ? [this.#selfPlan(scope, root)]
-      : picked.map((target) => this.#plan(target, scope, root));
-    const [repos, remote, storeState] = await Promise.all([
+      : picked.map((target) => this.#plan(target, scope, root, storeKeys));
+    const [rows, storeState] = await Promise.all([
       Promise.all(planned.map((target) => this.#row(target, branch, change.name, root, prs))),
-      this.storeRemote(scope, root),
       checkoutState(root),
     ]);
+    const agentKeys = new Set(single ? [] : this.#deps.settings.agentRepos(scope.id, change.name));
+    for (const target of rows) if (target.target && agentKeys.has(repoTargetKey(target.target))) target.agent = true;
+    const repos = dedupeRows(rows, this.#deps.scopes());
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
     const modes = this.#deps.settings.deployModes();
@@ -725,8 +848,6 @@ export class TargetRepos {
         && target.headAt > linkedAt + CHANGE_SLACK_MS
         && (!marked || target.headAt > marked + CHANGE_SLACK_MS);
     }
-    const agentKeys = new Set(single ? [] : this.#deps.settings.agentRepos(scope.id, change.name));
-    for (const target of repos) if (target.target && agentKeys.has(repoTargetKey(target.target))) target.agent = true;
     const hasProposal = fs.existsSync(path.join(change.dir, 'proposal.md'));
     return {
       change: change.name,

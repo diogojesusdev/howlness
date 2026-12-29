@@ -54,7 +54,15 @@ export function sourceColumns(scopeId: string, repos: ScopeGitRepo[] | null, cha
       };
     });
   }
-  const entries = change.map((col) => ({ col, target: { name: col.name, self: col.self, repo: col.remoteRepo ?? col.repo?.repo ?? null } }));
+  // One column per repo: two entries with the same checkout or the same GitHub repo are one repo named twice.
+  const seen = new Set<string>();
+  const unique = change.filter((col) => {
+    const keys = [col.dir ? `dir:${col.dir.replace(/[\\/]+$/, '').toLowerCase()}` : '', col.remoteRepo ? `repo:${col.remoteRepo.toLowerCase()}` : ''].filter(Boolean);
+    if (keys.some((key) => seen.has(key))) return false;
+    for (const key of keys) seen.add(key);
+    return true;
+  });
+  const entries = unique.map((col) => ({ col, target: { name: col.name, self: col.self, repo: col.remoteRepo ?? col.repo?.repo ?? null } }));
   const shortNames = shortRepoNames(entries.map(({ target }) => target));
   const columns = entries.map(({ col, target }): SourceColumn => ({
     key: `change:${col.name}`, name: col.name, displayName: codeRepoName(target, shortNames), remoteRepo: target.repo,

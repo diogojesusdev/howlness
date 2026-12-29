@@ -348,7 +348,9 @@ export function registerOpenSpec(
     const cwd = deps.sessions.record(sessionId)?.cwd ?? root;
     const picked = repos.selected(scope, entry.name);
     const known = new Set(picked.map(repoTargetKey));
-    const found = files.flatMap((file) => repoOfEdit(file, { cwd, store: root, scopes: deps.scopes.list(), dataDir: paths.root() }) ?? []).filter((target) => !known.has(repoTargetKey(target)));
+    // A clone of a picked `host/owner/name` (or a worktree of a picked folder) is that repo already, not a new one.
+    const found = files.flatMap((file) => repoOfEdit(file, { cwd, store: root, scopes: deps.scopes.list(), dataDir: paths.root() }) ?? [])
+      .filter((target) => !known.has(repoTargetKey(target)) && !picked.some((item) => repos.sameRepo(item, target)));
     if (!found.length) return;
     await repos.updateChange(scope, root, { name: entry.name, dir: path.join(root, ...entry.rel.split('/')) }, [...picked, ...found], 'agent');
     publish(scope.id, entry.name);

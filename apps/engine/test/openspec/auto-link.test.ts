@@ -33,6 +33,13 @@ describe('the repo an edited file belongs to', () => {
     expect(of(path.join(worktree, 'src/a.ts'))).toEqual({ kind: 'repo', host: 'github.com', repo: 'acme/app' });
   });
 
+  it.runIf(process.platform === 'win32')('matches the workspace, the specs repo and the app data whatever the casing of a Windows path', () => {
+    const upper = (dir: string) => dir.toUpperCase();
+    expect(of(path.join(app, 'src/a.ts'), [{ ...scopes[0]!, path: upper(app) }])).toEqual({ kind: 'repo', host: 'github.com', repo: 'acme/app' });
+    expect(repoOfEdit(path.join(store, 'src/a.ts'), { cwd: app, store: upper(store), scopes: [], dataDir: tempDir('auto-link-data-') })).toBeNull();
+    expect(of(path.join(app, 'src/a.ts'), [], upper(path.dirname(app)))).toBeNull();
+  });
+
   it('is nothing for the specs repo, a folder without git and a throwaway checkout', () => {
     expect(of('src/a.ts')).toBeNull();
     expect(of(path.join(path.parse(app).root, 'no-such-folder', 'x.ts'))).toBeNull();

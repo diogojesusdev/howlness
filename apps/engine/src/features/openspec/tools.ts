@@ -114,7 +114,7 @@ export function openspecBridge(deps: {
   /** Every change of the scope, the ones in their own checkout included (default: the scope's folder only). */
   changes?: (scope: Scope, root: string) => ReturnType<typeof listChanges>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
-  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets' | 'manualDeploys'>;
+  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets' | 'manualDeploys'> & Partial<Pick<TargetRepos, 'sameRepo'>>;
   /** When a change's K8s env cluster links were last set (the deploy facts). */
   clusterLinks?: { lastLinkedAt(scopeId: string, change: string): number | null };
   /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */
@@ -342,11 +342,12 @@ export function openspecBridge(deps: {
               ? targets
               : action === 'add'
                 ? [...before, ...targets]
-                : before.filter((item) => !targets.some((target) => repoTargetKey(target) === repoTargetKey(item)));
+                : before.filter((item) => !targets.some((target) => repoTargetKey(target) === repoTargetKey(item) || !!toolRepos.sameRepo?.(target, item)));
             const result = await toolRepos.updateChange(scope, root, ref, next, 'agent');
             const lines = [changeReposText(entry.name, result)];
             const nextKeys = new Set(next.map(repoTargetKey));
-            const kept = before.filter((item) => !nextKeys.has(repoTargetKey(item)) && result.repos.some((row) => row.target && repoTargetKey(row.target) === repoTargetKey(item)));
+            const kept = before.filter((item) => !nextKeys.has(repoTargetKey(item)) && !next.some((target) => !!toolRepos.sameRepo?.(target, item))
+              && result.repos.some((row) => row.target && repoTargetKey(row.target) === repoTargetKey(item)));
             if (kept.length) {
               lines.push(`${kept.map((item) => repoTargetName(item)).join(', ')} stays: the user picked it, and only the user removes their own picks.`);
             }
