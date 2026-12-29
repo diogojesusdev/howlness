@@ -1,4 +1,4 @@
-import { createBashToolDefinition, type ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { createBashToolDefinition, ToolDefinition } from '@earendil-works/pi-coding-agent';
 
 /**
  * PI's own bash tool with one more optional argument: a few words saying what the command is for. The session log shows
@@ -6,8 +6,8 @@ import { createBashToolDefinition, type ToolDefinition } from '@earendil-works/p
  * Execution is PI's, untouched: it never sees the extra argument. A session sets no shell path or command prefix, so the
  * tool is built with PI's defaults; pass them here too if one ever does.
  */
-export function describedBash(cwd: string): ToolDefinition<any> {
-  const base = createBashToolDefinition(cwd) as ToolDefinition<any>;
+export function describedBash(cwd: string, createBash: typeof createBashToolDefinition): ToolDefinition<any> {
+  const base = createBash(cwd) as ToolDefinition<any>;
   const parameters = base.parameters as { properties: Record<string, unknown> };
   return {
     ...base,

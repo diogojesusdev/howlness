@@ -5,7 +5,7 @@ import { describedBash } from '../src/pi/described-bash.js';
 
 describe('describedBash', () => {
   it('is PI\'s bash with one more optional argument, and leaves PI\'s own schema alone', () => {
-    const tool = describedBash(os.tmpdir());
+    const tool = describedBash(os.tmpdir(), createBashToolDefinition);
     const own = createBashToolDefinition(os.tmpdir());
     const schema = tool.parameters as { properties: Record<string, unknown>; required: string[] };
     expect(tool.name).toBe('bash');
@@ -16,7 +16,7 @@ describe('describedBash', () => {
   });
 
   it('runs the command as before', async () => {
-    const tool = describedBash(os.tmpdir());
+    const tool = describedBash(os.tmpdir(), createBashToolDefinition);
     const result = await tool.execute('c1', { command: 'echo hello', description: 'Say hello' }, undefined, undefined, undefined as never);
     expect(JSON.stringify(result.content)).toContain('hello');
   });

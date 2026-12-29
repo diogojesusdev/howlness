@@ -2923,7 +2923,7 @@ export class SessionHost {
     // A session written by the full install cannot be reopened here: say why instead of failing to load PI.
     if (COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     model = withContextLimit(model, record.contextLimit);
-    const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
+    const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession, createBashToolDefinition } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
     // Read the policy on every tool call, not once here: the session's own mode, the global mode, the deny
     // list and "Always allow" can all change while the session stays open.
@@ -3038,8 +3038,9 @@ export class SessionHost {
     const host = this.#toolHost(record);
     // describedBash replaces PI's own definition of the shell. It goes in before the filters below, so a session without
     // one (a preset's tool list, a read-only side chat) stays without one.
+    // Pass the already loaded SDK factory. A static SDK import in the helper breaks the Copilot-only bundle.
     const { describedBash } = await import('./pi/described-bash.js');
-    let customTools = [...createCustomTools(host), ...uiTools, describedBash(record.cwd)];
+    let customTools = [...createCustomTools(host), ...uiTools, describedBash(record.cwd, createBashToolDefinition)];
     if (record.sideOf) customTools = customTools.filter((tool) => !SIDE_CHAT_BLOCKED.has(tool.name));
     const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
     let allowedTools = configuredTools;
