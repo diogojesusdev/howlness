@@ -38,6 +38,8 @@ interface Rig {
   during: (run: () => Promise<void>) => void;
   duringReminder: (run: () => Promise<void>) => void;
   reply: (text: string) => void;
+  /** A message that ends before a tool call (not the final one). */
+  narrate: (text: string) => void;
   /** Emits one finished tool call in the turn that is running. */
   toolCall: (name?: string) => void;
   /** Emits one finished tool call with arguments. */
@@ -150,6 +152,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
     during: (run) => { during = run; },
     duringReminder: (run) => { duringReminder = run; },
     reply: (text) => emit({ type: 'assistant.end', text, final: true }),
+    narrate: (text) => emit({ type: 'assistant.end', text, final: false }),
     toolCall: (name = 'read') => {
       const callId = `c${Math.random().toString(36).slice(2, 8)}`;
       emit({ type: 'tool.start', callId, name, title: name, args: {} });
@@ -344,6 +347,61 @@ describe('a real turn cannot end on the quiet reply', () => {
     expect(items.some((item) => item.kind === 'error')).toBe(false);
     expect(r.prompts.some((text) => text.includes('<required_answer>'))).toBe(true);
     expect(stateOf(r, session.record.id)).toBe('idle');
+  }, 30_000);
+
+  it('does not take a note written before suggest_next_steps as the answer', async () => {
+    const r = await rig();
+    const session = await r.created();
+    await quiet(r, session.record.id);
+    r.prompts.length = 0;
+    let result = '';
+    r.during(async () => {
+      r.narrate('Let me wrap this up with the next steps.');
+      result = String(await r.host.copilotMcpTools(session.record.id).call('suggest_next_steps', { steps: [] }));
+      r.reply('NO_REPLY');
+    });
+    await r.host.message(session.record.id, 'What happened with the task?');
+    await waitFor(() => r.host.chat(session.record.id).items.some((item) => item.kind === 'assistant' && item.text === 'The real answer.'));
+    await quiet(r, session.record.id);
+    expect(result).toContain('write your complete final reply');
+    expect(r.prompts.some((text) => text.includes('<required_answer>'))).toBe(true);
+    const items = r.host.chat(session.record.id).items;
+    expect(items.some((item) => item.kind === 'assistant' && item.text === 'NO_REPLY')).toBe(false);
+    expect(items.some((item) => item.kind === 'error')).toBe(false);
+  }, 30_000);
+
+  it('accepts the answer written after suggest_next_steps without asking again', async () => {
+    const r = await rig();
+    const session = await r.created();
+    await quiet(r, session.record.id);
+    r.prompts.length = 0;
+    r.during(async () => {
+      r.narrate('Let me wrap this up with the next steps.');
+      await r.host.copilotMcpTools(session.record.id).call('suggest_next_steps', { steps: [] });
+      r.reply('Here is what happened.');
+    });
+    await r.host.message(session.record.id, 'What happened with the task?');
+    await quiet(r, session.record.id);
+    expect(r.prompts.some((text) => text.includes('<required_answer>'))).toBe(false);
+    expect(r.host.chat(session.record.id).items.some((item) => item.kind === 'assistant' && item.text === 'Here is what happened.')).toBe(true);
+  }, 30_000);
+
+  it('keeps an answer written between two next-step checks when the turn then ends on NO_REPLY', async () => {
+    const r = await rig();
+    const session = await r.created();
+    await quiet(r, session.record.id);
+    r.prompts.length = 0;
+    r.during(async () => {
+      const tools = r.host.copilotMcpTools(session.record.id);
+      await tools.call('suggest_next_steps', { steps: [] });
+      r.narrate('Here is what happened.');
+      await tools.call('suggest_next_steps', { steps: [] });
+      r.reply('NO_REPLY');
+    });
+    await r.host.message(session.record.id, 'What happened with the task?');
+    await quiet(r, session.record.id);
+    expect(r.prompts.some((text) => text.includes('<required_answer>'))).toBe(false);
+    expect(r.host.chat(session.record.id).items.some((item) => item.kind === 'assistant' && item.text === 'Here is what happened.')).toBe(true);
   }, 30_000);
 
   it('fails the turn when the model answers NO_REPLY again after being asked', async () => {

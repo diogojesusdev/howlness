@@ -8514,8 +8514,16 @@ export class SessionHost {
       } } : {}),
       suggestNextSteps: (steps: NextStep[]) => {
         const live = this.#live.get(record.id);
-        if (live?.running) live.nextStepsChecked = true;
+        let replyOwed = false;
+        if (live?.running) {
+          replyOwed = !live.nextStepsRetried && this.#mustAnswer(live);
+          // Text written before the first check is narration, not the answer: some models then read the tool result as
+          // "already answered" and finish on NO_REPLY. A quiet final after this point must still ask for the answer.
+          if (!live.nextStepsChecked && !live.nextStepsRetried) live.answerPublished = false;
+          live.nextStepsChecked = true;
+        }
         if (steps.length) this.#showNextSteps(record.id, steps);
+        return { replyOwed };
       },
       linkSessions: (sessionIds: string[], note?: string) => {
         this.#timeline.append(record.id, {

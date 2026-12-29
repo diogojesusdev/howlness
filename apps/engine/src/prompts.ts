@@ -9,13 +9,14 @@ export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the 
 export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest_next_steps. Do what the user asked in this turn; never leave a button for something they already requested. '
   + 'Offer a button only for a step they did not ask for ("Next: run code review" becomes one button) or for a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"). '
   + 'Call with {"steps":[]} when you will carry out the next step yourself or there is nothing useful to offer. '
-  + 'Write your full answer as usual, question included: the call does not replace it.';
+  + 'Write your full answer as usual, question included: the call does not replace it. Write the answer after the call, as the last thing in the turn; '
+  + 'a short note before the call is not the answer, and the call result never means the answer is already shown.';
 
 export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but you have not completed the next-step check. '
   + 'Make a real suggest_next_steps tool call now based on the answer and what actually happened. '
   + 'Use {"steps":[]} if the user has no useful follow-up. If you wrote a tool call as text, call the tool instead. '
-  + 'Do not repeat the work. After the call: if you already wrote the answer to the user in this turn, answer exactly NO_REPLY to keep it; '
-  + 'if you have not answered the user yet, write the answer now.</required_next_steps>';
+  + 'Do not repeat the work. After the call: if you already wrote the complete answer to the user in this turn, answer exactly NO_REPLY to keep it; '
+  + 'if you have not written the complete answer yet, write it now (a short note before a tool call is not the answer).</required_next_steps>';
 
 /**
  * Sent when a real request ended on the quiet reply (`NO_REPLY`) without ever publishing an answer: the model thought

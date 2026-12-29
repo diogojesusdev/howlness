@@ -276,6 +276,21 @@ describe('session tools', () => {
       expect(reply).toContain('unexpected fields: prompt_contents, prompt_raw');
     });
 
+    it('tells the model to write its reply after the call while one is owed, and never says it is already shown', async () => {
+      const step = { label: 'Run the tests', action: { kind: 'run_check', check: 'test' } };
+      for (const replyOwed of [true, false]) {
+        const tool = findTool(createCustomTools({ ...makeHost(), suggestNextSteps: () => ({ replyOwed }) }), 'suggest_next_steps');
+        for (const steps of [[], [step]]) {
+          const reply = outputOf(await tool.execute('c', { steps }));
+          expect(reply).not.toContain('under your reply');
+          expect(reply.includes('write your complete final reply')).toBe(replyOwed);
+        }
+      }
+      // A host that does not report it (older hosts, tests) keeps the plain result.
+      const plain = outputOf(await findTool(createCustomTools({ ...makeHost(), suggestNextSteps: () => undefined }), 'suggest_next_steps').execute('c', { steps: [] }));
+      expect(plain).toBe('Next-step check complete. No buttons were shown.');
+    });
+
     it('accepts an explicit empty decision but not missing or invalid steps', async () => {
       const decisions: unknown[][] = [];
       const tool = findTool(createCustomTools({ ...makeHost(), suggestNextSteps: (steps) => void decisions.push(steps) }), 'suggest_next_steps');
@@ -329,7 +344,7 @@ describe('session tools', () => {
       ] }));
       expect(shown).toHaveLength(1);
       expect((shown[0] as Array<{ label: string }>).map((step) => step.label)).toEqual(['Verify']);
-      expect(ok).toContain('1 next step shown');
+      expect(ok).toContain('1 next step saved');
       expect(ok).toContain('must be one of');
       expect(ok).toContain('no session "zzz"');
       const none = outputOf(await tool.execute('c2', { steps: [{ label: 'x', action: { kind: 'nope' } }] }));

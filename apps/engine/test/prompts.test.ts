@@ -248,6 +248,8 @@ describe('next steps guidance', () => {
     expect(NEXT_STEPS_GUIDANCE).toMatch(/carry out the next step yourself/);
     expect(NEXT_STEPS_GUIDANCE).toMatch(/question included/);
     expect(NEXT_STEPS_GUIDANCE).not.toMatch(/together with a question/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/Write the answer after the call/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/a short note before the call is not the answer/);
   });
 
   it('reaches the final prompt of a PI session', () => {
