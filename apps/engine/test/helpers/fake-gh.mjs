@@ -15,6 +15,10 @@ const pendingFile = headFile ? path.join(path.dirname(headFile), `pending-${numb
 const pending = pendingFile && fs.existsSync(pendingFile) ? JSON.parse(fs.readFileSync(pendingFile, 'utf8')) : null;
 const savePending = (value) => { if (pendingFile) fs.writeFileSync(pendingFile, JSON.stringify(value)); };
 const input = () => JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+// FAKE_GH_ROLLUP_FILE ({ rollup, runs }) gives every pull request that status check rollup, and answers the lookups of the
+// workflow runs it names from `runs` (404 for any other), so a test can show a head whose jobs were re-run.
+const rolled = process.env.FAKE_GH_ROLLUP_FILE ? JSON.parse(fs.readFileSync(process.env.FAKE_GH_ROLLUP_FILE, 'utf8')) : null;
+const runId = /^repos\/[^/]+\/[^/]+\/actions\/runs\/(\d+)$/.exec(endpoint)?.[1];
 
 if (args[0] === '--version') {
   out('gh version 2.0.0 (fake)\n');
@@ -22,7 +26,7 @@ if (args[0] === '--version') {
   // Any branch but a default one has pull request #5 (hosts.prFor never asks for main/master).
   const at = args.indexOf('--head');
   const branch = at >= 0 ? args[at + 1] ?? '' : '';
-  out(branch ? [{ number: 5, title: 'Widgets', url: pr, isDraft: false, state: 'OPEN', headRefName: branch, baseRefName: 'main', statusCheckRollup: [],
+  out(branch ? [{ number: 5, title: 'Widgets', url: pr, isDraft: false, state: 'OPEN', headRefName: branch, baseRefName: 'main', statusCheckRollup: rolled?.rollup ?? [],
     reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }, { author: { login: 'reviewer' }, state: 'COMMENTED' }] }] : []);
 } else if (args[0] === 'api' && args[1] === 'graphql') {
   const request = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
@@ -33,9 +37,16 @@ if (args[0] === '--version') {
   }
 } else if (args[0] === 'pr' && args[1] === 'view') {
   out({ number: Number(args[2]), title: 'Widgets [slow]', url: pr, isDraft: false, state: 'OPEN', headRefOid: head,
-    author: { login: 'author' }, assignees: [{ login: 'assignee' }], reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }], statusCheckRollup: [{ name: 'Build', conclusion: 'SUCCESS' }] });
+    author: { login: 'author' }, assignees: [{ login: 'assignee' }], reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }], statusCheckRollup: rolled?.rollup ?? [{ name: 'Build', conclusion: 'SUCCESS' }] });
 } else if (args[0] === 'pr' && args[1] === 'diff') {
   out('diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n');
+} else if (args[0] === 'api' && runId) {
+  const run = rolled?.runs?.[runId];
+  if (!run) {
+    process.stderr.write('gh: Not Found (HTTP 404)\n');
+    process.exit(1);
+  }
+  out(run);
 } else if (args[0] === 'api' && args[1] === 'user') {
   out('me\n');
 } else if (args[0] === 'api' && args[1] === 'copilot_internal/user') {

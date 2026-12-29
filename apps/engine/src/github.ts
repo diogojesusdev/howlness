@@ -2,6 +2,19 @@ import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoS
 import { parseWorkflowDispatch } from './features/openspec/workflows.js';
 import { exec } from './exec.js';
 
+/** One row of a pull request's `statusCheckRollup`: a check run (`name`) or a legacy commit status (`context`). */
+export interface GhCheck {
+  __typename?: string;
+  name?: string;
+  context?: string;
+  workflowName?: string;
+  conclusion?: string;
+  state?: string;
+  status?: string;
+  detailsUrl?: string;
+  targetUrl?: string;
+}
+
 export interface GhPr {
   number: number;
   title: string;
@@ -19,7 +32,7 @@ export interface GhPr {
   files?: { path: string; additions: number; deletions: number }[];
   author?: { login: string; name?: string | null };
   assignees?: { login: string }[];
-  statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string; status?: string; detailsUrl?: string; targetUrl?: string }[];
+  statusCheckRollup?: GhCheck[];
   reviews?: { state: string; author?: { login: string; name?: string | null }; url?: string }[];
   reviewThreads?: { isResolved: boolean }[];
   comments?: { totalCount?: number; author?: { login: string }; body?: string; url?: string; createdAt?: string }[];
@@ -172,7 +185,92 @@ export async function prForBranch({ host, repo, branch }: { host: string; repo: 
     return null;
   }
   const pr = list[0];
-  return pr ? toPullRequest(pr) : null;
+  return pr ? toPullRequest(await withCurrentChecks(pr, host, repo)) : null;
+}
+
+/** What a workflow run is: which workflow file it belongs to and what triggered it. */
+export interface ActionsRun { workflow: number; event: string }
+
+const ACTIONS_JOB = /\/actions\/runs\/(\d+)\/job\/(\d+)/;
+/** More runs than this to describe means something is off; the rows are then left as GitHub lists them. */
+const MAX_RUN_LOOKUPS = 20;
+
+function actionsJob(check: GhCheck): { run: number; job: number; group: string } | null {
+  if ((check.__typename && check.__typename !== 'CheckRun') || !check.name || !check.workflowName) return null;
+  const found = ACTIONS_JOB.exec(check.detailsUrl ?? '');
+  if (!found) return null;
+  return { run: Number(found[1]), job: Number(found[2]), group: `${check.workflowName}\u0000${check.name}` };
+}
+
+/**
+ * GitHub keeps the check runs of every superseded workflow run (a re-run, or a newer run of the same workflow) next to the
+ * current ones, so a head that was re-run once lists each job twice: the stale failure and the passing re-run. Only the
+ * latest run of a job is the check; the rows below it are history, and counting them reports failures that no longer exist.
+ *
+ * A row is an Actions job when its link carries `actions/runs/<run>/job/<job>` and it names its workflow. Two such rows are the
+ * same check when they share the workflow, the job name and, read from the run itself, the workflow id and the event
+ * (a push run and a pull request run of one workflow are different checks). The later one is the one with the greater run id,
+ * then the greater job id (a re-run keeps its run id and gets new job ids); never the input order, the status or the finish
+ * time, because an older run may well finish last. Everything that cannot be placed stays: a legacy status, another app's check,
+ * a row without a readable link, and any run GitHub would not describe. Ambiguity keeps the row; it never becomes success.
+ */
+export async function currentChecks(checks: GhCheck[], describeRun: (run: number) => Promise<ActionsRun | null>): Promise<GhCheck[]> {
+  const jobs = checks.map(actionsJob);
+  const groups = new Map<string, number[]>();
+  jobs.forEach((job, index) => { if (job) groups.set(job.group, [...(groups.get(job.group) ?? []), index]); });
+  const repeated = [...groups.values()].filter((members) => new Set(members.map((index) => `${jobs[index]!.run}/${jobs[index]!.job}`)).size > 1);
+  if (!repeated.length) return checks;
+  const runs = [...new Set(repeated.flatMap((members) => members.map((index) => jobs[index]!.run)))];
+  if (runs.length > MAX_RUN_LOOKUPS) return checks;
+  const described = new Map(await Promise.all(runs.map(async (run) => [run, await describeRun(run).catch(() => null)] as const)));
+  const superseded = new Set<number>();
+  for (const members of repeated) {
+    const same = new Map<string, number[]>();
+    for (const index of members) {
+      const run = described.get(jobs[index]!.run);
+      if (run) same.set(`${run.workflow}\u0000${run.event}`, [...(same.get(`${run.workflow}\u0000${run.event}`) ?? []), index]);
+    }
+    for (const rows of same.values()) {
+      const latest = rows.reduce((best, index) => {
+        const a = jobs[index]!;
+        const b = jobs[best]!;
+        return a.run > b.run || (a.run === b.run && a.job > b.job) ? index : best;
+      });
+      for (const index of rows) {
+        const a = jobs[index]!;
+        const b = jobs[latest]!;
+        if (a.run !== b.run || a.job !== b.job) superseded.add(index);
+      }
+    }
+  }
+  return checks.filter((_, index) => !superseded.has(index));
+}
+
+const runCache = new Map<string, ActionsRun>();
+
+/** One workflow run's identity. A run never changes it, so an answer is kept; an unreadable one is not, and the rows stay. */
+async function describeActionsRun(host: string, repo: string, run: number): Promise<ActionsRun | null> {
+  const key = `${host}/${repo}#${run}`;
+  const known = runCache.get(key);
+  if (known) return known;
+  const result = await gh(['api', `repos/${repo}/actions/runs/${run}`, ...hostnameArgs(host)], { host, timeoutMs: 15_000 }).catch(() => null);
+  if (result?.code !== 0) return null;
+  try {
+    const body = JSON.parse(result.stdout) as { workflow_id?: unknown; event?: unknown };
+    if (typeof body.workflow_id !== 'number' || typeof body.event !== 'string' || !body.event) return null;
+    if (runCache.size >= 500) runCache.clear();
+    const value = { workflow: body.workflow_id, event: body.event };
+    runCache.set(key, value);
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/** The pull request with only its current checks, so every count and every list drawn from it agrees. */
+async function withCurrentChecks(pr: GhPr, host: string, repo: string): Promise<GhPr> {
+  if ((pr.statusCheckRollup?.length ?? 0) < 2) return pr;
+  return { ...pr, statusCheckRollup: await currentChecks(pr.statusCheckRollup!, (run) => describeActionsRun(host, repo, run)) };
 }
 
 /** True only when GitHub said so: UNKNOWN (it computes mergeability lazily) is not a clean merge. */
@@ -213,20 +311,21 @@ export function toPullRequest(pr: GhPr): PullRequest {
 }
 
 export async function prView({ host, repo, number }: { host: string; repo: string; number: number }): Promise<GhPr> {
-  return ghJson<GhPr>([
+  const pr = await ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
     '--json', 'number,title,url,isDraft,state,author,assignees,headRefName,baseRefName,headRefOid,mergeable,body,additions,deletions,files,statusCheckRollup,reviews,comments',
   ], { host });
+  return withCurrentChecks(pr, host, repo);
 }
 
 /** The light view behind a PR chip's hover card: title, state and check totals, no body or files. */
 export async function prSummary({ host, repo, number }: { host: string; repo: string; number: number }): Promise<PrRefInfo> {
-  const pr = await ghJson<GhPr>([
+  const pr = await withCurrentChecks(await ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
     '--json', 'number,title,url,isDraft,state,mergeable,statusCheckRollup,reviews',
-  ], { host });
+  ], { host }), host, repo);
   const { checks, review } = toPullRequest(pr);
   return {
     host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft,
