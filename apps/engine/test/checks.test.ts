@@ -54,6 +54,13 @@ describe('parseCheckAnswer status line', () => {
   });
 });
 
+describe('parseCheckAnswer on the format alone', () => {
+  it('never reads the repeated template as a pass', () => {
+    expect(parseCheckAnswer(CHECK_ANSWER_FORMAT).status).toBe('unknown');
+    expect(parseCheckAnswer(`STATUS: PASS\nSUMMARY: fine\n\n${CHECK_ANSWER_FORMAT}`).status).toBe('pass');
+  });
+});
+
 describe('parseCombinedReport', () => {
   it('keeps a raw answer with its own headings inside its section', () => {
     const base = { icon: '', summary: '', verdict: null, findings: [], notVerified: '' };

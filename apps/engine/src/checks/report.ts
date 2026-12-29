@@ -16,6 +16,8 @@ const SEVERITY: Record<string, CheckSeverity> = {
 const LABEL = (name: string) => new RegExp(`^\\s*(?:[*_>#-]+\\s*)?\\**${name}\\**\\s*:\\**\\s*(.*)$`, 'i');
 const STATUS_LINE = LABEL('status');
 const STATUS_WORD = /\b(pass|findings?|fail)/i;
+/** `PASS | FINDINGS | FAIL`: the format's own line repeated, which says nothing about the code. */
+const STATUS_CHOICES = /\bpass\s*\|\s*findings?\s*\|\s*fail/i;
 const SUMMARY_LINE = LABEL('summary');
 const VERDICT_LINE = LABEL('verdict');
 const NOT_VERIFIED_LINE = LABEL('not verified');
@@ -54,7 +56,7 @@ export function parseCheckAnswer(text: string): CheckAnswer {
   let start = -1;
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const found = STATUS_LINE.exec(lines[index]!);
-    if (found && STATUS_WORD.test(found[1]!)) {
+    if (found && STATUS_WORD.test(found[1]!) && !STATUS_CHOICES.test(found[1]!)) {
       start = index;
       break;
     }
