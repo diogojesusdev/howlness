@@ -64,7 +64,7 @@ describe('OpenSpec extras (engine)', () => {
     if (store) removeTempDir(store);
   });
 
-  it('runs a custom check stage from the Checks strip as a tagged session', async () => {
+  it('runs a custom check stage from the Checks strip in a Checks session, with its own task', async () => {
     const saved = await harness.api<OpenSpecConfigPayload>('PUT', '/api/openspec/config', {
       customStages: [{ name: 'Lint check', step: 'Apply', task: 'Lint the code of {change} in {target repos}.', check: true, icon: '🧹' }],
     });
@@ -74,15 +74,27 @@ describe('OpenSpec extras (engine)', () => {
     await expect(harness.api('PUT', '/api/openspec/config', { customStages: [{ name: 'Apply', task: 'x' }] })).rejects.toThrow(/400.*built-in stage/);
 
     const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    // The two built-in code checks are one row; E2E Validation, SonarQube (on by default) and a custom check stage keep their own.
-    expect(report.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code Review', 'SonarQube', 'Lint check']);
+    // Every check is its own row (ADR-0088): the built-in ones, SonarQube (on by default) and a custom check stage.
+    expect(report.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube', 'Lint check']);
     expect(report.checks.find((check) => check.name === 'Lint check')).toMatchObject({ icon: '🧹', enabled: true, run: { kind: 'never' } });
 
     const run = await harness.api<ChecksRunResult>('POST', `${base()}/changes/harden-auth/checks`, { names: ['Lint check'] });
     expect(run.refused).toEqual([]);
-    expect(run.started[0]).toMatchObject({ title: 'Lint check · harden-auth', openspec: { change: 'harden-auth', stage: 'Lint check' } });
-    const prompt = await waitForItem(harness, run.started[0]!.id, (item) => item.kind === 'user');
-    expect(prompt.text).toMatch(/^Work on change harden-auth \("Harden authentication"\)\.\nLint the code of harden-auth in /);
+    const checks = run.started[0]!;
+    expect(checks).toMatchObject({ title: 'Checks · harden-auth', openspec: { change: 'harden-auth', stage: 'Checks', checks: ['Lint check'] } });
+    const prompt = await waitForItem(harness, checks.id, (item) => item.kind === 'user');
+    expect(prompt.text).toContain('Call run_checks once with checks ["lint-check"] and change "harden-auth"');
+
+    // Its sub-agent works from the stage's own task: [echo] makes the mock answer with its prompt, kept in the report.
+    await harness.api('POST', `/api/sessions/${checks.id}/message`, { text: call('run_checks', { checks: ['lint-check'], change: 'harden-auth', notes: '[echo]' }) });
+    await waitForItem(harness, checks.id, (item) => item.kind === 'tool' && item.name === 'run_checks' && item.resultText !== undefined, 60_000);
+    const lint = await harness.waitFor(async () => {
+      const after = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
+      const found = after.checks.find((check) => check.name === 'Lint check');
+      return found?.result?.report && !found.running ? found : null;
+    }, 60_000);
+    const { text } = await harness.api<{ text: string }>('GET', `${base()}/changes/harden-auth/reviews/${lint.result!.report}`);
+    expect(text).toContain('Lint the code of harden-auth in ');
 
     // The stage button is there too.
     expect((await detail('harden-auth')).actions.find((action) => action.name === 'Lint check')).toMatchObject({ step: 'Apply', icon: '🧹' });

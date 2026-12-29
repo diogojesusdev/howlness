@@ -196,12 +196,14 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     fs.writeFileSync(file, before);
   }, 60_000);
 
-  it('Code review gets the change\'s review folder; the reviews route lists and reads what it wrote', async () => {
+  it('Code review runs in a Checks session; the reviews route lists and reads the change\'s review folder', async () => {
+    // A check stage starts a Checks session (ADR-0088), whose run writes the combined report into the review folder.
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code review`, {});
+    expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Checks', checks: ['Code review'] } });
     const folder = path.join(harness.dataDir, 'openspec', 'reviews', scope.id, 'harden-auth');
     const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
-    expect(prompt.text).toContain(`Markdown file in ${folder}`);
-    expect(fs.statSync(folder).isDirectory()).toBe(true);
+    expect(prompt.text).toContain('Call run_checks once with checks ["code-review"] and change "harden-auth"');
+    fs.mkdirSync(folder, { recursive: true });
     expect((await harness.api<ChangeReviews>('GET', `${base()}/changes/harden-auth/reviews`)).reviews).toEqual([]);
 
     fs.writeFileSync(path.join(folder, 'store.md'), '# Review\n\nVERDICT: APPROVE\n');

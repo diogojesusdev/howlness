@@ -80,7 +80,7 @@ describe('OpenSpec parity (engine)', () => {
     const config = await harness.api<OpenSpecConfigPayload>('GET', '/api/openspec/config');
     expect(config.shipped[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: true, defaultOn: true, needs: 'Docker', check: true }));
     const before = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    expect(before.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code Review', 'SonarQube']);
+    expect(before.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality', 'SonarQube']);
     expect(before.checks.find((check) => check.name === 'SonarQube')).toMatchObject({ icon: '📡', run: { kind: 'never' } });
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
     expect(detail.actions.find((action) => action.name === 'SonarQube')).toMatchObject({ step: 'Apply' });
@@ -89,7 +89,7 @@ describe('OpenSpec parity (engine)', () => {
     const off = await harness.api<OpenSpecConfigPayload>('PUT', '/api/openspec/config', { shippedStages: { SonarQube: false } });
     expect(off.shipped[0]).toMatchObject({ enabled: false });
     const after = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    expect(after.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code Review']);
+    expect(after.checks.map((check) => check.name)).toEqual(['E2E Validation', 'Code review', 'Code security', 'Code quality']);
     await harness.api('PUT', '/api/openspec/config', { shippedStages: { SonarQube: true } });
   }, 60_000);
 });
