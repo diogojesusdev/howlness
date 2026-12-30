@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AddressedStatus, AddressedVerdict, PrCommentItem } from '@howlness/protocol';
 import { commentGroups } from './prCommentsGroups';
 
-const mark = (status: AddressedStatus): AddressedVerdict => ({ status, evidence: 'Marked by you', at: null, sha: null, manual: true });
+const mark = (status: AddressedStatus): AddressedVerdict => ({ status, evidence: 'Marked by you', at: '2026-01-01T00:00:00Z', sha: null, manual: true });
 const item = (n: number, over: Partial<PrCommentItem> = {}): PrCommentItem => ({
   id: `T${n}`, n, kind: 'thread', commentId: 100 + n, path: 'src/a.ts', line: n, outdated: false, resolved: false,
   author: 'rev', bot: false, body: `Comment ${n}`, createdAt: null, url: null, diffHunk: '',

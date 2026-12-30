@@ -108,7 +108,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0065](0065-review-all-prs-of-a-jira-item.md) | "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost | Accepted (cost display superseded by ADR-0099) | 2026-12-28 |
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
-| [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted | 2026-12-21 |
+| [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted (superseded in part by ADR-0104) | 2026-12-21 |
+| [0104](0104-addressed-comments-stop-counting-as-open.md) | An addressed review comment is no longer open | Accepted | 2026-12-30 |
 | [0060](0060-per-role-deep-review-settings.md) | A deep review can use its own agent, model, effort and context for each of its three sessions, or one setting for all | Accepted | 2026-12-28 |
 | [0059](0059-pr-review-reading-order.md) | A PR review lists its files as a folder tree in reading order, and the diff follows that order | Accepted | 2026-12-28 |
 | [0029](0029-one-kit-one-action-list.md) | Every control comes from the kit, every action from one list, and tests refuse the rest | Accepted | 2026-12-22 |

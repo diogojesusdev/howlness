@@ -1,6 +1,6 @@
 # ADR-0028: A review comment is marked addressed or not addressed, nothing in between
 
-- **Status:** Accepted
+- **Status:** Accepted (superseded in part by ADR-0104: an addressed comment is no longer open)
 - **Date:** 2026-12-21
 - **Sources:** the user's question about the comment menu and their choice "Cut to two" (2026-12-21); `docs/PLAN.md`
   R5 (the addressed checks, which had four values)

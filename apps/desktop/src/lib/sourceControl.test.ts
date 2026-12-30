@@ -193,12 +193,12 @@ describe('review comment prompts', () => {
   it('lists open comments before handled ones, including addressed ones', () => {
     const sorted = sortComments([item(1, { handledBy: 'resolved' }), item(3), item(2)]);
     expect(sorted.map((entry) => entry.n)).toEqual([2, 3, 1]);
-    const addressed = { status: 'addressed' as const, evidence: 'Marked by you', at: null, sha: null, manual: true };
+    const addressed = { status: 'addressed' as const, evidence: 'Marked by you', at: '2026-01-01T00:00:00Z', sha: null, manual: true };
     expect(sortComments([item(1, { addressed }), item(2), item(3)]).map((entry) => entry.n)).toEqual([2, 3, 1]);
   });
 
   it('treats an addressed comment as handled, not open, with plain-word labels', () => {
-    const mark = (status: 'addressed' | 'not-addressed') => ({ status, evidence: 'Marked by you', at: null, sha: null, manual: true });
+    const mark = (status: 'addressed' | 'not-addressed') => ({ status, evidence: 'Marked by you', at: '2026-01-01T00:00:00Z', sha: null, manual: true });
     expect(ADDRESSED_LABELS).toEqual({ addressed: 'Addressed', 'not-addressed': 'Not addressed' });
     expect(isOpenComment(item(1))).toBe(true);
     expect(isOpenComment(item(1, { addressed: mark('not-addressed') }))).toBe(true);
