@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { expandCheckNames, formatCombinedReport, handoffPrompt, parseCombinedReport, sectionsToFix } from '@howlness/protocol';
 import { builtinCheckSpecs, CHECK_ANSWER_FORMAT, executeCheckRun, initialEntries, parseCheckAnswer, parseRunChecksInput, type CheckRunHost, type CheckRunItem, type CheckSpawnOutcome, type CheckSpec } from '../src/checks/index.js';
+import { createCustomTools, type ToolHost } from '../src/pi/tools.js';
 
 const answer = (lines: string[]) => lines.join('\n');
 
@@ -101,7 +102,10 @@ describe('built-in checks', () => {
 
 const spec = (id: string): CheckSpec => ({ id, name: id, icon: '', prompt: `run ${id}` });
 
-function harness(spawn: (check: CheckSpec, signal: AbortSignal, onStart: (id: string) => void) => Promise<CheckSpawnOutcome>) {
+function harness(
+  spawn: (check: CheckSpec, signal: AbortSignal, onStart: (id: string) => void) => Promise<CheckSpawnOutcome>,
+  save?: (report: string) => Promise<{ artifactId?: string; where: string } | null>,
+) {
   const updates: CheckRunItem[] = [];
   const saved: string[] = [];
   const host: CheckRunHost = {
@@ -112,7 +116,10 @@ function harness(spawn: (check: CheckSpec, signal: AbortSignal, onStart: (id: st
   };
   const run = (checks: CheckSpec[], signal = new AbortController().signal) => executeCheckRun(
     { kind: 'check-run', id: 'ck_1', at: 'x', runId: 'ck_1', label: 'branch main', state: 'running', checks: initialEntries(checks), startedAt: 'x' },
-    { label: 'branch main', checks, provenance: ['repo @ abc123'], save: async (report) => { saved.push(report); return { artifactId: 'a1', where: 'artifact a1' }; } },
+    { label: 'branch main', checks, provenance: ['repo @ abc123'], save: async (report) => {
+      saved.push(report);
+      return save ? save(report) : { artifactId: 'a1', where: 'artifact a1' };
+    } },
     host,
     signal,
   );
@@ -173,6 +180,41 @@ describe('executeCheckRun', () => {
     expect(outcome.item.state).toBe('stopped');
     expect(outcome.sections.every((section) => section.status === 'stopped')).toBe(true);
     expect(saved).toHaveLength(1);
+  });
+
+  it('keeps the complete report in the run record if saving it fails', async () => {
+    const { run } = harness(async (_check, _signal, onStart) => {
+      onStart('child-a');
+      return { ok: true, text: 'STATUS: PASS\nSUMMARY: clean', childId: 'child-a' };
+    }, async () => {
+      throw new Error('disk full');
+    });
+    const outcome = await run([spec('a')]);
+    expect(outcome.item.reportText).toBe(outcome.report);
+    expect(outcome.item.error).toContain('The report could not be saved: disk full');
+  });
+});
+
+describe('checks MCP tools', () => {
+  it('returns a run id first and exposes a status tool for the final report', async () => {
+    const host: ToolHost = {
+      askUser: async () => ({ text: '', images: [] }),
+      askSecret: async () => ({ text: '' }),
+      suggestNextSteps: () => undefined,
+      linkSessions: () => undefined,
+      spawnSubagent: async () => ({ childId: 'child', ok: true, text: '' }),
+      runChecks: async () => 'Checks run ck_1 started.',
+      checkRunStatus: (runId) => `Checks run ${runId} is done.\n\nComplete report`,
+    };
+    const tools = createCustomTools(host);
+    const start = tools.find((tool) => tool.name === 'run_checks')!;
+    const status = tools.find((tool) => tool.name === 'check_run_status')!;
+    expect(start.description).toContain('run id immediately');
+    expect(status.parameters.required).toEqual(['runId']);
+    const started = await start.execute('call', { checks: ['code-review'] });
+    expect(JSON.stringify(started)).toContain('ck_1');
+    const result = await status.execute('call', { runId: 'ck_1' });
+    expect(JSON.stringify(result)).toContain('Complete report');
   });
 });
 

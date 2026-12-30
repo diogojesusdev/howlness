@@ -414,8 +414,10 @@ export interface ToolHost extends ToolHostExtensions {
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Run a native orchestration pattern (`run_approach`): builder-verifier, parallel-lanes, best-of-n, council-of-models or specialist-reviewers. */
   runApproach?(input: unknown, signal?: AbortSignal): Promise<string>;
-  /** Run checks in parallel as read-only sub-agents and return the combined report (`run_checks`, ADR-0090). */
+  /** Start checks as read-only sub-agents and return a run id (`run_checks`, ADR-0090). */
   runChecks?(input: unknown, signal?: AbortSignal): Promise<string>;
+  /** Read a checks run's state, and its complete report once it has settled. */
+  checkRunStatus?(runId: string): string;
   /** Commands that go on running while the agent works (background.ts). */
   background?: BackgroundBridge;
   /** Other sessions of this scope: every session may coordinate them. */
@@ -905,17 +907,17 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       name: 'run_checks',
       label: 'Run checks',
       description:
-        'Run read-only checks on code in parallel, each as its own sub-agent with a fresh context, and get back one combined report '
-        + 'with a section per check: status, summary and findings by severity (high, medium, low) with file:line and a proposed fix. '
+        'Start read-only checks on code in parallel, each as its own sub-agent with a fresh context, and get back a run id immediately. '
         + `Built-in checks: ${BUILTIN_CHECKS.map((check) => `${check.id} (${check.summary})`).join('; ')}. `
         + 'In an OpenSpec change the change\'s own check stages (custom ones included) can be named too, and the report goes to the change\'s review folder; elsewhere it is published as a Workspace artifact. '
+        + 'Use check_run_status with the returned run id to follow progress and read the complete combined report when it finishes. '
         + 'The run shows a live card with a Stop button, and each check appears in the Sub-agents tab. Nothing is changed: fixing is a separate step, '
         + 'usually by handing the report to a persona session (the card\'s "Hand off to fix") that judges each finding and fixes only the relevant ones.',
-      promptSnippet: 'run_checks: run code review, code quality, code security and E2E checks in parallel sub-agents and get one combined report by category.',
+      promptSnippet: 'run_checks: start code checks in parallel and get a run id; use check_run_status to read progress and the combined report.',
       promptGuidelines: [
         'Before calling a change done, or when asked to review, check or audit code, run the relevant checks with run_checks rather than separate task calls; pick only the checks that fit (code-security when the change touches input handling, auth, secrets, files, network or dependencies).',
         'Pass what to check in target (a branch, "uncommitted changes", a PR, a folder) and what the checks should know in notes, including the user\'s request verbatim; they do not see this conversation.',
-        'After the run, summarise the findings by category. Do not fix them in the same breath: judge each one against the code, or offer the hand-off, unless the user asked you to fix them.',
+        'run_checks returns before checks finish. Use check_run_status with its run id until it reports a terminal state; that result includes the full report. Then summarise findings by category. Do not fix them in the same breath: judge each one against the code, or offer the hand-off, unless the user asked you to fix them.',
       ],
       parameters: schema({
         checks: { type: 'array', items: { type: 'string' }, minItems: 1, description: `The checks to run, by id or name: ${ids.join(', ')}, or an OpenSpec check stage's name.` },
@@ -932,6 +934,29 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         }
       },
     });
+    if (host.checkRunStatus) {
+      const checkRunStatus = host.checkRunStatus;
+      tools.push({
+        name: 'check_run_status',
+        label: 'Read checks run status',
+        description:
+          'Read the live state and per-check progress of a run started with run_checks. '
+          + 'Use the runId returned by run_checks; when the run reaches a terminal state, this tool also returns the complete combined report.',
+        promptSnippet: 'check_run_status: read a checks run by runId; poll while it is running and use the final report.',
+        parameters: schema({
+          runId: { type: 'string', description: 'The run id returned by run_checks.' },
+        }, ['runId']),
+        async execute(_callId: string, params: any) {
+          const runId = typeof params?.runId === 'string' ? params.runId.trim() : '';
+          if (!runId) return text('Provide the runId returned by run_checks.');
+          try {
+            return text(checkRunStatus(runId));
+          } catch (error) {
+            return text(`Could not read checks run ${runId}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        },
+      });
+    }
   }
 
   if (host.background) tools.push(...backgroundTools(host.background));

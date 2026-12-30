@@ -2980,6 +2980,8 @@ export type TimelineItem =
       costUsd?: number;
       /** Where the combined report went: a Workspace artifact, or a file (an OpenSpec change's review folder). */
       report?: { artifactId?: string; path?: string; name?: string; title?: string };
+      /** Kept in the run record when saving the report elsewhere failed. */
+      reportText?: string;
       error?: string;
     }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }

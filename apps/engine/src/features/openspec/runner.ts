@@ -138,15 +138,15 @@ function reportFileName(folder: string, at: Date): string {
   return `checks-${stamp}-${Date.now()}.md`;
 }
 
-/** What the Checks session is asked to do: run the picked checks with `run_checks`, report by category, fix nothing. */
+/** What the Checks session is asked to do: start the picked checks, read their final report, and fix nothing. */
 export function checksSessionPrompt(change: string, names: string[], notes = ''): string {
   const ids = names.map((name) => `"${checkIdOf(name)}"`).join(', ');
   return [
     `Run the code checks of the OpenSpec change ${change}: ${names.join(', ')}.`,
     '',
     `Call run_checks once with checks [${ids}] and change "${change}"${notes ? ', and pass the notes below as its notes, verbatim' : ''}. `
-    + 'The checks run side by side as read-only sub-agents, and the app writes their combined report into the change\'s review folder.',
-    'When it returns, answer with a short summary by category: one line per check with its status and how many high, medium and low findings it has, '
+    + 'It returns a run id immediately; use check_run_status with that id until the run settles. The checks run side by side as read-only sub-agents, and the app writes their combined report into the change\'s review folder.',
+    'When check_run_status returns the final report, answer with a short summary by category: one line per check with its status and how many high, medium and low findings it has, '
     + 'then the high findings in a line each, and where the report is. Do not fix anything, and do not redo a check yourself.',
     'End by saying the report can be handed to a persona session (the run card\'s "Hand off to fix") that judges each finding and fixes the relevant ones.',
     // Notes from openspec_run_stage already carry their own heading ("Notes from the Change Master:").

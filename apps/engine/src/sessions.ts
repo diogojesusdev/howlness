@@ -694,6 +694,7 @@ export function presetToolList(preset: Preset, finishCheck: boolean, subagent = 
   // A preset that can delegate with task can also run the native orchestration patterns and parallel checks.
   if (tools.includes('task') && !tools.includes('run_approach')) tools.push('run_approach');
   if (tools.includes('task') && !tools.includes('run_checks')) tools.push('run_checks');
+  if (tools.includes('run_checks') && !tools.includes('check_run_status')) tools.push('check_run_status');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
   // Background commands are the shell too: an agent that may run commands may run them in the background.
@@ -720,7 +721,7 @@ const COPILOT_MCP_TOOLS = new Set([
   // Sub-agents are howlness's own child sessions, listed in the Sub-agents tab (ADR-0085); the CLI's built-in task is switched off.
   'task',
   // Parallel checks with one combined report (ADR-0090): the checks are sub-agents too.
-  'run_checks',
+  'run_checks', 'check_run_status',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
   // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
@@ -8914,10 +8915,10 @@ export class SessionHost {
   /**
    * Run the picked checks for `sessionId`, each as a read-only sub-agent (at most three at a time), and fold their answers
    * into one combined report. The run is a persisted `check-run` timeline item updated live; its checks show in the
-   * Sub-agents tab, and `stopCheckRun` or a session stop aborts them. Returns the tool result: a tally, where the report
-   * was saved, and the report.
+   * Sub-agents tab, and `stopCheckRun` or a session stop aborts them. Returns as soon as the run card is saved; the
+   * separate MCP request signal never owns the checks' lifetime.
    */
-  async runChecks(sessionId: string, raw: unknown, signal?: AbortSignal): Promise<string> {
+  async runChecks(sessionId: string, raw: unknown, _signal?: AbortSignal): Promise<string> {
     const record = this.#records.get(sessionId);
     if (!record) return 'Not started: session not found.';
     if (record.parentId) return 'Not started: a sub-agent cannot start a checks run. Report back; the session that started you can run it.';
@@ -8932,15 +8933,42 @@ export class SessionHost {
     const runId = timelineItemId('ck');
     const controller = new AbortController();
     this.#checkRuns.set(runId, { sessionId: record.id, runId, controller });
+    let started = false;
     try {
-      return await this.#runChecks(record, parent, input, runId, controller, signal);
+      const prepared = await this.#prepareCheckRun(record, input, runId);
+      if (typeof prepared === 'string') return prepared;
+      started = true;
+      void this.#executeCheckRun(record, parent, runId, prepared, controller)
+        .then(
+          () => this.#checkRuns.delete(runId),
+          (error: unknown) => {
+            const message = messageOf(error);
+            const item = this.#timeline.list(record.id).find((entry) => entry.id === runId) as CheckRunItem | undefined;
+            if (item?.state === 'running') {
+              const failed: CheckRunItem = {
+                ...item, state: 'failed', endedAt: nowIso(), error: message,
+                checks: item.checks.map((entry) => (entry.state === 'running' || entry.state === 'queued' ? { ...entry, state: 'failed' as const, summary: message } : entry)),
+              };
+              this.#timeline.replace(record.id, failed);
+              this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: failed });
+            }
+            this.#checkRuns.delete(runId);
+          },
+        );
+      const names = prepared.plan.checks.map((check) => check.name).join(', ');
+      const unknown = prepared.plan.unknown.length ? ` Not run (unknown): ${prepared.plan.unknown.join(', ')}.` : '';
+      return `Checks run ${runId} started for ${names} on ${prepared.plan.label}.${unknown} Use check_run_status with runId "${runId}" to follow progress and read the complete report when it finishes.`;
     } finally {
-      this.#checkRuns.delete(runId);
+      if (!started) this.#checkRuns.delete(runId);
     }
   }
 
-  /** The run itself: `runChecks` holds its place in `#checkRuns`, so a stop reaches it from the first moment. */
-  async #runChecks(record: SessionRecord, parent: LiveSession, input: ReturnType<typeof parseRunChecksInput>, runId: string, controller: AbortController, signal?: AbortSignal): Promise<string> {
+  /** Resolve the provider and persist the live card before `run_checks` returns its run id. */
+  async #prepareCheckRun(
+    record: SessionRecord,
+    input: ReturnType<typeof parseRunChecksInput>,
+    runId: string,
+  ): Promise<{ plan: CheckRunPlan & { unknown: string[]; cwd?: string }; initial: CheckRunItem } | string> {
     let plan: (CheckRunPlan & { unknown: string[]; cwd?: string }) | null = null;
     try {
       const provided = this.#checkProvider ? await this.#checkProvider.prepare(this.summary(record), input) : null;
@@ -8971,20 +8999,29 @@ export class SessionHost {
     if (!plan.checks.length) {
       return `Not started: ${plan.unknown.length ? `unknown check${plan.unknown.length === 1 ? '' : 's'} ${plan.unknown.join(', ')}. ` : ''}Built-in: ${builtinCheckList()}.`;
     }
-    const checkCwd = plan.cwd;
     const now = nowIso();
     const initial: CheckRunItem = { kind: 'check-run', id: runId, at: now, runId, label: plan.label, state: 'running', checks: initialEntries(plan.checks), startedAt: now };
-    const onAbort = () => controller.abort();
-    if (signal?.aborted) controller.abort();
-    else signal?.addEventListener('abort', onAbort, { once: true });
     this.#timeline.append(record.id, initial);
     this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: initial });
+    return { plan, initial };
+  }
+
+  /** Runs independently of the MCP call; session Stop still reaches this run through its own controller. */
+  async #executeCheckRun(
+    record: SessionRecord,
+    parent: LiveSession,
+    runId: string,
+    prepared: { plan: CheckRunPlan & { unknown: string[]; cwd?: string }; initial: CheckRunItem },
+    controller: AbortController,
+  ): Promise<void> {
+    const { plan, initial } = prepared;
+    const checkCwd = plan.cwd;
     const update = (item: CheckRunItem) => {
       this.#timeline.replace(record.id, item);
       this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
     };
     try {
-      const outcome = await executeCheckRun(initial, plan, {
+      await executeCheckRun(initial, plan, {
         now: () => nowIso(),
         update,
         wait: (ms, runSignal) => new Promise<void>((resolve) => {
@@ -9019,8 +9056,6 @@ export class SessionHost {
           };
         },
       }, controller.signal);
-      const unknown = plan.unknown.length ? `\n\nNot run (unknown): ${plan.unknown.join(', ')}. Built-in: ${builtinCheckList()}.` : '';
-      return `${outcome.text}${unknown}`;
     } catch (error) {
       const message = messageOf(error);
       const item = (this.#timeline.list(record.id).find((entry) => entry.id === runId) as CheckRunItem | undefined) ?? initial;
@@ -9028,9 +9063,6 @@ export class SessionHost {
         ...item, state: 'failed', endedAt: nowIso(), error: message,
         checks: item.checks.map((entry) => (entry.state === 'running' || entry.state === 'queued' ? { ...entry, state: 'failed' as const, summary: message } : entry)),
       });
-      return `Checks run ${runId} failed: ${message}`;
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -9039,7 +9071,8 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     const run = this.#checkRuns.get(runId);
-    if (!run || run.sessionId !== sessionId) return false;
+    const item = this.#timeline.list(record.id).find((entry) => entry.kind === 'check-run' && entry.runId === runId);
+    if (!run || run.sessionId !== sessionId || !item || item.kind !== 'check-run' || item.state !== 'running') return false;
     run.controller.abort();
     return true;
   }
@@ -9053,6 +9086,7 @@ export class SessionHost {
     if (!record) throw fail('session not found', 404);
     const item = this.#timeline.list(record.id).find((entry) => entry.kind === 'check-run' && entry.runId === runId) as CheckRunItem | undefined;
     if (!item) throw fail('no checks run with that id', 404);
+    if (item.reportText !== undefined) return { text: item.reportText, where: 'the saved checks run' };
     const report = item.report;
     if (report?.artifactId) {
       this.migrateArtifacts(record.scopeId);
@@ -9068,6 +9102,30 @@ export class SessionHost {
       }
     }
     throw fail('this checks run kept no report', 404);
+  }
+
+  /** Current run state, plus the full report once the run has settled. */
+  checkRunStatus(sessionId: string, runId: string): string {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const item = this.#timeline.list(record.id).find((entry) => entry.kind === 'check-run' && entry.runId === runId) as CheckRunItem | undefined;
+    if (!item) throw fail('no checks run with that id', 404);
+    const checks = item.checks.map((entry) => {
+      const counts = entry.counts;
+      const tally = counts ? ` (${counts.high} high, ${counts.medium} medium, ${counts.low} low)` : '';
+      return `- ${entry.name}: ${entry.state}${tally}${entry.summary ? ` — ${entry.summary}` : ''}`;
+    }).join('\n');
+    const heading = `Checks run ${runId} is ${item.state} on ${item.label}.`;
+    if (item.state === 'running') return `${heading}\n${checks}\nCall check_run_status again to see whether it has finished.`;
+    let report: { text: string; where: string } | null = null;
+    let reportError = '';
+    try {
+      report = this.checkRunReport(sessionId, runId);
+    } catch (error) {
+      reportError = messageOf(error);
+    }
+    if (report) return `${heading}\n${checks}\nCombined report (${report.where}):\n\n${report.text}`;
+    return `${heading}\n${checks}\n${item.error ? `Run error: ${item.error}\n` : ''}The full combined report is unavailable: ${reportError || 'no report was saved'}.`;
   }
 
   // ---------- other sessions ----------
@@ -9286,6 +9344,7 @@ export class SessionHost {
       runApproach: (input, signal) => this.runApproach(record.id, input, signal),
       // A sub-agent or a hook run reports to its starter; the run is the starter's to make.
       runChecks: record.parentId || record.hookRun ? undefined : (input, signal) => this.runChecks(record.id, input, signal),
+      checkRunStatus: record.parentId || record.hookRun ? undefined : (runId) => this.checkRunStatus(record.id, runId),
       // Not for sessions nobody follows: a sub-agent or a hook run ends with its turn, and a shared session has no side
       // panel to stop a command from.
       background: record.parentId || record.hookRun || this.#headless ? undefined : this.#backgroundTools(record),

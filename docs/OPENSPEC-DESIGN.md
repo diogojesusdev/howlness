@@ -587,8 +587,9 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   folder's mtime). A folder that is not a git repo reports why and its checks never go stale. Routes:
   `GET /changes/:change/checks` → `ChecksReport { checks, order, code }`,
   `POST /changes/:change/checks { names, notes? }` → `ChecksRunResult { started, refused }` (`started` holds the one
-  Checks session). A check counts as run from a finished `run_checks` record (its status, counts and the report it
-  went into) or from a finished session of its own stage; a finished Checks session alone does not make a check fresh.
+  Checks session). A check counts as run from a settled `run_checks` record (its status, counts and the report it went into) or from a
+  finished session of its own stage; a finished Checks session alone does not make a check fresh. `run_checks` returns
+  the run id immediately, and the Checks session reads progress and the final report with `check_run_status`.
   A check that is already running refuses to start again (`actionClashes`, 409). The checks run side by side because
   none of them changes the code any more. `checkOrder` (through `PUT /settings`) is still stored but orders nothing.
   `GET /api/sessions/:id/check-runs/:runId/report` returns a run's combined report for the check-run card.

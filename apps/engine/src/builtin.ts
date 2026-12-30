@@ -537,7 +537,7 @@ Say what you exercised and at which sizes, what you did not reach, and anything 
 
 const CODE_CHECKS = `# Run code checks
 
-\`run_checks\` runs read-only checks on code side by side, each as its own sub-agent with a fresh context, and returns one combined report with a section per check: its status, a summary, and findings by severity (high, medium, low) with \`file:line\` and a proposed fix. The run shows a live card with a Stop button, and each check appears in the Sub-agents tab. Nothing is changed.
+\`run_checks\` starts read-only checks on code side by side, each as its own sub-agent with a fresh context, and immediately returns a run id. Use \`check_run_status\` with that id to read progress and, when the run is complete, the full combined report with a section per check: its status, a summary, and findings by severity (high, medium, low) with \`file:line\` and a proposed fix. The run shows a live card with a Stop button, and each check appears in the Sub-agents tab. Nothing is changed.
 
 ## The checks
 
@@ -590,7 +590,7 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'code-checks',
     description:
-      'Run code review, code quality, code security and E2E checks in parallel with the run_checks tool and get one combined report by category, then hand it to a persona session that judges and fixes only the relevant findings. Use before calling a non-trivial change done, or when asked to review, check, audit or harden code.',
+      'Start code review, code quality, code security and E2E checks in parallel with run_checks, then use check_run_status to read the combined report by category and hand it to a persona session that judges and fixes only the relevant findings. Use before calling a non-trivial change done, or when asked to review, check, audit or harden code.',
     content: CODE_CHECKS,
   },
   {

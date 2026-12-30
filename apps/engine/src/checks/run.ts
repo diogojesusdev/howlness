@@ -21,7 +21,7 @@ export type CheckRunItem = Extract<TimelineItem, { kind: 'check-run' }>;
 export const MAX_PARALLEL_CHECKS = 3;
 /** How long a check waits before asking again when the session's sub-agent slots are all taken. */
 export const BUSY_RETRY_MS = 3_000;
-/** The tool result carries the report up to this size; the saved copy is always whole. */
+/** The standalone outcome text carries the report up to this size; the saved copy is always whole. */
 export const MAX_RESULT_CHARS = 30_000;
 
 export interface CheckSpawnOutcome {
@@ -146,6 +146,7 @@ export async function executeCheckRun(initial: CheckRunItem, plan: CheckRunPlan,
     endedAt: at,
     ...(costUsd > 0 ? { costUsd } : {}),
     ...(saved ? { report: { ...(saved.artifactId ? { artifactId: saved.artifactId } : {}), ...(saved.path ? { path: saved.path } : {}), ...(saved.name ? { name: saved.name } : {}), ...(saved.title ? { title: saved.title } : {}) } } : {}),
+    ...(!saved ? { reportText: report } : {}),
     ...(saveError ? { error: `The report could not be saved: ${saveError}` } : {}),
   };
   host.update(item);

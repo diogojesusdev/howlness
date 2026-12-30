@@ -72,7 +72,7 @@ export const ORCHESTRATION_GUIDANCE = 'Before non-trivial design, delegation, ve
   + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), when each fits and how to run it today (five have a native run_approach executor, verbatim-instructions is an instruction rule, and super-team-loop composes the native executors). '
   + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Split independent parts across agents; keep sequential and small work in one thread. '
   + 'In an OpenSpec workspace, a review or check of a change (Code review, Code quality, Code security, E2E Validation, SonarQube) runs through that change\'s Checks stage; these patterns are for work no stage covers. '
-  + 'Elsewhere, to review, check or audit code before calling it done, use run_checks: it runs the picked checks (code review, code quality, code security, E2E) in parallel sub-agents and returns one combined report by category; the code-checks skill says when and how.';
+  + 'Elsewhere, to review, check or audit code before calling it done, use run_checks to start the picked checks (code review, code quality, code security, E2E) in parallel sub-agents, then use check_run_status with its run id to read progress and the combined report; the code-checks skill says when and how.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',

@@ -114,6 +114,7 @@ describe.concurrent('StageRunner.start', () => {
       openspec: { change: 'harden-auth', stage: CHECKS_STAGE, checks: ['Code review'] },
     });
     expect(created[0]!.prompt).toContain('Call run_checks once with checks ["code-review"] and change "harden-auth"');
+    expect(created[0]!.prompt).toContain('use check_run_status with that id until the run settles');
     expect(created[0]!.prompt).toMatch(/Do not fix anything/);
   });
 
