@@ -16,6 +16,12 @@
   import Spinner from '../Spinner.svelte';
   import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
+  import MenuButton from '../../ui/MenuButton.svelte';
+  import MenuItem from '../../ui/MenuItem.svelte';
+  import PrCommentsModal from '../../openspec/PrCommentsModal.svelte';
+  import type { GraphNext } from '../../openspec/changeGraph';
+  import { statusPlan, type RepoAction } from '../../statusActions';
+  import { confirmRepoAction, draftCiFix, prCode, readStageSteps, runStageStep, startTriage, triageSession, type ConfirmedRepoAction } from '../../statusActionRun.svelte';
 
   let { block, snapshots = [], sessionId = null, tail = null }: { block: RichBlock; snapshots?: ChangeReport[]; sessionId?: string | null; tail?: ReplyTail | null } = $props();
 
@@ -59,6 +65,73 @@
 
   const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
 
+  // Actions act on the current state only: the engine's ranked stage steps are read with each Latest report, and a
+  // Snapshot offers none (it shows how things stood when the reply was written).
+  let steps = $state<GraphNext[]>([]);
+  $effect(() => {
+    const at = latest?.readAt;
+    const scope = scopeId;
+    const name = change;
+    if (view !== 'Latest' || !at || !scope || !name) {
+      steps = [];
+      return;
+    }
+    let active = true;
+    // Steps of an earlier read are not offered beside a newer report while the new ranking loads.
+    steps = [];
+    void readStageSteps(scope, name)
+      .then((value) => { if (active) steps = value.steps; })
+      .catch(() => { if (active) steps = []; });
+    return () => { active = false; };
+  });
+
+  const plan = $derived(report && card && scopeId && change && !(failed && view === 'Latest') ? statusPlan({ view, report, source: card.attention?.source, steps }) : null);
+  let busy = $state<string | null>(null);
+  let picking = $state<ConfirmedRepoAction | null>(null);
+
+  async function act(key: string, work: (scope: string, name: string) => Promise<void>) {
+    if (busy || !scopeId || !change) return;
+    busy = key;
+    try {
+      await work(scopeId, change);
+    } catch (error) {
+      store.toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      busy = null;
+    }
+  }
+
+  function onRepo(action: RepoAction) {
+    void act(action.key, async (scope, name) => {
+      const started = action.kind === 'triage' ? triageSession(scope, name, action.key) : null;
+      if (started) {
+        await store.openSession(scope, started);
+        return;
+      }
+      const confirmed = await confirmRepoAction(scope, name, action, (fresh) => { if (view === 'Latest') latest = fresh; });
+      if (!confirmed) return;
+      if (confirmed.action.kind === 'fix_ci') draftCiFix(scope, name, confirmed);
+      else picking = confirmed;
+    });
+  }
+
+  function onTriage(ids: string[]) {
+    const confirmed = picking;
+    if (!confirmed) return;
+    void act('triage-run', async (scope, name) => {
+      await startTriage(scope, name, confirmed, ids);
+      picking = null;
+    });
+  }
+
+  const onStep = (step: GraphNext) => void act('step:' + step.label, (scope, name) => runStageStep(scope, name, step));
+  const canRun = (step: GraphNext) => !!(step.stage || step.runsChecks || step.running);
+  const repoLabel = (action: RepoAction, lead: boolean) => {
+    if (action.kind === 'triage' && scopeId && change && triageSession(scopeId, change, action.key)) return 'Open triage';
+    if (!lead) return action.label;
+    return action.kind === 'fix_ci' ? `Fix CI in ${action.repo}` : `Triage comments in ${action.repo}`;
+  };
+
   function prChip(repo: ReportRepo): string {
     const pr = repo.pr;
     if (!pr || !repo.repo) return '';
@@ -100,9 +173,33 @@
       {#if card.attention}
         <div class="st-banner" class:bad={card.attention.tone === 'bad'}>
           <Icon name={card.attention.tone === 'bad' ? 'circle-x' : 'triangle-alert'} size={14} />
-          <div><strong>Needs attention · {card.attention.text}</strong>
+          <div class="st-grow"><strong>Needs attention · {card.attention.text}</strong>
             <div>{report.headline.tone === 'ok' ? report.label : report.headline.text}</div>
           </div>
+          {#if plan?.primary?.type === 'repo'}
+            {@render repoButton(plan.primary.action, true)}
+          {:else if plan?.primary?.type === 'stage'}
+            {@render stepButton(plan.primary.step, 'primary')}
+          {/if}
+        </div>
+      {/if}
+      {#if view === 'Snapshot'}
+        <div class="st-acts">
+          <span>Snapshot from the reply. Actions use the current status.</span>
+          <Button size="sm" onclick={() => (view = 'Latest')}>Show latest</Button>
+        </div>
+      {:else if plan && (plan.lead || plan.menu.length)}
+        <div class="st-acts" role="group" aria-label="Next steps for this change">
+          {#if plan.lead}{@render stepButton(plan.lead, 'default')}{/if}
+          {#if plan.menu.length}
+            <MenuButton label="Other steps for this change" text="Other steps" quiet={false} disabled={!!busy}>
+              {#snippet children()}
+                {#each plan.menu as step (step.label)}
+                  <MenuItem immediate disabled={!canRun(step)} title={step.reason || undefined} onclick={() => onStep(step)}>{step.label}</MenuItem>
+                {/each}
+              {/snippet}
+            </MenuButton>
+          {/if}
         </div>
       {/if}
       {#if report.tasks}
@@ -111,12 +208,22 @@
       {:else}Task progress unavailable{/if}
       <div class="st-line">
         <span class="rich-chip">Verification: {report.verification ?? 'Unavailable'}</span>
+        {#if plan?.verification}{@render stepButton(plan.verification, 'quiet')}{/if}
         <span class="rich-chip">Code review: {report.codeReview ?? 'Unavailable'}</span>
+        {#if plan?.codeReview}{@render stepButton(plan.codeReview, 'quiet')}{/if}
       </div>
       <strong>Pull requests</strong>
       {#each card.rows as { repo, facts, details } (repo.name)}
+        {@const acts = plan?.rows[repo.name] ?? []}
         <details>
           <summary>
+            {#if acts.length}
+              <!-- Floated first so it sits at the right of the first line; a click on it must not fold the row. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span class="st-row-acts" role="group" aria-label={`Actions for ${repo.name}`} onclick={(event) => event.preventDefault()}>
+                {#each acts as action (action.key)}{@render repoButton(action, false)}{/each}
+              </span>
+            {/if}
             <b>{repo.self ? 'Specs · ' : ''}{repo.name}</b>
             {#if repo.pr}
               {#if repo.repo}{@html prChip(repo)}{:else}#{repo.pr.number}{/if}
@@ -124,6 +231,7 @@
             {/if}
             <span>{facts}</span>
           </summary>
+
           {#each details as line (line)}<div>{line}</div>{/each}
         </details>
       {/each}
@@ -146,9 +254,29 @@
   {/if}
 </div>
 
+{#snippet repoButton(action: RepoAction, lead: boolean)}
+  <Button size="sm" variant={lead ? 'primary' : 'default'} quiet={!lead} icon={action.kind === 'fix_ci' ? 'wrench' : 'scan-search'}
+    busy={busy === action.key} disabled={!!busy && busy !== action.key} title={action.hint}
+    aria-label={`${repoLabel(action, true)} #${action.pr}`} onclick={() => onRepo(action)}>{repoLabel(action, lead)}</Button>
+{/snippet}
+
+{#snippet stepButton(step: GraphNext, look: 'primary' | 'default' | 'quiet')}
+  <Button size="sm" variant={look === 'primary' ? 'primary' : 'default'} quiet={look === 'quiet'} icon={step.running ? 'arrow-up-right' : 'play'}
+    busy={busy === 'step:' + step.label} disabled={!canRun(step) || (!!busy && busy !== 'step:' + step.label)} title={step.reason || undefined}
+    onclick={() => onStep(step)}>{step.label}</Button>
+{/snippet}
+
+{#if picking && picking.entry && scopeId && change}
+  <PrCommentsModal label={`#${picking.action.pr} in ${picking.action.repo}`} items={picking.entry.comments?.items ?? []} loadCode={prCode(scopeId, change, picking.entry.name)}
+    triage={{ busy: busy === 'triage-run', onRun: onTriage }} onClose={() => (picking = null)} />
+{/if}
+
 <style>
   .rich-status { font-size: var(--type-hint); overflow-wrap: anywhere; }
-  .rich-head, .st-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .rich-head, .st-line, .st-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .st-acts > span { flex: 1 1 auto; }
+  .st-grow { flex: 1 1 auto; min-width: 0; }
+  .st-row-acts { float: right; display: flex; gap: 4px; margin: -3px 0 -3px 8px; }
   time, span { color: var(--muted); }
   .st-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }
   .st-banner { display: flex; align-items: baseline; gap: 6px; color: var(--warn); background: var(--fill); padding: 6px; }
@@ -158,7 +286,7 @@
   .st-bar div { height: 100%; background: var(--ok); }
   details { background: var(--fill); padding: 5px 8px; }
   summary { cursor: pointer; }
-  summary span { margin-left: 6px; }
+  summary > span { margin-left: 6px; }
   details > div { margin: 4px 0 0 14px; }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 4px 0; }
   dt { font-weight: 600; }

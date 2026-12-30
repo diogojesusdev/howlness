@@ -1,4 +1,4 @@
-import type { ChangeReport, ReportRepo } from '@howlness/protocol';
+import type { ChangeReport, ReportFlag, ReportRepo } from '@howlness/protocol';
 
 const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's');
 
@@ -49,17 +49,27 @@ function row(repo: ReportRepo) {
   return { repo, facts: facts.join(' · '), details: [...new Set([...details, ...gaps])], gaps };
 }
 
+/** What a flag is about, so the card can put the action that answers it beside it. */
+export type FlagSource = { kind: 'ci' | 'comments'; repo: string } | { kind: 'verification' | 'codeReview' };
+
+function flagSource(repo: ReportRepo, text: string): FlagSource | undefined {
+  if (text.startsWith('CI failing:')) return { kind: 'ci', repo: repo.name };
+  if (/^\d+ open comments?:/.test(text)) return { kind: 'comments', repo: repo.name };
+  return undefined;
+}
+
 export function statusCard(report: ChangeReport) {
   const repos = [...report.repos];
   if (report.specs && !repos.some((repo) => repo.self)) repos.push({ ...report.specs, flags: [] });
   const rows = repos.sort((a, b) => Number(b.self) - Number(a.self)).map(row);
-  const flags = [...report.flags, ...repos.flatMap((repo) => repo.flags.map((flag) => ({ ...flag, text: repo.name + ' · ' + flag.text })))];
+  const flags: Array<ReportFlag & { source?: FlagSource }> = [...report.flags, ...repos.flatMap((repo) => repo.flags.map((flag) => ({ ...flag, text: repo.name + ' · ' + flag.text, source: flagSource(repo, flag.text) })))];
   if (report.verification === 'Failed' || report.verification === 'Stale') flags.push({
     tone: report.verification === 'Failed' ? 'bad' : 'warn',
     text: report.verification === 'Failed' ? 'Verification failed' : 'Verification is stale. Code changed after verification.',
+    source: { kind: 'verification' },
   });
   if (report.codeReview === 'Failed' || report.codeReview === 'Findings') {
-    flags.push({ tone: report.codeReview === 'Failed' ? 'bad' : 'warn', text: report.codeReview === 'Failed' ? 'Code review failed' : 'Code review has findings' });
+    flags.push({ tone: report.codeReview === 'Failed' ? 'bad' : 'warn', text: report.codeReview === 'Failed' ? 'Code review failed' : 'Code review has findings', source: { kind: 'codeReview' } });
   }
   const attention = flags.find((flag) => flag.tone === 'bad') ?? flags.find((flag) => flag.tone === 'warn');
   const gaps = rows.flatMap(({ repo, gaps }) => gaps.map((gap) => repo.name + ' · ' + gap));
