@@ -319,4 +319,35 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(renamed.resultText).toBe('Renamed this session to "Desks named after their bookers".');
     expect((await sessionsOf('harden-auth')).find((item) => item.id === changeMaster.id)?.title).toBe('Desks named after their bookers');
   }, 120_000);
+
+  it('tags a Change Master task in a sibling repo of its multi-repo workspace, and never one outside it', async () => {
+    await harness.api<Scope>('POST', '/api/scopes/multi-repo', { label: 'Planning', members: [storeScope.id, plainScope.id] });
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/change-master`, {});
+    await harness.api('POST', `/api/sessions/${session.id}/message`, {
+      text: call('start_session', { prompt: 'Fix the UI label', title: 'Fix UI label', repo: plainScope.label }),
+    });
+    const result = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'start_session' && item.resultText !== undefined);
+    expect(result.resultText).toMatch(/^Started session /);
+    const task = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+      return state.sessions.find((item) => item.title === 'Fix UI label') ?? null;
+    });
+    expect(task).toMatchObject({ scopeId: plainScope.id, launchedBy: session.id, openspec: { change: 'harden-auth', stage: null } });
+    const tools = await harness.waitFor(async () => {
+      const list = (await harness.api<{ tools: string[] }>('GET', `/api/sessions/${task.id}/tools`)).tools;
+      return list.length ? list : null;
+    });
+    expect(tools).not.toContain('openspec_status');
+
+    const foreign = path.join(harness.workspace, 'foreign-ui');
+    fs.mkdirSync(foreign, { recursive: true });
+    const foreignScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: foreign });
+    await harness.api('POST', `/api/sessions/${session.id}/message`, {
+      text: call('start_session', { prompt: 'Foreign task', title: 'Foreign task', repo: foreignScope.id }),
+    });
+    const refused = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'start_session' && /no repo/.test(item.resultText ?? ''));
+    expect(refused.resultText).toContain('no repo');
+    const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+    expect(state.sessions.some((item) => item.title === 'Foreign task')).toBe(false);
+  }, 120_000);
 });

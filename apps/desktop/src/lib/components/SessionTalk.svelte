@@ -49,7 +49,7 @@ interface Who { id: string; name: string; emoji: string; alive: boolean; command
 const refOf = (known: SessionSummary | null | undefined): SessionRefName | undefined => {
   if (!known?.openspec) return undefined;
   const change = known.openspec.change;
-  return sessionRefName(known, { from: store.changeOfSession(store.sessionId), names: railRepos.names(known.scopeId, change) });
+  return sessionRefName(known, { from: store.changeOfSession(store.sessionId), names: railRepos.names(store.sessionIndex.changeHome(known) ?? known.scopeId, change) });
 };
 const shown = (known: SessionSummary | null | undefined, fallback: string): Pick<Who, 'name' | 'ref'> => {
   const ref = refOf(known);

@@ -218,12 +218,19 @@ export function registerOpenSpec(
     }
   };
   const askAllowed = (record: { mode?: string }): boolean => !deps.headless && askCardsAllowed(record.mode);
+  /** Whether this scope's own OpenSpec root hosts the change: a cross-repo task's tag names another repo's change. */
+  const hostsChange = (scope: Scope | null | undefined, change: string | null | undefined): boolean => {
+    if (!scope?.openspec || !change) return false;
+    const root = detector.changeRoot(scope, change);
+    return !!root && !!findChange(root, change);
+  };
   // A change's code worktrees are made for its sessions to work in: an edit there is as ordinary as one in their own folder.
   const dropWritableDirs = deps.sessions.addWritableDirs((record) => {
     if (!record.openspec) return [];
     const scope = deps.scopes.get(record.scopeId);
-    const root = scope ? detector.changeRoot(scope, record.openspec.change) : null;
-    return [...repos.worktrees(record.scopeId, record.openspec.change), ...(root && root !== scope!.openspec?.root ? [root] : [])];
+    if (!scope || !hostsChange(scope, record.openspec.change)) return [];
+    const root = detector.changeRoot(scope, record.openspec.change);
+    return [...repos.worktrees(record.scopeId, record.openspec.change), ...(root && root !== scope.openspec?.root ? [root] : [])];
   });
   const dropContributor = deps.sessions.addPromptContributor((context) => {
     const text = openspecPrompt(context);
@@ -249,6 +256,9 @@ export function registerOpenSpec(
     }
     if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp, ask });
     if (!record.openspec) return openspecStoreNote(info);
+    // A task a Change Master started in a sibling repo carries its change for the rail, but the change lives in the
+    // master's OpenSpec root: this scope uses its own store rules (if it is an OpenSpec root) and no change guidance.
+    if (!hostsChange(scope, record.openspec.change)) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(own, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(own, record.openspec);
   };
@@ -256,6 +266,7 @@ export function registerOpenSpec(
   // Every session in an OpenSpec root gets openspec_status and openspec_run_stage.
   const dropTools = deps.sessions.addToolHostContributor(({ record, scope, saveStatus }) => {
     if (!scope?.openspec) return null;
+    const ownsChange = hostsChange(scope, record.openspec?.change);
     return {
       openspec: openspecBridge({
         saveStatus,
@@ -263,8 +274,8 @@ export function registerOpenSpec(
         turns,
         scope: () => deps.scopes.get(record.scopeId),
         sessionId: record.id,
-        change: record.openspec?.change ?? null,
-        stage: record.openspec?.stage ? canonicalStageName(record.openspec.stage) : null,
+        change: ownsChange ? record.openspec!.change : null,
+        stage: ownsChange && record.openspec?.stage ? canonicalStageName(record.openspec.stage) : null,
         lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
         changes: (scope, root) => detector.listChanges(scope, root, readSchema(root)),
@@ -297,7 +308,7 @@ export function registerOpenSpec(
     const tag = child.openspec;
     if (!tag) return null;
     const scope = deps.scopes.get(child.scopeId);
-    const root = scope ? detector.changeRoot(scope, tag.change) : null;
+    const root = scope && hostsChange(scope, tag.change) ? detector.changeRoot(scope, tag.change) : null;
     let digest = '';
     if (scope && root) {
       try {

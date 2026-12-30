@@ -55,9 +55,26 @@ describe('the session index', () => {
   });
 
   it('gives each session the change the helper gives it, and computes it once', () => {
-    for (const item of all) expect(index.change(item)).toBe(changeOf(item, all));
+    for (const item of all) expect(index.change(item)).toBe(item.id === 'done' ? 'change-1' : changeOf(item, all));
     expect(index.change(null)).toBeNull();
     expect(index.change(apply)).toBe('change-1');
+  });
+
+  it('attaches a Change Master task in a sibling repo to the master\'s scope and change, its sub-agents too', () => {
+    const crossMaster = session('cm', { scopeId: 'scope_a', kind: 'workspace-master', openspec: { change: 'change-2', stage: null } });
+    const crossTask = session('task', { scopeId: 'scope_b', launchedBy: 'cm', openspec: { change: 'change-2', stage: null }, state: 'needs' });
+    const legacy = session('legacy', { scopeId: 'scope_b', launchedBy: 'cm' });
+    const sub = session('sub', { scopeId: 'scope_b', parentId: 'legacy', state: 'needs' });
+    const idx = buildSessionIndex([crossMaster, crossTask, legacy, sub]);
+    expect(idx.changeHome(crossTask)).toBe('scope_a');
+    expect(idx.changeHome(legacy)).toBe('scope_a');
+    expect(idx.changeHome(sub)).toBe('scope_a');
+    expect(idx.changeHome(crossMaster)).toBeNull();
+    expect(idx.change(crossTask)).toBe('change-2');
+    expect(idx.change(legacy)).toBe('change-2');
+    expect(idx.change(sub)).toBe('change-2');
+    expect([...needsByChange([crossMaster, crossTask, legacy, sub], 'scope_a', idx)]).toEqual([['change-2', 2]]);
+    expect([...needsByChange([crossMaster, crossTask, legacy, sub], 'scope_b', idx)]).toEqual([]);
   });
 
   it('splits a scope into changes exactly as the unindexed pass does', () => {

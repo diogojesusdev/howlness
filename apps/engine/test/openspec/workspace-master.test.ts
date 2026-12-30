@@ -532,6 +532,8 @@ describe.concurrent('the Change Master', () => {
     expect(master).toContain('so E2E Validation follows a Code review');
     expect(master).toContain('never start a check on your own initiative');
     expect(changeMasterInstruction(info, 'harden-auth', { tools: false })).toContain('tell them which stage to start from the OpenSpec panel and with what scope');
+    expect(changeMasterInstruction(info, 'harden-auth')).toContain("pass that repo's name in `repo`");
+    expect(changeMasterInstruction(info, 'harden-auth')).toContain('still shows under you and in harden-auth');
     expect(workspaceMasterInstruction(info)).toContain('goes to its Change Master with message_change_master');
     expect(openspecGuidance(info, { change: 'harden-auth', stage: 'Apply' })).toContain('PREPARED CHECKS');
     expect(openspecStoreNote(info)).toContain('prepared check stages');
@@ -549,6 +551,11 @@ describe.concurrent('the Change Master', () => {
     const text = childReport({ child, reason: 'done', last: lastAssistantText([...items]), ...reportContribution(child, 'DIGEST') });
     expect(text).toBe('howlness: The Code review session "Code review: pass 1" (`cr1`) of change harden-auth finished its turn.\n\nIts last message:\n> Found 2 issues.\n> N1 and N2.\n\nDIGEST');
     expect(childReport({ child, reason: 'error', error: 'boom', last: '', ...reportContribution(child, '') })).toMatch(/failed: boom\.\n\nIts last message:\n> \(it wrote no final message\)$/);
+    // A Change Master's task is not the Change Master, and the Change Master itself keeps its name in a report.
+    const task = summary({ id: 'task1', openspec: { change: 'harden-auth', stage: null } });
+    expect(reportContribution(task, '')?.label).toBe('The task session');
+    const masterChild = summary({ id: 'cm1', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } });
+    expect(reportContribution(masterChild, '')?.label).toBe('The Change Master');
   });
 
   it('reads the ended turn only, even when a queued message already started the next one', () => {

@@ -1630,7 +1630,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
           + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the new session can read (same workspace only; the result says what was not sent). Use task instead when you need the result inside this turn. '
           + 'You can also pick its `model`, `effort` and `mode` (list_sessions prints the active backend\'s valid values). '
-          + 'In a multi-repo workspace, `repo` starts it in another repo of the workspace. '
+          + 'In a multi-repo workspace, `repo` starts it in another repo of the workspace: it runs there with its own worktree and git rules, and a task its Change Master starts there still shows under that Change Master and its change. '
           + (coordinator
             ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message.'
             : 'With notify_me, its first turn\'s result arrives as your next message.'),
@@ -1656,7 +1656,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
           mode: { type: 'string', description: 'Session mode: autopilot (rarely stops; has no ask cards and asks in its reply when truly blocked), normal (adversarial; asks whenever something is unclear).' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
-          repo: { type: 'string', description: 'Multi-repo workspace only: the repo of the workspace to start it in, by name or id (default: this session\'s repo).' },
+          repo: { type: 'string', description: 'Multi-repo workspace only: the repo of the workspace to start it in, by name or id (default: this session\'s repo). A task a Change Master starts there still shows under it and its change.' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {
           const prompt = String(params.prompt ?? '').trim();

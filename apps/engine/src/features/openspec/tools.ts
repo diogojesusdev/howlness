@@ -518,8 +518,9 @@ export function repoTargetOf(text: string, defaultHost: string | null): RepoTarg
 export function reportContribution(child: SessionSummary, digest: string): ReportContribution | null {
   const tag = child.openspec;
   if (!tag) return null;
+  const isChangeMaster = child.kind === 'workspace-master' && !tag.stage;
   return {
-    label: tag.stage ? `The ${tag.stage} session` : 'The Change Master',
+    label: tag.stage ? `The ${tag.stage} session` : isChangeMaster ? 'The Change Master' : 'The task session',
     context: `of change ${tag.change}`,
     extra: digest,
   };

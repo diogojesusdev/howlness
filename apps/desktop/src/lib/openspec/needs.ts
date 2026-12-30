@@ -21,7 +21,7 @@ export function needsByChange(sessions: SessionSummary[], scopeId: string, index
   const out = new Map<string, number>();
   const byId = index?.byId ?? new Map(sessions.map((session) => [session.id, session]));
   for (const session of sessions) {
-    if (session.scopeId !== scopeId || !needsYou(session) || askedHere(session, openId)) continue;
+    if ((index ? index.changeHome(session) ?? session.scopeId : session.scopeId) !== scopeId || !needsYou(session) || askedHere(session, openId)) continue;
     // A sub-agent waiting for the user is its change's question too.
     const change = index ? index.change(session) : changeOfIn(session, byId);
     if (!change) continue;

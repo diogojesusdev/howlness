@@ -313,6 +313,11 @@ the thing being read get emphasis.
 - **A Master's block holds only its own workspace's sessions.** A session another workspace's Master started or messaged
   stays in its own workspace's block: the Masters of two workspaces can message each other, but the rail never draws that
   link — no row under the Master's card, no thread, no count, no "waiting for" line.
+- **A Change Master's task in a sibling repo shows under the change.** In a multi-repo workspace a task the Change Master
+  starts in another repo (`start_session` with `repo`) keeps that repo's scope, worktree, git rules and workspace totals,
+  but the rail lists it in the Change Master's change group, pinned with its other non-stage tasks, and not as a loose
+  row of the sibling workspace's list. Clicking it opens it in its own repo's workspace; sub-agents and older untagged
+  tasks of that Change Master follow the same rule. A task outside the multi-repo workspace never attaches.
 - **Figures and rare actions wait for the pointer.** A workspace's and a Master's cost, the ⋯ menu, rename and the
   Archived trash show on hover or keyboard focus; the + stays. The `openspec` tag gives way to its icon then, and in a
   narrow rail.

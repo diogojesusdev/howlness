@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
+import { buildSessionIndex } from '../sessionIndex';
 import { changeMasterChanges, changeShowsLead, sessionsByChange } from './sessionsByChange';
 
 const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
@@ -45,6 +46,28 @@ describe('sessionsByChange, hook runs', () => {
   it('lists a session the Change Master tagged stage: null in its change', () => {
     const task = session('task', { launchedBy: 'master', openspec: { change: 'proj-1', stage: null } });
     expect(split([master, task])).toEqual({ byChange: { 'proj-1': ['task'] }, other: [] });
+  });
+
+  it('draws a Change Master task in a sibling repo under the change, not as a loose row of that repo', () => {
+    const specs = session('cm', { scopeId: 'specs', kind: 'workspace-master', openspec: { change: 'proj-1', stage: null } });
+    const task = session('task', { scopeId: 'ui', launchedBy: 'cm', openspec: { change: 'proj-1', stage: null } });
+    const legacy = session('legacy', { scopeId: 'ui', launchedBy: 'cm' });
+    const all = [specs, task, legacy];
+    const index = buildSessionIndex(all);
+    const shown = (scopeId: string) => all.filter((item) => (index.changeHome(item) ?? item.scopeId) === scopeId);
+    expect(shown('ui')).toEqual([]);
+    const { byChange, other } = sessionsByChange(shown('specs'), all, shown('specs'), index);
+    expect(byChange.get('proj-1')?.map((item) => item.id)).toEqual(['task', 'legacy']);
+    expect(other).toEqual([]);
+  });
+
+  it('is what the rail uses to file a sibling-repo task under the master and open it in its own repo', () => {
+    const rail = readFileSync(new URL('../components/ScopeRail.svelte', import.meta.url), 'utf8');
+    expect(rail).toContain('const home = store.sessionIndex.changeHome(session) ?? session.scopeId;');
+    expect(rail).toContain('scopeId = session.scopeId || scopeId;');
+    expect(rail).toContain('await store.openSession(scopeId, session.id);');
+    expect(rail).toContain('scopeId = store.sessionIndex.changeHome(session) ?? scopeId;');
+    expect(rail).toContain('railRepos.names(scopeId, change)');
   });
 });
 

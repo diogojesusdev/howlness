@@ -9457,8 +9457,11 @@ export class SessionHost {
           }
           const forwarded = this.#forwardAttachments(record, prompt, target.id, notes);
           // A Change Master's own tasks belong to its change but are no stage: they carry `stage: null` and show under it.
-          // Only a session in the change's own scope can carry the tag (another repo's rail has no such change).
-          const changeTag = leadRole(record) === 'change master' && record.openspec && target.id === record.scopeId
+          // They may work in another repo of the same multi-repo workspace (the session keeps that repo's scope, worktree
+          // and git rules); a repo outside the workspace never gets the tag.
+          const changeGroup = leadRole(record) === 'change master' && record.openspec ? workspaceOf(this.#scopes, record.scopeId) : null;
+          const sameWorkspace = target.id === record.scopeId || (!!changeGroup && workspaceOf(this.#scopes, target.id)?.id === changeGroup.id);
+          const changeTag = leadRole(record) === 'change master' && record.openspec && sameWorkspace
             ? { change: record.openspec.change, stage: null } : undefined;
           const created = await this.create({
             scope: target,

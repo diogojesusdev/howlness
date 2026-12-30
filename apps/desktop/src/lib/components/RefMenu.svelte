@@ -41,7 +41,7 @@ function rowLabel(item: RefCandidate): string {
   const found = item.ref.kind === 'session' ? store.session(item.ref.id) : null;
   if (!found) return item.label;
   const change = found.openspec?.change;
-  return sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: change ? railRepos.names(found.scopeId, change) : null }).text;
+  return sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: change ? railRepos.names(store.sessionIndex.changeHome(found) ?? found.scopeId, change) : null }).text;
 }
 const above = $derived(anchor.top > window.innerHeight - anchor.bottom || anchor.bottom + 300 > window.innerHeight);
 const left = $derived(Math.max(8, Math.min(anchor.left, window.innerWidth - 380)));

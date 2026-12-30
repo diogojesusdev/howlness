@@ -33,7 +33,7 @@ const rows = $derived(refs.map((ref) => {
 
 /** The line's name: an OpenSpec session is its stage tag and what that run is for (as the rail says it), any other its title. */
 const nameOf = (session: SessionSummary): SessionRefName =>
-  sessionRefName(session, { from: store.changeOfSession(store.sessionId), names: session.openspec?.change ? railRepos.names(session.scopeId, session.openspec.change) : null });
+  sessionRefName(session, { from: store.changeOfSession(store.sessionId), names: session.openspec?.change ? railRepos.names(store.sessionIndex.changeHome(session) ?? session.scopeId, session.openspec.change) : null });
 
 /** The tooltip: everything the line leaves out. */
 const tooltip = (session: SessionSummary, info: { stateLabel: string; where: string; activityAt: string }, relation?: Relation) =>

@@ -32,7 +32,7 @@ const MARK_TEXT: Record<string, string> = { needs: 'waiting for your answer', ru
 // An OpenSpec session reads as its stage tag and subject, as the rail says it; its change id is in the hover card.
 const named = $derived(live ? sessionRefName(live, {
   from: store.changeOfSession(scope.sessionId ?? store.sessionId),
-  names: live.openspec?.change ? railRepos.names(live.scopeId, live.openspec.change) : null,
+  names: live.openspec?.change ? railRepos.names(store.sessionIndex.changeHome(live) ?? live.scopeId, live.openspec.change) : null,
 }) : null);
 const tagged = $derived(!!named?.kind);
 const label = $derived(live && named ? `${live.emoji ? `${live.emoji} ` : ''}${named.text}` : info?.label ?? refFallbackLabel(ref));

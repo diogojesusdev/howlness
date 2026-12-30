@@ -363,9 +363,11 @@ const sessionsByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
   for (const session of railList) {
     if (session.archivedAt || session.kind === 'review' || leadRole(session)) continue;
-    const list = map.get(session.scopeId) ?? [];
+    // A task its Change Master launched in a sibling repo of the same multi-repo workspace belongs to the master's scope.
+    const home = store.sessionIndex.changeHome(session) ?? session.scopeId;
+    const list = map.get(home) ?? [];
     list.push(session);
-    map.set(session.scopeId, list);
+    map.set(home, list);
   }
   return new Map([...map].map(([scopeId, list]) => [scopeId, orderedSessions(list, sessionOrder[scopeId])]));
 });
@@ -828,6 +830,8 @@ async function openSession(scopeId: string, session: SessionSummary) {
   }
   menu = null;
   openingId = session.id;
+  // A Change Master task in a sibling repo is filed in the master's scope but opens in its own (ADR-0100).
+  scopeId = session.scopeId || scopeId;
   try {
     await store.openSession(scopeId, session.id);
   } finally {
@@ -1059,7 +1063,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 /** The change's repo short names, when the rail has loaded them (null keeps the stored subject unchanged). */
 function shortNamesOf(scopeId: string, session: SessionSummary): ReadonlyMap<string, string> | null {
   const change = session.openspec?.change;
-  return change ? railRepos.names(scopeId, change) : null;
+  if (!change) return null;
+  scopeId = store.sessionIndex.changeHome(session) ?? scopeId;
+  return railRepos.names(scopeId, change);
 }
 
 /** The stage's subject with its linked repo/service names shortened the way the OpenSpec views name them. */
@@ -1293,7 +1299,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null, landing = false, tile = false)}
-  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === scopeId && store.sessionId === session.id))}
+  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === (session.scopeId || scopeId) && store.sessionId === session.id))}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived || session.sharedId ? '' : stateMark(session)}
@@ -1454,7 +1460,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
 <!-- A session of a feature's group as the legacy tool's session card: status dot, stage tag, cost, name, what it does now, age. -->
 {#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false, landing = false)}
-  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === scopeId && store.sessionId === session.id))}
+  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === (session.scopeId || scopeId) && store.sessionId === session.id))}
   {@const shown = info.title ?? (session.title || 'Untitled session')}
   {@const dot = archived ? '' : info.dot ?? ''}
   {@const tag = info.tag}

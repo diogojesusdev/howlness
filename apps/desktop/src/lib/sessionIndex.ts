@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findWorkspaceMaster, launchedSessions, leadBlockRows, subagentActivityBySpawner, type LeadBlockRow, type SubagentActivity } from './orchestration';
+import { findChangeMaster, findWorkspaceMaster, launchedSessions, leadBlockRows, leadRole, subagentActivityBySpawner, type LeadBlockRow, type SubagentActivity } from './orchestration';
 import { spawnerOf } from './openspec/sessionsByChange';
 import { supersededStageSessions } from './openspec/stageSupersede';
 import { changeOfIn } from './openspec/changeOf';
@@ -41,6 +41,7 @@ export class SessionIndex {
   readonly #children = new Map<string, SessionSummary[]>();
   readonly #spawners = new Map<string, SessionSummary | null>();
   readonly #changes = new Map<string, string | null>();
+  readonly #homes = new Map<string, string>();
 
   constructor(sessions: SessionSummary[]) {
     this.all = sessions;
@@ -55,6 +56,13 @@ export class SessionIndex {
       const list = this.railByScope.get(session.scopeId);
       if (list) list.push(session);
       else this.railByScope.set(session.scopeId, [session]);
+    }
+    for (const session of this.rail) {
+      const launcher = session.launchedBy ? this.byId.get(session.launchedBy) : null;
+      if (!launcher || leadRole(launcher) !== 'change master' || !launcher.openspec?.change) continue;
+      if (launcher.scopeId === session.scopeId) continue;
+      if (session.openspec && session.openspec.change !== launcher.openspec.change) continue;
+      this.#homes.set(session.id, launcher.scopeId);
     }
     this.subagentActivity = subagentActivityBySpawner(sessions);
     this.superseded = supersededStageSessions(sessions);
@@ -112,6 +120,15 @@ export class SessionIndex {
     return this.#children.get(id) ?? [];
   }
 
+  /**
+   * The scope whose Change Master launched this session in another repo of its multi-repo workspace: the session works
+   * in its own scope, but the rail lists it under that Change Master's change. A sub-agent follows its spawner.
+   */
+  changeHome(session: SessionSummary): string | null {
+    const owner = this.spawner(session) ?? session;
+    return this.#homes.get(owner.id) ?? null;
+  }
+
   /** The session at the top of this session's parent chain, or null when it is not a sub-agent. */
   spawner(session: SessionSummary): SessionSummary | null {
     let value = this.#spawners.get(session.id);
@@ -128,6 +145,12 @@ export class SessionIndex {
     let value = this.#changes.get(session.id);
     if (value === undefined) {
       value = changeOfIn(session, this.byId);
+      if (!value) {
+        // An older cross-repo task has no tag yet: its Change Master still names the change it belongs to.
+        const owner = this.spawner(session) ?? session;
+        const launcher = this.#homes.has(owner.id) && owner.launchedBy ? this.byId.get(owner.launchedBy) : null;
+        value = launcher?.openspec?.change ?? null;
+      }
       this.#changes.set(session.id, value);
     }
     return value;

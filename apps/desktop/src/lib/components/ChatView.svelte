@@ -1608,7 +1608,7 @@ const footerBackLabel = $derived(footerBack ? `Back to ${footerBack.role ? leadT
 /** A session another one points back to: an OpenSpec session as its stage and subject, never its change id (unless it is another change's). */
 function refText(target: SessionSummary): string {
   const change = target.openspec?.change;
-  return sessionRefName(target, { from: store.changeOfSession(session?.id ?? null), names: change ? railRepos.names(target.scopeId, change) : null }).text;
+  return sessionRefName(target, { from: store.changeOfSession(session?.id ?? null), names: change ? railRepos.names(store.sessionIndex.changeHome(target) ?? target.scopeId, change) : null }).text;
 }
 let sessionHeader: HTMLDivElement | undefined = $state();
 

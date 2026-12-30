@@ -56,9 +56,17 @@ export function sessionsByChange(
   const underMaster = new Set<string>();
   const masterChangeOf = new Map<string, string>();
   for (const master of ofScope.filter((session) => leadRole(session) === 'change master' && !session.archivedAt)) {
-    for (const launched of (index ? index.launched(master) : launchedSessions(master, everySession))) {
-      underMaster.add(launched.id);
-      if (master.openspec?.change) masterChangeOf.set(launched.id, master.openspec.change);
+    const launched = index ? index.launched(master) : launchedSessions(master, everySession);
+    const seen = new Set(launched.map((session) => session.id));
+    // Main's `launchedSessions` stays scope-strict; a Change Master's task in a sibling repo of its multi-repo
+    // workspace is known by the index's change home (ADR-0100).
+    const homed = index
+      ? everySession.filter((session) => !seen.has(session.id) && !session.archivedAt && !session.parentId && session.kind !== 'temporary'
+        && session.launchedBy === master.id && index.changeHome(session) === master.scopeId)
+      : [];
+    for (const task of [...launched, ...homed]) {
+      underMaster.add(task.id);
+      if (master.openspec?.change) masterChangeOf.set(task.id, master.openspec.change);
     }
   }
   for (const session of sessions) {

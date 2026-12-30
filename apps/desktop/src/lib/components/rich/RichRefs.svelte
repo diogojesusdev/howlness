@@ -30,7 +30,7 @@ const store = chatStore();
     if (target.kind === 'file') return `${target.path}${target.from ? `:${target.from}${target.to ? `-${target.to}` : ''}` : ''}`;
     if (target.kind === 'session') {
       const found = store.session(target.id);
-      return found ? sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: found.openspec?.change ? railRepos.names(found.scopeId, found.openspec.change) : null }).text : 'session';
+      return found ? sessionRefName(found, { from: store.changeOfSession(store.sessionId), names: found.openspec?.change ? railRepos.names(store.sessionIndex.changeHome(found) ?? found.scopeId, found.openspec.change) : null }).text : 'session';
     }
     if (target.kind === 'pr') return `${target.repo}#${target.number}`;
     if (target.kind === 'jira') return target.key;
