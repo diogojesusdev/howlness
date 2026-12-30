@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadClearNote, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder, workingCount } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, inLeadWorkspace, isWorkspaceMaster, leadBackOf, leadClearNote, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder, workingCount } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -91,6 +91,30 @@ describe('launched sessions (the legacy tool orchestratedSessions)', () => {
     ];
     expect(launchedSessions(workspaceMaster, other).map((item) => item.id)).toEqual(['kept']);
     expect(waitingFor(workspaceMaster, [...other, session('busy', { messagedBy: 'orch', state: 'running' })]).map((item) => item.id)).toEqual(['busy']);
+  });
+
+  it('keeps another workspace\'s sessions out of the lead\'s block, its count and what it waits for', () => {
+    // A Workspace Master may message a session of another workspace (message_session works across workspaces, and the
+    // engine records messagedBy), or start one in a multi-repo group's other repo. The two workspaces are not linked:
+    // the rail never draws that session under this Master, nor reports it as one this Master waits for.
+    const elsewhere = [
+      workspaceMaster,
+      session('other-messaged', { scopeId: 'other', messagedBy: 'orch', messagedAt: at(35), state: 'running' }),
+      session('other-launched', { scopeId: 'other', launchedBy: 'orch', createdAt: at(32) }),
+      session('other-master', { scopeId: 'other', kind: 'workspace-master', messagedBy: 'orch', messagedAt: at(36), state: 'running' }),
+      session('own-busy', { messagedBy: 'orch', messagedAt: at(33), state: 'running' }),
+      session('own', { launchedBy: 'orch', createdAt: at(31) }),
+    ];
+    expect(launchedSessions(workspaceMaster, elsewhere).map((item) => item.id)).toEqual(['own-busy', 'own']);
+    expect(launchedSessions(workspaceMaster, elsewhere, { leads: true }).map((item) => item.id)).toEqual(['own-busy', 'own']);
+    expect(launchedSessions(workspaceMaster, elsewhere, { sinceRequest: true }).map((item) => item.id)).toEqual(['own-busy', 'own']);
+    expect(leadBlockRows(workspaceMaster, elsewhere).map((row) => row.session.id)).toEqual(['own-busy', 'own']);
+    expect(waitingFor(workspaceMaster, elsewhere).map((item) => item.id)).toEqual(['own-busy']);
+    // A Change Master's block too, and the same scope is all it takes.
+    const changeMaster = session('orch', { kind: 'workspace-master', openspec: { change: 'c1', stage: null } });
+    expect(leadBlockRows(changeMaster, [...elsewhere, session('cm-other', { scopeId: 'other', kind: 'workspace-master', openspec: { change: 'c2', stage: null }, messagedBy: 'orch' })]).map((row) => row.session.id)).toEqual(['own', 'own-busy']);
+    expect(inLeadWorkspace(session('a', { scopeId: 'one' }), session('b', { scopeId: 'two' }))).toBe(false);
+    expect(inLeadWorkspace(session('a', { scopeId: 'one' }), session('b', { scopeId: 'one' }))).toBe(true);
   });
 
   it('says how each one stands, with the last result once finished', () => {

@@ -89,6 +89,16 @@ const pending = (session: SessionSummary) => {
 export const drivenBy = (session: SessionSummary, workspaceMasterId: string): boolean =>
   session.id !== workspaceMasterId && (session.launchedBy === workspaceMasterId || session.messagedBy === workspaceMasterId);
 
+/**
+ * Whether `session` belongs in `lead`'s list in the rail: a session of the lead's own workspace. A lead can message a
+ * session of another workspace (`message_session` works across workspaces, and the engine records `messagedBy`), but
+ * the two workspaces are not linked: the rail never draws a cross-workspace session under a Master, nor counts it.
+ * Within a multi-repo workspace every member repo stays a workspace of its own in the rail (ADR-0062), so its scope
+ * decides.
+ */
+export const inLeadWorkspace = (session: Pick<SessionSummary, 'scopeId'>, lead: Pick<SessionSummary, 'scopeId'>): boolean =>
+  session.scopeId === lead.scopeId;
+
 const time = (value: string | null | undefined) => Date.parse(value ?? '') || 0;
 
 /** When the Workspace Master last started or messaged it. */
@@ -100,8 +110,8 @@ const launchedAt = (session: SessionSummary, workspaceMasterId: string) => Math.
 const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, idle: 3 };
 
 /**
- * The sessions to show under a lead: every one it started or messaged, including
- * the ones that already finished and the ones of earlier requests, so the block
+ * The sessions to show under a lead: every one it started or messaged in its own workspace (`inLeadWorkspace`),
+ * including the ones that already finished and the ones of earlier requests, so the block
  * does not lose a session the moment it ends or the user asks the lead something
  * new. Needs-you first, then running, failed, the rest; newest first within each.
  * Archived, temporary and sub-agent sessions are left out, and so is a Change Master: it
@@ -114,7 +124,7 @@ const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, id
 export function launchedSessions(workspaceMaster: SessionSummary, sessions: SessionSummary[], options: { sinceRequest?: boolean; leads?: boolean } = {}): SessionSummary[] {
   const since = time(workspaceMaster.requestAt ?? workspaceMaster.createdAt);
   return sessions
-    .filter((session) => drivenBy(session, workspaceMaster.id) && !session.archivedAt && !session.parentId
+    .filter((session) => inLeadWorkspace(session, workspaceMaster) && drivenBy(session, workspaceMaster.id) && !session.archivedAt && !session.parentId
       && session.kind !== 'temporary' && (options.leads || leadRole(session) !== 'change master'))
     .filter((session) => !options.sinceRequest || pending(session) || launchedAt(session, workspaceMaster.id) >= since)
     .sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)]

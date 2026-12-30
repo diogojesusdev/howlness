@@ -304,6 +304,9 @@ the thing being read get emphasis.
   Change Master) runs from its badge to each session of its own: a session with an icon is a bead on it, one without
   hangs from it on a short elbow, and it ends at the last session, before Archived. It is faint at rest and full while
   the workspace or the change card is pointed at. No thread means no Master launched it, so Other has none.
+- **A Master's block holds only its own workspace's sessions.** A session another workspace's Master started or messaged
+  stays in its own workspace's block: the Masters of two workspaces can message each other, but the rail never draws that
+  link — no row under the Master's card, no thread, no count, no "waiting for" line.
 - **Figures and rare actions wait for the pointer.** A workspace's and a Master's cost, the ⋯ menu, rename and the
   Archived trash show on hover or keyboard focus; the + stays. The `openspec` tag gives way to its icon then, and in a
   narrow rail.
