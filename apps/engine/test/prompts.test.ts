@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { COPILOT_PLAN_NOTE, OUTPUT_GUIDANCE, PLAN_GUIDANCE, PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_DELEGATION_GUIDANCE, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { COPILOT_PLAN_NOTE, COPILOT_TOOL_NOTE, copilotToolNames, nextStepsGuidance, nextStepsRetry, OUTPUT_GUIDANCE, PLAN_GUIDANCE, PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_DELEGATION_GUIDANCE, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -42,12 +42,12 @@ describe('harnessSections', () => {
   it('puts the plan guidance up front, and points Copilot away from its own sql todos table', () => {
     const pi = harnessSections({ backend: 'pi', plan: true });
     const copilot = harnessSections({ backend: 'copilot', plan: true });
-    for (const sections of [pi, copilot]) {
+    for (const [sections, name] of [[pi, (text: string) => text], [copilot, copilotToolNames]] as const) {
       const text = sections.join('\n');
-      expect(text.indexOf(PLAN_GUIDANCE)).toBeGreaterThan(-1);
-      expect(text.indexOf(PLAN_GUIDANCE)).toBeLessThan(text.indexOf(OUTPUT_GUIDANCE));
+      expect(text.indexOf(name(PLAN_GUIDANCE))).toBeGreaterThan(-1);
+      expect(text.indexOf(name(PLAN_GUIDANCE))).toBeLessThan(text.indexOf(name(OUTPUT_GUIDANCE)));
     }
-    expect(copilot.join('\n')).toContain(COPILOT_PLAN_NOTE);
+    expect(copilot.join('\n')).toContain(copilotToolNames(COPILOT_PLAN_NOTE));
     expect(pi.join('\n')).not.toContain(COPILOT_PLAN_NOTE);
     expect(PLAN_GUIDANCE).toContain('set_goal');
     expect(PLAN_GUIDANCE).toContain('todo_tick');
@@ -64,7 +64,7 @@ describe('harnessSections', () => {
   it('tells a regular session on either backend to own the request and hand off bounded subtasks, and leaves the lead sessions out', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const regular = harnessSections({ backend, solo: true }).join('\n');
-      expect(regular).toContain(SOLO_GUIDANCE);
+      expect(regular).toContain(backend === 'pi' ? SOLO_GUIDANCE : copilotToolNames(SOLO_GUIDANCE));
       expect(regular).toContain('do the main work in this session');
       expect(regular).toContain('bounded, independent subtask');
       expect(regular).toContain('The whole request goes to a new session only when the user asks');
@@ -254,6 +254,22 @@ describe('next steps guidance', () => {
 
   it('reaches the final prompt of a PI session', () => {
     expect(harnessSections({ backend: 'pi', presetPrompt: 'x' }).join('\n')).toContain(NEXT_STEPS_GUIDANCE);
+  });
+
+  it('names the tool as the Copilot CLI lists it, and tells it to search when it is not loaded', () => {
+    const copilot = nextStepsGuidance('copilot');
+    expect(copilot).toContain('call howlness-suggest_next_steps');
+    expect(copilot).not.toMatch(/(?<![-\w])suggest_next_steps/);
+    expect(copilot).toContain(COPILOT_TOOL_NOTE);
+    const retry = nextStepsRetry('copilot');
+    expect(retry).toContain('Make a real howlness-suggest_next_steps tool call');
+    expect(retry).toContain('tool search');
+    expect(retry.endsWith('</required_next_steps>')).toBe(true);
+    expect(nextStepsGuidance('pi')).toBe(NEXT_STEPS_GUIDANCE);
+    const sections = harnessSections({ backend: 'copilot', nextSteps: true, plan: true }).join('\n');
+    expect(sections).toContain('call howlness-set_goal');
+    expect(sections).not.toMatch(/(?<![-\w])(suggest_next_steps|set_goal|todo_write|todo_tick)\b(?!\s*\))/);
+    expect(copilotToolNames('howlness-set_goal and set_goal')).toBe('howlness-set_goal and howlness-set_goal');
   });
 });
 

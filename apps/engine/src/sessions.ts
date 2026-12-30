@@ -70,7 +70,7 @@ import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { DailySpendLedger } from './daily-spend.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
-import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, personaChangeNote, type RepoContext } from './prompts.js';
+import { ANSWER_RETRY, contextHeader, copilotToolNames, harnessBlock, harnessSections, nextStepsGuidance, nextStepsRetry, personaChangeNote, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { memberRepo, membersOf, readInstructions, workspaceBlock, workspaceOf } from './multi-repo.js';
 import { nowIso, readJson, writeJson } from './store.js';
@@ -3801,7 +3801,7 @@ export class SessionHost {
       }
       return duringTurn
         ? `<session_report>\n${text}\n</session_report>\n\nThis report arrived during your current turn. Take it into account as needed and continue the user's task. It does not replace their request or require a separate reply.`
-        : `${text}\n\n${notificationRule(leadRole(record))}`;
+        : `${text}\n\n${this.#toolNames(record, notificationRule(leadRole(record)))}`;
     }
     return item.sender ? `${senderNote(item.sender)}\n\n${text}` : text;
   }
@@ -5197,7 +5197,7 @@ export class SessionHost {
     if (inbox) prompt = this.#inboxPrompt(record, inbox, prompt);
     else {
       if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
-      if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
+      if (notification) prompt = `${prompt}\n\n${this.#toolNames(record, notificationRule(leadRole(record)))}`;
     }
     const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
@@ -5284,7 +5284,7 @@ export class SessionHost {
     } else if (!notification && record.backend === 'copilot' && live.canSuggest) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
       if (live.promptsSinceGuidance >= NEXT_STEPS_REMINDER_EVERY) {
-        prompt = `<reminder>${NEXT_STEPS_GUIDANCE}</reminder>\n\n${prompt}`;
+        prompt = `<reminder>${nextStepsGuidance('copilot')}</reminder>\n\n${prompt}`;
         live.promptsSinceGuidance = 0;
       }
     }
@@ -5514,7 +5514,7 @@ export class SessionHost {
         return;
       }
       live.nextStepsRetried = true;
-      this.#continueFinalization(live, NEXT_STEPS_RETRY);
+      this.#continueFinalization(live, nextStepsRetry(live.record.backend === 'copilot' ? 'copilot' : 'pi'));
       return;
     }
     // A quiet final (NO_REPLY) cannot complete a real request that has had no answer: the model read a reminder as
@@ -5533,6 +5533,11 @@ export class SessionHost {
       return;
     }
     this.#settleNow(live, aborted);
+  }
+
+  /** Engine-written prompt text, with the howlness tools named as this session's backend shows them. */
+  #toolNames(record: SessionRecord, text: string): string {
+    return record.backend === 'copilot' ? copilotToolNames(text) : text;
   }
 
   #requiresNextSteps(live: LiveSession): boolean {
