@@ -46,6 +46,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0005](0005-pi-pinned-and-isolated.md) | PI runs in-process, pinned exactly and isolated in `apps/engine/src/pi` (lazy imports) | Accepted | 2026-12-08 (updated 2026-12-12) |
 | [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted (cost display superseded by ADR-0099) | 2026-12-08 (DeepSeek 2026-12-17) |
 | [0099](0099-copilot-cost-in-dollars.md) | Show Copilot spending in dollars at one cent per credit | Accepted | 2026-12-30 |
+| [0101](0101-today-spend-outside-session-records.md) | Keep today's spend outside session records | Accepted | 2026-12-30 |
 | [0007](0007-no-read-only-review-scope.md) | No read-only reviewer scope: review sessions run like any other | Accepted | 2026-12-15 |
 | [0008](0008-no-workspace-scratch-scope.md) | Sessions with no workspace run in an internal scratch scope shown as their own section | Accepted | 2026-12-13 |
 | [0015](0015-orchestration-patterns.md) | Teach seven orchestration patterns from one catalog; agents choose and announce them, native executors come later | Accepted | 2026-12-19 |

@@ -3242,6 +3242,7 @@ export type EngineEvent =
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }
   | { type: 'usage'; sessionId: string; seq: number; at: string; runId: string; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; credits?: number | null; }
+  | { type: 'today-spend'; sessionId: ''; seq: number; at: string; spend: ReviewCost; }
   /** What the model currently holds in its context window; `size` is null while the window is unknown. */
   | { type: 'context'; sessionId: string; seq: number; at: string; used: number; size: number | null; }
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
@@ -3343,6 +3344,8 @@ export interface AppState {
   copilot?: CopilotStatus | null;
   /** The Copilot account's monthly quota as last read (null: not read yet, or unreadable). Refreshed in the background. */
   copilotQuota?: CopilotQuota | null;
+  /** All-session spend recorded for the current local day; Copilot credits stay unconverted on the wire. */
+  todaySpend?: ReviewCost;
   /** New per engine process: the UI resets its event cursor when it changes. */
   bootId: string;
   scopes: Scope[];

@@ -125,6 +125,7 @@ export const paths = {
   /** What deleted review sessions cost, kept per review and group so their totals do not drop. */
   reviewCostBank: () => path.join(dataDir(), 'reviews', 'cost.json'),
   ledger: () => path.join(dataDir(), 'ledger.json'),
+  dailySpend: () => path.join(dataDir(), 'daily-spend.json'),
   logs: () => path.join(dataDir(), 'logs'),
   presets: () => path.join(dataDir(), 'presets.json'),
   scratch: () => path.join(dataDir(), 'scratch'),

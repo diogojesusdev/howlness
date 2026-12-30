@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scope } from '@howlness/protocol';
 import { TimelineStore } from '../src/timeline.js';
+import * as copilotCredits from '../src/copilot/credits.js';
 import { tempDir } from './helpers/tmp.js';
 
 /**
@@ -104,6 +105,30 @@ const pin = async (r: Awaited<ReturnType<typeof rig>>, args: Record<string, unkn
 const blocks = (prompt: string): number => (prompt.match(/<persistent_skills>/g) ?? []).length;
 
 describe('Smart compact before a prompt', () => {
+  it('counts Copilot spend once even when a session summary reads it first', async () => {
+    let credits = 0;
+    const readCredits = vi.spyOn(copilotCredits, 'readSessionCredits').mockImplementation(() => credits);
+    const r = await rig();
+    try {
+      r.midTurn.run = async () => {
+        credits = 3;
+        r.host.summary(r.record);
+      };
+      await r.send('Do more work.');
+      await vi.waitFor(() => expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 }));
+      r.host.summary(r.record);
+      expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
+      await vi.waitFor(() => expect(r.host.summary(r.record).state).toBe('idle'));
+      await r.host.clearHistory(r.record.id);
+      expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
+      await r.host.remove(r.record.id);
+      expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
+    } finally {
+      await r.host.dispose();
+      readCredits.mockRestore();
+    }
+  }, 30_000);
+
   it('starts a fresh CLI conversation with a recap, and keeps the thread and the spend', async () => {
     const r = await rig();
     expect(r.host.summary(r.record).smartCompact).toBe(true);

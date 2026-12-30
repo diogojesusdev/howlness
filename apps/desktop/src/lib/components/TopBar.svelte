@@ -18,6 +18,7 @@ import { releases } from '../releases.svelte';
 import FeedbackDialog from './FeedbackDialog.svelte';
 import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
 import { quotaMeter } from '../copilotQuota';
+import { fmtSpent } from '../format';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -46,6 +47,7 @@ const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProbl
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
 /** The Copilot account's monthly quota, on every page: the engine has a figure only while the Copilot CLI is signed in. */
 const quota = $derived(quotaMeter(store.app?.copilotQuota));
+const todaySpendLabel = $derived(fmtSpent(store.app?.todaySpend));
 const copilotWarning = $derived(!copilot?.installed
   ? 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.'
   : copilot.signedIn ? '' : 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.');
@@ -66,6 +68,14 @@ const copilotWarning = $derived(!copilot?.installed
             <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title} role="img" aria-label={quota.title}>{#if backend !== 'copilot'}<Icon name="copilot" size={11} />{/if}<span>({quota.percent}%<span class="hl-top-word">&nbsp;used</span>)</span></span>
           {/if}
         </span>
+        {#if todaySpendLabel}
+          <span
+            class="hl-today-spend"
+            data-tip="Recorded across all sessions since midnight. On the first day, only spend after tracking starts is included."
+            role="img"
+            aria-label={`Recorded across all sessions since midnight: ${todaySpendLabel} today. On the first day, only spend after tracking starts is included.`}
+          >{todaySpendLabel} today</span>
+        {/if}
       </span>
     </div>
     <nav class="hl-tabs" aria-label="Sections">

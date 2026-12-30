@@ -1210,6 +1210,10 @@ export class Store {
         if (this.app) this.app.copilotQuota = event.quota;
         return;
       }
+      case 'today-spend': {
+        if (this.app) this.app.todaySpend = event.spend;
+        return;
+      }
       case 'message.user': {
         if (isSelected) {
           if (event.from === 'internal') this.#internalTurnRevision += 1;

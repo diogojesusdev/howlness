@@ -40,6 +40,7 @@ import type {
   SessionKind,
   SessionMetrics,
   SessionMode,
+  ReviewCost,
   ArtifactContent,
   RepoArtifact,
   SessionPlan,
@@ -67,6 +68,7 @@ import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilien
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
+import { DailySpendLedger } from './daily-spend.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
 import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, personaChangeNote, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
@@ -1017,6 +1019,9 @@ export class SessionHost {
   #compacting = new Map<string, Promise<void>>();
   #boot: ReturnType<typeof setTimeout>;
   #disposed = false;
+  #dailySpendTimer: NodeJS.Timeout | null = null;
+  #dailySpendWriteFailed = false;
+  #dailyCreditsSeen = new Map<string, number>();
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
   #waits = new WaitGraph();
   /** The wait currently holding each session's turn, for the app's "Waiting on …" line (SessionWait). */
@@ -1048,6 +1053,7 @@ export class SessionHost {
    */
   readonly #indexFile = paths.sessionIndex();
   readonly #sessionsDir = paths.sessionsDir();
+  readonly #dailySpend = new DailySpendLedger();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -1118,6 +1124,47 @@ export class SessionHost {
       }
     }, 4000);
     this.#boot.unref?.();
+    this.#scheduleDailySpendRollover();
+  }
+
+  todaySpend(): ReviewCost {
+    return this.#dailySpend.today();
+  }
+
+  #scheduleDailySpendRollover(): void {
+    if (this.#disposed) return;
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    this.#dailySpendTimer = setTimeout(() => {
+      this.#publishTodaySpend();
+      this.#scheduleDailySpendRollover();
+    }, Math.max(1, midnight.getTime() - now.getTime() + 25));
+    this.#dailySpendTimer.unref?.();
+  }
+
+  #publishTodaySpend(): void {
+    this.#hub.publish({ type: 'today-spend', sessionId: '', spend: this.#dailySpend.today() });
+  }
+
+  #recordDailySpend(spend: ReviewCost): boolean {
+    try {
+      const today = this.#dailySpend.add(spend);
+      this.#hub.publish({ type: 'today-spend', sessionId: '', spend: today });
+      this.#dailySpendWriteFailed = false;
+      return true;
+    } catch (error) {
+      console.error(`[daily-spend] could not save daily spend: ${error instanceof Error ? error.message : String(error)}`);
+      if (!this.#dailySpendWriteFailed) {
+        this.#dailySpendWriteFailed = true;
+        this.#hub.publish({
+          type: 'notice',
+          sessionId: '',
+          level: 'warn',
+          text: "Today's spend could not be saved to the daily total. Check the engine log.",
+        });
+      }
+      return false;
+    }
   }
 
   #resilience() {
@@ -1814,6 +1861,7 @@ export class SessionHost {
       }
       const model = withContextLimit(this.#models.find(target.ref), Math.max(8_000, hook.contextLimit));
       const answer = await this.#models.completeText(model, { system, prompt, signal });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
       return { text: answer.text, costUsd: answer.costUsd, model: target.ref, contextWindow: (model as { contextWindow?: number }).contextWindow };
     }
     const parent = event.session ? this.#records.get(event.session.id) ?? null : null;
@@ -2017,7 +2065,9 @@ export class SessionHost {
     signal: AbortSignal,
   ): Promise<{ text: string; costUsd: number }> {
     if (isPiBackend(target.backend)) {
-      return this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
+      const answer = await this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
+      return answer;
     }
     const scope = this.#scopes.get(record.scopeId) ?? null;
     if (!scope) throw new Error('the session has no workspace');
@@ -2129,7 +2179,19 @@ export class SessionHost {
   #refreshCredits(record: SessionRecord): void {
     if (record.backend !== 'copilot' || !record.copilotSessionId) return;
     const credits = readSessionCredits(record.copilotSessionId);
-    if (credits != null) record.credits = Math.round(((record.copilotCreditsBefore ?? 0) + credits) * 1000) / 1000;
+    if (credits == null) return;
+    const seen = this.#dailyCreditsSeen.get(record.copilotSessionId);
+    if (seen != null && credits > seen && this.#recordDailySpend({ usd: 0, credits: credits - seen })) {
+      this.#dailyCreditsSeen.set(record.copilotSessionId, credits);
+    }
+    record.credits = Math.round(((record.copilotCreditsBefore ?? 0) + credits) * 1000) / 1000;
+  }
+
+  #watchDailyCredits(record: SessionRecord): void {
+    if (record.copilotSessionId && !this.#dailyCreditsSeen.has(record.copilotSessionId)) {
+      const previous = Math.max(0, (record.credits ?? 0) - (record.copilotCreditsBefore ?? 0));
+      this.#dailyCreditsSeen.set(record.copilotSessionId, readSessionCredits(record.copilotSessionId) ?? previous);
+    }
   }
 
   /**
@@ -3897,6 +3959,7 @@ export class SessionHost {
         prompt: handoffMaterial(source),
         signal: controller.signal,
       });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
       return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null };
     } catch (error) {
       const provider = backendOfModel(ref) === 'deepseek' ? 'deepseek' : 'openrouter';
@@ -4359,6 +4422,7 @@ export class SessionHost {
   /** The CLI compacts through its own /compact command; what it answers is about the command, not part of the thread. */
   async #compactCopilot(live: LiveSession): Promise<void> {
     const { record } = live;
+    this.#watchDailyCredits(record);
     live.compactReply = '';
     try {
       const result = await live.copilot!.prompt('/compact');
@@ -5272,6 +5336,7 @@ export class SessionHost {
     // The settings this turn's requests run with, as they are in force now (pending picks were applied above): the
     // thread records them on each reply, so a reader can see what a message was actually produced with.
     live.settings = this.#requestSettings(record);
+    this.#watchDailyCredits(record);
     live.creditsSeen = record.credits ?? 0;
     live.callsSeen = readSessionCalls(record.copilotSessionId)?.length;
     record.stoppedBy = null;
@@ -7190,6 +7255,7 @@ export class SessionHost {
     const seen = live.creditsSeen ?? Math.max(0, (record.credits ?? 0) - (record.copilotCreditsBefore ?? 0));
     live.creditsSeen = credits;
     const delta = Math.round((credits - seen) * 1000) / 1000;
+    this.#refreshCredits(record);
     const usage: RequestUsage = { ...(delta > 0 ? { credits: delta } : {}), ...(served ? { served } : {}) };
     return Object.keys(usage).length ? usage : undefined;
   }
@@ -7570,6 +7636,7 @@ export class SessionHost {
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + cacheWrite;
     record.updatedAt = nowIso();
     this.#save();
+    if (Number.isFinite(costUsd) && costUsd > 0) this.#recordDailySpend({ usd: costUsd });
     this.#hub.publish({
       type: 'usage',
       sessionId: record.id,
@@ -9844,6 +9911,8 @@ export class SessionHost {
   async dispose(): Promise<void> {
     this.#disposed = true;
     clearTimeout(this.#boot);
+    if (this.#dailySpendTimer) clearTimeout(this.#dailySpendTimer);
+    this.#dailySpendTimer = null;
     if (this.#summaryTimer) clearTimeout(this.#summaryTimer);
     this.#summaryTimer = null;
     this.#summaryPending.clear();

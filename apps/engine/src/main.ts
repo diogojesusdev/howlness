@@ -291,6 +291,7 @@ async function main(): Promise<void> {
       backend: current.backend,
       copilot: copilot.cachedStatus(),
       copilotQuota: copilotQuota.cached(),
+      todaySpend: sessions.todaySpend(),
       scopes: scopes.list(),
       sessions: sessions.summaries(),
       sideChats: sessions.sideChats(),

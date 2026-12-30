@@ -50,7 +50,7 @@ body { overflow: hidden; }
   scrollbar-width: none;
 }
 /* Anything in the bar that takes a click, a hover tip, focus or a selection is no-drag; the brand and the gaps drag. */
-.hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right, .hl-runtime, .hl-quota) { -webkit-app-region: no-drag; }
+.hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right, .hl-runtime, .hl-quota, .hl-today-spend) { -webkit-app-region: no-drag; }
 /* The bar is one small control tall (--ctl-sm), not the ordinary button height. */
 .hl-top .ws-btn-small { height: var(--ctl-sm); min-height: var(--ctl-sm); }
 .hl-brand {
@@ -68,6 +68,7 @@ body { overflow: hidden; }
 .hl-brand-name .hl-conn { gap: 4px; white-space: nowrap; font-weight: 400; letter-spacing: normal; }
 /* What it runs on is information, not part of the wordmark. */
 .hl-brand .hl-conn { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); text-transform: none; }
+.hl-brand .hl-today-spend { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); letter-spacing: normal; text-transform: none; }
 .hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--type-hint); }
 .hl-tabs { display: flex; gap: 2px; }
 /* The bar is one line tall whatever fonts the machine has: nothing in it wraps. */
