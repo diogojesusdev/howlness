@@ -72,6 +72,7 @@ import type {
   SessionUsage,
   SessionMode,
   SessionSummary,
+  SessionTrackerState,
   SideChatRequest,
   SideChatResult,
   Settings,
@@ -1215,6 +1216,10 @@ export class Store {
           this.app.todaySpend = event.spend;
           this.app.todaySpendByBackend = event.byBackend ?? {};
         }
+        return;
+      }
+      case 'session-tracker.changed': {
+        if (this.app) this.app.sessionTracker = event.tracker;
         return;
       }
       case 'message.user': {
@@ -2919,6 +2924,22 @@ export class Store {
       this.#chats.delete(id);
     }
     if (errors.length) throw new Error(unique.length > 1 ? `${errors.length} of ${unique.length} sessions were not deleted: ${errors[0]}` : errors[0]);
+  }
+
+  /**
+   * Ctrl+P opens on the Sessions Tracker: asks the engine to refresh its map when stale. The answer is applied only
+   * when no newer `session-tracker.changed` event arrived meanwhile; a failed request leaves the map as it is.
+   */
+  async refreshTracker(): Promise<void> {
+    const before = this.app?.sessionTracker;
+    if (!before?.enabled) return;
+    try {
+      const tracker = await this.api.post<SessionTrackerState>('/api/session-tracker/refresh', {});
+      if (!this.app || this.app.sessionTracker !== before) return;
+      this.app.sessionTracker = tracker;
+    } catch {
+      // Fail-soft: the palette keeps the grouping it already shows.
+    }
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<void> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { searchPalette, type PaletteItem } from './palette';
+import { goalMark, searchPalette, trackerSearchWords, type PaletteItem } from './palette';
 
 const item = (group: PaletteItem['group'], label: string, more: Partial<PaletteItem> = {}): PaletteItem => ({ id: `${group}:${label}`, group, label, icon: 'search', run: () => {}, ...more });
 const labels = (items: PaletteItem[]) => items.map((entry) => entry.label);
@@ -21,5 +21,23 @@ describe('the search', () => {
   it('keeps every group on screen by limiting each', () => {
     const many = Array.from({ length: 20 }, (_, index) => item('Sessions', `Session ${index}`));
     expect(searchPalette([...many, item('Workspaces', 'Session store')], 'session', 5)).toHaveLength(6);
+  });
+});
+
+describe('the Sessions Tracker block', () => {
+  it('marks a goal by its strongest session state', () => {
+    expect(goalMark(['done', 'running'])).toBe('running');
+    expect(goalMark(['running', 'failed', 'needs'])).toBe('needs');
+    expect(goalMark(['done'])).toBe('done');
+    expect(goalMark([])).toBe('');
+  });
+  it('adds goal and subgroup labels as search words for their sessions', () => {
+    const words = trackerSearchWords([{
+      id: 'g1', label: 'Updating specs PR on vehicle planning',
+      subgroups: [{ label: 'Apply', sessionIds: ['b'] }], sessionIds: ['a', 'b'],
+    }]);
+    expect(words.get('a')).toBe('Updating specs PR on vehicle planning Apply');
+    expect(words.get('b')).toContain('vehicle planning');
+    expect(words.has('c')).toBe(false);
   });
 });

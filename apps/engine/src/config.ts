@@ -214,6 +214,7 @@ export class SettingsStore {
     // The per-backend maps are copied before they are cleaned, so a save never writes into the defaults object.
     this.#settings.defaults = { ...(this.#settings.defaults ?? {}) };
     this.#settings.runbookGenerators = { ...(this.#settings.runbookGenerators ?? {}) };
+    this.#settings.sessionTracker = { ...(this.#settings.sessionTracker ?? {}) };
     // The whitelist is copied (the defaults share one object) and cleaned, and a stored default model or last used one
     // that its backend no longer allows is dropped: a saved choice must not keep starting sessions on an excluded model.
     this.#settings.allowedModels = { ...(this.#settings.allowedModels ?? {}) };
@@ -234,6 +235,7 @@ export class SettingsStore {
       defaults: { ...(this.#settings.defaults ?? {}), ...(patch.defaults ?? {}) },
       runbookGenerators: { ...(this.#settings.runbookGenerators ?? {}), ...(patch.runbookGenerators ?? {}) },
       autoApprovers: { ...(this.#settings.autoApprovers ?? {}), ...(patch.autoApprovers ?? {}) },
+      sessionTracker: { ...(this.#settings.sessionTracker ?? {}), ...(patch.sessionTracker ?? {}) },
       resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
       userMemory: { ...(this.#settings.userMemory ?? {}), ...(patch.userMemory ?? {}) },
       cliTools: mergeCliTools(this.#settings.cliTools, patch.cliTools),

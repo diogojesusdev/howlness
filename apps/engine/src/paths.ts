@@ -98,6 +98,8 @@ export const paths = {
   scopes: () => path.join(dataDir(), 'scopes.json'),
   sessionsDir: () => path.join(dataDir(), 'sessions'),
   sessionIndex: () => path.join(dataDir(), 'sessions', 'index.json'),
+  /** The Sessions Tracker's last grouping and activity window (ADR-0111). */
+  sessionTracker: () => path.join(dataDir(), 'session-tracker.json'),
   piSessions: () => path.join(dataDir(), 'sessions', 'pi'),
   sessionMeta: (id: string) => path.join(dataDir(), 'sessions', `${id}.meta.json`),
   /** The text of the artifacts a session published, one folder per artifact. Never inside a scope. */

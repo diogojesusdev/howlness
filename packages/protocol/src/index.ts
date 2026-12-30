@@ -3287,6 +3287,8 @@ export type EngineEvent =
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
   /** The user memory (notes or glossary) changed: Settings > You reloads it. */
   | { type: 'user_memory.changed'; sessionId: ''; seq: number; at: string; }
+  /** The Sessions Tracker grouping changed (a refresh finished, or the tracker was switched). */
+  | { type: 'session-tracker.changed'; sessionId: ''; seq: number; at: string; tracker: SessionTrackerState; }
   /** One workspace switched a capability: a window showing its Capabilities tab reloads it. */
   | { type: 'capabilities.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
   | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; }
@@ -3352,6 +3354,8 @@ export interface AppState {
   todaySpend?: ReviewCost;
   /** The same day's spend per backend; absent on an engine that predates per-backend totals. */
   todaySpendByBackend?: SpendByBackend;
+  /** The Sessions Tracker's map of the active sessions (ADR-0111); absent on an engine that has none. */
+  sessionTracker?: SessionTrackerState;
   /** New per engine process: the UI resets its event cursor when it changes. */
   bootId: string;
   scopes: Scope[];
@@ -3448,6 +3452,8 @@ export interface Settings {
   runbookGenerators?: Partial<Record<BackendId, BackendRunbookGenerator>>;
   /** The auto-approval classifier's model and effort per backend (ADR-0057); a session uses its own backend's. */
   autoApprovers?: Partial<Record<BackendId, BackendAutoApprover>>;
+  /** The Sessions Tracker's model, effort and on/off switch per backend (ADR-0111); the tracker calls the active backend. */
+  sessionTracker?: Partial<Record<BackendId, BackendSessionTracker>>;
   /** What the auto-approval classifier decided so far. Written by the engine, never by the Settings page. */
   autoApproveStats?: AutoApproveStats;
 }
@@ -3456,6 +3462,48 @@ export interface Settings {
 export interface BackendAutoApprover {
   model?: string | null;
   thinking?: string | null;
+}
+
+/** One backend's Sessions Tracker picks: `auto` (or nothing) is the backend's fastest good model. */
+export interface BackendSessionTracker {
+  model?: string | null;
+  thinking?: string | null;
+  /** Off: no model calls are made and Ctrl P shows the flat session list. On unless false. */
+  enabled?: boolean;
+}
+
+/** A named cluster inside a Sessions Tracker goal. */
+export interface SessionTrackerSubgroup {
+  label: string;
+  sessionIds: string[];
+}
+
+/** One goal of the Sessions Tracker: a short label and the sessions working on it. */
+export interface SessionTrackerGoal {
+  id: string;
+  label: string;
+  subgroups?: SessionTrackerSubgroup[];
+  sessionIds: string[];
+}
+
+/** The Sessions Tracker's current map of the active sessions, as every window shows it. */
+export interface SessionTrackerState {
+  version: 1;
+  /** When the shown grouping was built; null before the first answer. */
+  updatedAt: string | null;
+  /** The backend that grouped it; null for the structural fallback. */
+  backend: BackendId | null;
+  /** The model reference that produced the grouping; null for the structural fallback. */
+  model: string | null;
+  /** True while the goals are structural fallback groups (no model answer yet). */
+  fallback: boolean;
+  /** Whether the tracker is switched on for the active backend. */
+  enabled: boolean;
+  /** A tracked session changed since the grouping, or the grouping is older than the stale time. */
+  stale: boolean;
+  /** A model refresh is in flight. */
+  refreshing?: boolean;
+  goals: SessionTrackerGoal[];
 }
 
 export interface AutoApproveStats {

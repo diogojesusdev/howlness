@@ -13,6 +13,7 @@ import Input from '../ui/Input.svelte';
 import { isMac } from '../platform';
 import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
+import Switch from '../ui/Switch.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
@@ -30,7 +31,7 @@ import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
-import { backendAutoApprover, backendDefaults, backendRunbookGenerator, updateBackendAutoApprover, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
+import { backendAutoApprover, backendDefaults, backendRunbookGenerator, backendSessionTracker, updateBackendAutoApprover, updateBackendDefaults, updateBackendRunbookGenerator, updateBackendSessionTracker, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
 import { settingsTargetBackend } from '../settingsTarget';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
@@ -236,6 +237,20 @@ const autoApproverOptions = $derived([
     keywords: `${model.provider}/${model.id}`,
   })),
   ...(autoApproverUnavailable ? [{ value: autoApproverModel, label: autoApproverModel }] : []),
+]);
+/** The Sessions Tracker's model (ADR-0111): one per backend, Auto = the backend's fastest good model, low effort, on by default. */
+const targetTracker = $derived(backendSessionTracker(settings, targetBackend));
+const trackerModel = $derived(targetTracker.model ?? '');
+const trackerUnavailable = $derived(!!trackerModel && targetCatalogue.length > 0 && !targetModels.some((model) => `${model.provider}/${model.id}` === trackerModel));
+const trackerOptions = $derived([
+  { value: '', label: 'Auto', hint: 'fastest model' },
+  ...targetModels.map((model) => ({
+    value: `${model.provider}/${model.id}`,
+    label: model.name,
+    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
+    keywords: `${model.provider}/${model.id}`,
+  })),
+  ...(trackerUnavailable ? [{ value: trackerModel, label: trackerModel }] : []),
 ]);
 const autoStats = $derived(settings?.autoApproveStats ?? { allowed: 0, blocked: 0, fellBack: 0 });
 const ALL_BACKEND_OPTIONS = [
@@ -593,6 +608,34 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
         <div><Chip tone="warn"><Icon name="circle-alert" size={11} />{shortModel(autoApproverModel)} is not offered or allowed here, so the fastest model is used</Chip></div>
       {/if}
       <small class="ws-faint">So far: {autoStats.allowed} allowed, {autoStats.blocked} blocked, {autoStats.fellBack} sent to you.</small>
+    </section>
+    <section class="backend-sub" aria-label="Sessions Tracker">
+      <div class="sub-head">
+        <span class="sub-title"><Icon name="sparkles" size={13} />Sessions Tracker</span>
+        <span class="grow"></span>
+        <Switch checked={targetTracker.enabled} label="Sessions Tracker" busy={saving === 'sessionTracker'}
+          title={targetTracker.enabled ? 'On: Ctrl+P opens on what you are working on' : 'Off: Ctrl+P lists every session as before'}
+          onchange={(next) => patch({ sessionTracker: updateBackendSessionTracker(settings, targetBackend, { enabled: next }) }, 'sessionTracker')} />
+      </div>
+      <p class="ws-faint small">A small helper groups the sessions you worked on in the last four hours into goals and shows them at the top of Ctrl+P. It reads short facts about the sessions, never their conversations, and makes one cheap model call after something changes. Each backend remembers its own choice.</p>
+      <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div class="hl-field" style="min-width:280px">
+          <span>Model</span>
+          <SearchSelect
+            options={trackerOptions}
+            value={trackerModel}
+            placeholder="Auto"
+            searchPlaceholder="Search models"
+            ariaLabel="Model of the Sessions Tracker"
+            onchange={(next) => patch({ sessionTracker: updateBackendSessionTracker(settings, targetBackend, { model: next || 'auto', thinking: effortValue(targetModels, next, targetTracker.thinking) }) }, 'sessionTracker')} />
+        </div>
+        <Field label="Effort" style="min-width:160px">
+          <Select options={effortOptions(targetModels, trackerUnavailable ? null : trackerModel)} value={effortValue(targetModels, trackerUnavailable ? null : trackerModel, targetTracker.thinking)} onchange={(next) => patch({ sessionTracker: updateBackendSessionTracker(settings, targetBackend, { thinking: next }) }, 'sessionTracker')} ariaLabel="Effort of the Sessions Tracker" />
+        </Field>
+      </div>
+      {#if trackerUnavailable}
+        <div><Chip tone="warn"><Icon name="circle-alert" size={11} />{shortModel(trackerModel)} is not offered or allowed here, so the fastest model is used</Chip></div>
+      {/if}
     </section>
 
   </Card>

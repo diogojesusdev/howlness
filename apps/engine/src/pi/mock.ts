@@ -202,8 +202,50 @@ function autoApproveReply(messages: ChatMessage[]): string | null {
   return JSON.stringify({ verdict: 'allow', reason: 'the mock allows it' });
 }
 
+/**
+ * The Sessions Tracker (session-tracker.ts): anchored sessions stay under their anchor, the rest join their workspace.
+ * Keeps `dev:fake` and browser tests showing real goals without a provider.
+ */
+function sessionTrackerReply(messages: ChatMessage[]): string | null {
+  const system = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer')
+    .map((message) => textOf(message.content)).join('\n');
+  if (!system.includes('Sessions Tracker for howlness')) return null;
+  const material = textOf([...messages].reverse().find((message) => message.role === 'user')?.content) ?? '';
+  const raw = /<tracker_input>([\s\S]*?)<\/tracker_input>/.exec(material)?.[1] ?? '';
+  let input: {
+    anchors?: Array<{ id: string; label: string; sessionIds: string[] }>;
+    sessions?: Array<{ id: string; title: string; workspace?: string }>;
+  } = {};
+  try {
+    input = JSON.parse(raw) as typeof input;
+  } catch {
+    return JSON.stringify({ goals: [] });
+  }
+  const sessions = Array.isArray(input.sessions) ? input.sessions : [];
+  const known = new Set(sessions.map((session) => session.id));
+  const goals: Array<{ label: string; sessionIds: string[] }> = [];
+  const covered = new Set<string>();
+  for (const anchor of Array.isArray(input.anchors) ? input.anchors : []) {
+    const ids = anchor.sessionIds.filter((id) => known.has(id));
+    if (!ids.length) continue;
+    for (const id of ids) covered.add(id);
+    goals.push({ label: anchor.label, sessionIds: ids });
+  }
+  const byWorkspace = new Map<string, typeof sessions>();
+  for (const session of sessions) {
+    if (covered.has(session.id)) continue;
+    const workspace = session.workspace ?? '';
+    byWorkspace.set(workspace, [...(byWorkspace.get(workspace) ?? []), session]);
+  }
+  for (const [workspace, list] of byWorkspace) {
+    const label = list.length === 1 ? list[0]!.title : `Work in ${workspace || 'this workspace'}`;
+    goals.push({ label, sessionIds: list.map((session) => session.id) });
+  }
+  return JSON.stringify({ goals });
+}
+
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model: string, canSuggest: boolean): Promise<void> {
-  const handoff = handoffReply(messages) ?? compactionReply(messages) ?? autoApproveReply(messages);
+  const handoff = handoffReply(messages) ?? compactionReply(messages) ?? autoApproveReply(messages) ?? sessionTrackerReply(messages);
   if (handoff !== null) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) => res.write(`data: ${JSON.stringify({

@@ -1,3 +1,4 @@
+import type { SessionTrackerGoal } from '@howlness/protocol';
 import type { IconName } from './icons';
 
 /** One thing the search (Ctrl P) can open or do. */
@@ -31,4 +32,29 @@ export function searchPalette(items: readonly PaletteItem[], query: string, perG
     taken.set(hit.item.group, count + 1);
     return count < perGroup;
   }).map((hit) => hit.item);
+}
+
+/** How a Session Tracker goal is marked: it takes the strongest mark of its sessions (needs > working > failed > done). */
+export type GoalMark = 'needs' | 'running' | 'failed' | 'done' | '';
+
+export function goalMark(marks: readonly GoalMark[]): GoalMark {
+  if (marks.includes('needs')) return 'needs';
+  if (marks.includes('running')) return 'running';
+  if (marks.includes('failed')) return 'failed';
+  if (marks.includes('done')) return 'done';
+  return '';
+}
+
+/** The tracker's goal and subgroup labels as extra search words for each session it grouped (design T10). */
+export function trackerSearchWords(goals: readonly SessionTrackerGoal[]): Map<string, string> {
+  const words = new Map<string, string>();
+  for (const goal of goals) {
+    const labels = [goal.label, ...(goal.subgroups ?? []).map((subgroup) => subgroup.label)].filter(Boolean).join(' ');
+    if (!labels) continue;
+    for (const id of goal.sessionIds) {
+      const prior = words.get(id);
+      words.set(id, prior ? `${prior} ${labels}` : labels);
+    }
+  }
+  return words;
 }

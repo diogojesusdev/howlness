@@ -28,6 +28,8 @@ import { CopilotHost } from './copilot/host.js';
 import { CopilotQuotaMeter } from './copilot/quota.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { ReviewCosts } from './review-cost.js';
 import { ReviewGroups } from './review-groups.js';
+import { reviewJiraKeys } from './review-criteria.js';
+import { SessionTracker, type TrackerSessionFact } from './session-tracker.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listFiles, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
@@ -237,6 +239,45 @@ async function main(): Promise<void> {
   const reviewGroups = new ReviewGroups({
     reviews, sessions: reviewSessionPort(sessions), criteria: (key, options) => jiraRefs.get(key, options), costs: reviewCosts,
   });
+  // The Sessions Tracker (ADR-0111): groups the visible sessions by goal with one cheap model call and keeps the map
+  // at the top of Ctrl+P. It adds the Jira key a review or review group carries to the facts; the tracker itself only
+  // sees titles, workspaces, tags and one-line results, never a conversation.
+  const trackerFacts = (): TrackerSessionFact[] => sessions.trackerFacts().map((fact) => {
+    if (!fact.reviewId && !fact.groupId) return fact;
+    let jiraKey: string | null = null;
+    let reviewLabel: string | null = null;
+    if (fact.reviewId) {
+      try {
+        const review = reviews.get(fact.reviewId);
+        jiraKey = reviewJiraKeys(review)[0] ?? null;
+        reviewLabel = `${review.repo}#${review.number}`;
+      } catch {
+        // A review no longer in the list leaves its session as an ordinary one.
+      }
+    }
+    if (!jiraKey && fact.groupId) {
+      try {
+        const group = reviewGroups.get(fact.groupId);
+        jiraKey = group.key;
+        reviewLabel = reviewLabel ?? group.key;
+      } catch {
+        // Same for a removed review group.
+      }
+    }
+    return { ...fact, jiraKey, reviewLabel };
+  });
+  const tracker = new SessionTracker({
+    hub,
+    settings,
+    file: paths.sessionTracker(),
+    port: {
+      facts: trackerFacts,
+      isTracked: (id) => sessions.isTrackedSession(id),
+      resolveModel: (backend, want) => sessions.resolveTrackerModel(backend, want),
+      runModel: (input) => sessions.runTrackerModel(input),
+      addRemoveListener: (listener) => sessions.addRemoveListener((removed) => listener(removed.id, !!removed.hookRun || !!removed.sideOf || !!removed.parentId)),
+    },
+  });
   const cliInstaller = new CliInstaller();
   const feedback = feedbackService();
   const releases = releaseService();
@@ -293,6 +334,7 @@ async function main(): Promise<void> {
       copilotQuota: copilotQuota.cached(),
       todaySpend: sessions.todaySpend(),
       todaySpendByBackend: sessions.todaySpendByBackend(),
+      sessionTracker: tracker.snapshot(),
       scopes: scopes.list(),
       sessions: sessions.summaries(),
       sideChats: sessions.sideChats(),
@@ -610,6 +652,7 @@ async function main(): Promise<void> {
       const before = settings.get().backend;
       const beforePath = settings.get().copilot?.path ?? null;
       const saved = settings.save({ ...patch, openrouterKey: undefined, deepseekKey: undefined } as Partial<Settings>);
+      tracker.settingsChanged();
       // A backend/path change invalidates the cached CLI probe; do it in the
       // background so saving a setting never waits on a process spawn.
       if (saved.backend !== before || (saved.copilot?.path ?? null) !== beforePath) {
@@ -617,6 +660,9 @@ async function main(): Promise<void> {
       }
       return saved;
     })
+    // Ctrl+P opens on the Sessions Tracker: a stale map is refreshed when the palette opens, and this answers at once
+    // with the map it has (the fresh one arrives over the event hub as `session-tracker.changed`).
+    .post('/api/session-tracker/refresh', ({ body }) => tracker.requestRefresh(!!(body as { force?: boolean } | undefined)?.force))
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
     // 'Provide feedback': opens a GitHub issue in howlness's repository with gh; only offered when gh is installed.
     .get('/api/feedback', () => feedback.available())
@@ -1465,6 +1511,7 @@ async function main(): Promise<void> {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
     reviewGroups.close();
+    tracker.dispose();
     hooks?.close();
     terminals.dispose();
     await sessions.dispose();

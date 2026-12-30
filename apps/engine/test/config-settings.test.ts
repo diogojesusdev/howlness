@@ -137,3 +137,18 @@ describe('the allowed-model whitelist', () => {
     expect(store.get().defaults?.openrouter?.model).toBe('openrouter/a/b');
   });
 });
+
+describe('the Sessions Tracker settings map', () => {
+  it('saves one backend’s tracker pick and keeps the other backend’s entry', () => {
+    fs.writeFileSync(paths.settings(), '{}');
+    const store = new SettingsStore();
+    store.save({ sessionTracker: { openrouter: { model: 'mock/mock-alt', thinking: 'high', enabled: false } } });
+    store.save({ sessionTracker: { copilot: { model: 'copilot/gpt-5' } } });
+    const reloaded = new SettingsStore().get();
+    expect(reloaded.sessionTracker).toEqual({
+      openrouter: { model: 'mock/mock-alt', thinking: 'high', enabled: false },
+      copilot: { model: 'copilot/gpt-5' },
+    });
+    expect(JSON.parse(fs.readFileSync(paths.settings(), 'utf8')).sessionTracker).toEqual(reloaded.sessionTracker);
+  });
+});

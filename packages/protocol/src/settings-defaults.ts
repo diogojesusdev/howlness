@@ -3,6 +3,7 @@ import type {
   BackendDefaults,
   BackendId,
   BackendRunbookGenerator,
+  BackendSessionTracker,
   ContextSetting,
   ContextTier,
   OpenSpecScopeSettings,
@@ -180,6 +181,34 @@ export function updateBackendAutoApprover(
   patch: Partial<BackendAutoApprover>,
 ): Partial<Record<BackendId, BackendAutoApprover>> {
   return { ...(settings?.autoApprovers ?? {}), [backend]: { ...(settings?.autoApprovers?.[backend] ?? {}), ...patch } };
+}
+
+/** The Sessions Tracker's default effort: short labels need little thinking. */
+export const SESSION_TRACKER_EFFORT = 'low';
+
+export interface ResolvedSessionTracker {
+  /** A model reference of that backend, or null for `auto` (the backend's fastest good model). */
+  model: string | null;
+  thinking: string;
+  /** On unless switched off in Settings. */
+  enabled: boolean;
+}
+
+/** The Sessions Tracker picks for one backend; a model of another backend, or `auto`, reads as null. */
+export function backendSessionTracker(settings: Partial<Pick<Settings, 'sessionTracker'>> | null | undefined, backend: BackendId): ResolvedSessionTracker {
+  const stored = settings?.sessionTracker?.[backend];
+  const model = stored?.model && stored.model !== 'auto' ? modelFor(stored.model, backend) : null;
+  const thinking = typeof stored?.thinking === 'string' && stored.thinking.trim() ? stored.thinking.trim() : SESSION_TRACKER_EFFORT;
+  return { model, thinking, enabled: stored?.enabled !== false };
+}
+
+/** Saves a backend's Sessions Tracker picks, keeping every other backend's entry. */
+export function updateBackendSessionTracker(
+  settings: Partial<Pick<Settings, 'sessionTracker'>> | null | undefined,
+  backend: BackendId,
+  patch: Partial<BackendSessionTracker>,
+): Partial<Record<BackendId, BackendSessionTracker>> {
+  return { ...(settings?.sessionTracker ?? {}), [backend]: { ...(settings?.sessionTracker?.[backend] ?? {}), ...patch } };
 }
 
 /** One stage choice, only when its model (if any) belongs to `backend`. */

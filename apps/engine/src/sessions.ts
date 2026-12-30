@@ -62,6 +62,7 @@ import type {
   ToolImage,
 } from '@howlness/protocol';
 import { backendAutoApprover, backendDefaults, canonicalSessionValue, canonicalStageName, extractRefs, findLeakedToolCalls, isQuietReply, mapRefs, parsePrompt, QUIET_REPLY, serializePrompt, settingsHref } from '@howlness/protocol';
+import type { TrackerSessionFact, TrackerTarget } from './session-tracker.js';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -1143,6 +1144,134 @@ export class SessionHost {
 
   todaySpendByBackend(): SpendByBackend {
     return this.#dailySpend.todayByBackend();
+  }
+
+  // ---------- Sessions Tracker (ADR-0111) ----------
+
+  /**
+   * The short facts of every visible, non-archived session the Sessions Tracker may see. The tracker never reads a
+   * conversation: hidden runs, side chats, sub-agents and archived sessions are left out.
+   */
+  trackerFacts(): TrackerSessionFact[] {
+    const facts: TrackerSessionFact[] = [];
+    for (const record of this.#records.values()) {
+      if (record.hookRun || record.sideOf || record.parentId || record.archivedAt) continue;
+      const live = this.#live.get(record.id);
+      const meta = live?.meta ?? this.#meta(record);
+      const progress = planProgress(meta.plan);
+      const scope = this.#scopes.get(record.scopeId);
+      const workspace = workspaceOf(this.#scopes, record.scopeId);
+      const launcher = record.launchedBy ? this.#records.get(record.launchedBy) : null;
+      const openspec = record.openspec ? currentStage(record.openspec) : null;
+      facts.push({
+        id: record.id,
+        title: sessionLabel(record),
+        emoji: record.emoji ?? null,
+        scopeId: record.scopeId,
+        workspace: scope?.label ?? 'Unknown workspace',
+        repo: scope?.repo ?? null,
+        multiRepo: workspace?.label ?? null,
+        backend: record.backend ?? 'openrouter',
+        state: live?.running ? 'running' : record.state,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+        lastTurnEndedAt: record.lastTurnEndedAt ?? null,
+        messagedAt: record.messagedAt ?? null,
+        requestAt: record.requestAt ?? null,
+        lastResult: record.lastResult ?? null,
+        goalStatus: meta.plan.goal?.status ?? null,
+        todosDone: progress.done,
+        todosTotal: progress.total,
+        openspec: openspec ? { change: openspec.change, stage: openspec.stage, subject: openspec.subject ?? null } : null,
+        jiraKey: null,
+        reviewLabel: null,
+        groupId: record.groupId ?? null,
+        reviewId: record.reviewId ?? null,
+        leadRole: leadRole(record),
+        launchedBy: record.launchedBy ?? null,
+        launchedByRole: launcher ? leadRole(launcher) : null,
+        launchedByTitle: launcher ? sessionLabel(launcher) : null,
+        launchedByRequestAt: launcher?.requestAt ?? launcher?.messagedAt ?? null,
+      });
+    }
+    return facts;
+  }
+
+  /** Whether a session is tracked right now: visible and not archived. */
+  isTrackedSession(id: string): boolean {
+    const record = this.#records.get(id);
+    return !!record && !record.hookRun && !record.sideOf && !record.parentId && !record.archivedAt;
+  }
+
+  /** The tracker's model on one backend: the saved one while the backend offers and allows it, else the fastest good model. */
+  async resolveTrackerModel(backend: BackendId, want: { model: string | null; thinking: string }): Promise<TrackerTarget | null> {
+    const settings = this.#settings.get();
+    if (want.model && allowsModel(settings, backend, want.model)) {
+      const offered = isPiBackend(backend)
+        ? !COPILOT_ONLY && !!this.#models.find(want.model)
+        : this.#copilot.cachedModels().some((item) => `copilot/${item.id}` === want.model);
+      if (offered) return { backend, ref: want.model, thinking: want.thinking };
+    }
+    const fastest = await this.#fastestModel(backend);
+    return fastest ? { ...fastest, thinking: want.thinking } : null;
+  }
+
+  /** One time-limited tracker call: a plain model call on PI, a hidden temporary session on Copilot removed afterwards. */
+  async runTrackerModel(input: { target: TrackerTarget; system: string; prompt: string; timeoutMs: number }): Promise<{ text: string }> {
+    const { target, system, prompt, timeoutMs } = input;
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error('the Sessions Tracker call timed out'));
+      }, timeoutMs);
+    });
+    try {
+      const answer = await Promise.race([this.#runTrackerCall(target, system, prompt, controller.signal), timedOut]);
+      return { text: answer.text };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #runTrackerCall(target: TrackerTarget, system: string, prompt: string, signal: AbortSignal): Promise<{ text: string }> {
+    if (isPiBackend(target.backend)) {
+      const answer = await this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
+      return { text: answer.text };
+    }
+    const scopes = this.#scopes.list();
+    const scope = scopes.find((item) => !item.internal && !item.background) ?? scopes.find((item) => !item.background) ?? scopes[0] ?? null;
+    if (!scope) throw new Error('the Sessions Tracker needs a workspace to run in');
+    const child = await this.create({
+      scope,
+      title: 'Sessions Tracker',
+      kind: 'temporary',
+      cwd: scope.path,
+      presetId: 'read-only',
+      model: target.ref,
+      thinking: clampThinking(target.thinking, this.#copilot.cachedModels().find((model) => `copilot/${model.id}` === target.ref)),
+      backend: target.backend,
+      prompt: `${system}\n\n${prompt}`,
+      approvals: 'safe',
+      wait: true,
+      from: 'hook',
+      remember: false,
+      hookRun: { hookId: 'session-tracker', hookName: 'Sessions Tracker', sessionId: null },
+    });
+    const onAbort = () => void this.abort(child.record.id);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await child.settled;
+      const text = this.#live.get(child.record.id)?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+      this.#refreshCredits(child.record);
+      return { text };
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      void this.#closeLive(child.record.id).then(() => this.remove(child.record.id)).catch(() => undefined);
+    }
   }
 
   #scheduleDailySpendRollover(): void {
