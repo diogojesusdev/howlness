@@ -1,8 +1,9 @@
 /**
- * When the chat thread sticks to the bottom while the agent works. The reader's own actions always win: reading
- * history (scrolling up, clicking, selecting, expanding an entry) turns following off, and only scrolling back to
- * the bottom, the "jump to latest" control or sending a prompt turns it on again. Pure so it can be tested without
- * a DOM.
+ * When the chat thread sticks to the bottom while the agent works. While following, only the reader's own actions
+ * leave the end: a click in the history or a significant upward scroll (FOLLOW_STOP_PX), and a selection holds the
+ * pin while it lasts. Layout changes, our own pins and programmatic jumps never stop following; a small upward
+ * nudge keeps following and settles back at the end. Only scrolling back to the bottom, the "jump to latest"
+ * control or sending a prompt turns following on again. Pure so it can be tested without a DOM.
  */
 
 /** How close to the bottom (px) counts as "at the bottom" when the reader scrolls there. */
@@ -24,21 +25,28 @@ export function endDistance(box: ScrollBox): number {
 export const JUMP_SLACK = 24;
 
 /**
- * Whether to offer "jump to latest": whenever the end of the thread is out of view, whatever the follow flag says.
- * (A follow flag that is on while the view sits away from the end is a view nothing is scrolling: it needs the
- * button as much as one the reader scrolled away. `shouldRepin` is what brings a following view back.)
+ * Whether to offer "jump to latest": when the reader is not following and the end of the thread is out of view. A
+ * following view is not left behind: a small scroll up settles back at the end, so it needs no button for that.
  */
-export function showJumpToLatest(distanceFromEnd: number, hasContent: boolean): boolean {
-  return hasContent && distanceFromEnd > JUMP_SLACK;
+export function showJumpToLatest(distanceFromEnd: number, hasContent: boolean, following: boolean): boolean {
+  return hasContent && !following && distanceFromEnd > JUMP_SLACK;
 }
 
 /**
  * Whether a following view that is not at the end must be scrolled to it now: content grew, a thread was just opened
- * or its history just loaded. Not while the reader holds a selection in the thread (moving it would drop the selection).
+ * or its history just loaded. Not while the reader holds a selection in the thread or is scrolling it (moving it
+ * would drop the selection or fight their hand).
  */
 export function shouldRepin(follow: boolean, selecting: boolean, distanceFromEnd: number): boolean {
   return follow && !selecting && distanceFromEnd > 0;
 }
+
+/**
+ * How far up (px, in total over one reader gesture) the reader must scroll before following stops: a bit more than a
+ * 100 px mouse-wheel notch, about five lines of chat text. A trackpad nudge, a jump from late layout or a single
+ * arrow key stays well under it; a few lines of a deliberate scroll, a PageUp/Home or a scrollbar drag goes past it.
+ */
+export const FOLLOW_STOP_PX = 96;
 
 export interface ScrollReading {
   /** scrollTop now and at the previous scroll event. */
@@ -46,15 +54,37 @@ export interface ScrollReading {
   lastTop: number;
   /** scrollHeight - scrollTop - clientHeight. */
   distance: number;
+  /** Whether the reader is driving the scroll (wheel, keys, touch, scrollbar drag), not a layout change or our own scroll. */
+  reader: boolean;
+  /** Upward travel (px) already accumulated in this reader gesture while following. */
+  up: number;
 }
 
-/** The follow flag after a scroll event. Our own scrolling only ever moves down to the bottom. */
-export function followAfterScroll(follow: boolean, reading: ScrollReading): boolean {
-  // Being at the bottom decides first: a turn's steps folding away when it ends shrinks the thread and drags
-  // scrollTop down to the new bottom, which would otherwise read as the reader scrolling up.
-  if (reading.distance <= BOTTOM_SLACK) return true;
-  if (reading.top < reading.lastTop - 1) return false;
-  return follow;
+export interface FollowState {
+  follow: boolean;
+  /** Upward travel to carry into the next scroll event of the same gesture. */
+  up: number;
+}
+
+/**
+ * The follow state after a scroll event. Only a reader's own downward move to the bottom turns following back on, and
+ * only their accumulated upward move of FOLLOW_STOP_PX turns it off. A layout change (a chapter folding, a prompt
+ * being replaced) or a programmatic scroll never changes it, however far it drags scrollTop: that was the jump into
+ * the middle of the conversation while a turn streamed.
+ */
+export function followAfterScroll(follow: boolean, reading: ScrollReading): FollowState {
+  if (reading.distance <= BOTTOM_SLACK) {
+    // Being at the bottom decides first for a following view: a turn's steps folding away shrinks the thread and
+    // drags scrollTop down to the new bottom, which would otherwise read as the reader scrolling up. A reader who
+    // reached the bottom by scrolling (or dragging the scrollbar) follows again; a layout shrink or a programmatic
+    // jump passing the bottom of a view that was not following does not.
+    return { follow: reading.reader ? true : follow, up: 0 };
+  }
+  if (!reading.reader) return { follow, up: follow ? reading.up : 0 };
+  if (!follow) return { follow: false, up: 0 };
+  // Up means scrollTop fell; scrolling back down within the gesture cancels that much of the upward travel.
+  const up = Math.max(0, reading.up + (reading.lastTop - reading.top));
+  return up >= FOLLOW_STOP_PX ? { follow: false, up: 0 } : { follow: true, up };
 }
 
 /** Whether the thread may be pinned to the bottom right now. A selection inside the thread blocks it too. */

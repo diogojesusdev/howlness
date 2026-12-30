@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM_SLACK, JUMP_SLACK, endDistance, shouldRepin, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
+import { BOTTOM_SLACK, FOLLOW_STOP_PX, JUMP_SLACK, endDistance, shouldRepin, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
+
+/** A scroll event the reader drives, with nothing scrolled up yet in this gesture. */
+const reader = (follow: boolean, top: number, lastTop: number, distance: number, up = 0) =>
+  followAfterScroll(follow, { top, lastTop, distance, reader: true, up });
+
+/** A scroll event the app, a layout change or a programmatic jump caused. */
+const layout = (follow: boolean, top: number, lastTop: number, distance: number, up = 0) =>
+  followAfterScroll(follow, { top, lastTop, distance, reader: false, up });
 
 describe('releasing a selection pins again', () => {
   // A selection in the thread holds the pin back without touching `follow`; the moment it is gone the view must go
@@ -15,29 +23,54 @@ describe('releasing a selection pins again', () => {
 });
 
 describe('followAfterScroll', () => {
-  it('stops following as soon as the reader scrolls up', () => {
-    expect(followAfterScroll(true, { top: 400, lastTop: 900, distance: 500 })).toBe(false);
+  it('stops following once the reader has scrolled up a significant amount', () => {
+    expect(reader(true, 400, 900, 500).follow).toBe(false);
+    expect(reader(true, 900 - FOLLOW_STOP_PX, 900, 300).follow).toBe(false);
   });
 
-  it('keeps not following while the reader is mid-history, even if content grows or they scroll down a little', () => {
-    expect(followAfterScroll(false, { top: 500, lastTop: 400, distance: 300 })).toBe(false);
+  it('keeps following through a small upward nudge and carries the travel into the next event', () => {
+    expect(reader(true, 950, 1000, 300)).toEqual({ follow: true, up: 50 });
+    // The gesture goes past the threshold on its next small move of the same scroll.
+    expect(reader(true, 904, 950, 300, 50)).toEqual({ follow: false, up: 0 });
   });
 
-  it('resumes only when the reader reaches the bottom', () => {
-    expect(followAfterScroll(false, { top: 900, lastTop: 800, distance: BOTTOM_SLACK })).toBe(true);
-    expect(followAfterScroll(false, { top: 900, lastTop: 800, distance: BOTTOM_SLACK + 1 })).toBe(false);
+  it('cancels upward travel when the reader scrolls back down within the gesture', () => {
+    expect(reader(true, 1020, 1000, 300, 50)).toEqual({ follow: true, up: 30 });
+  });
+
+  it('never stops following on a layout change or a programmatic scroll, however far it drags the view', () => {
+    // A chapter folding or a prompt row being replaced can clamp scrollTop up by hundreds of pixels while the end
+    // moves; reading that as the reader scrolling back was the jump into the middle of the conversation.
+    expect(layout(true, 400, 900, 500)).toEqual({ follow: true, up: 0 });
+    expect(layout(true, 700, 1400, 0)).toEqual({ follow: true, up: 0 });
+    expect(layout(true, 1000, 900, 0)).toEqual({ follow: true, up: 0 });
   });
 
   it('keeps following when our own scroll to the bottom fires an event', () => {
-    expect(followAfterScroll(true, { top: 1000, lastTop: 900, distance: 0 })).toBe(true);
+    expect(layout(true, 1000, 900, 0).follow).toBe(true);
   });
 
   it('keeps following when a finished turn folding away drags the view down to the new bottom', () => {
-    expect(followAfterScroll(true, { top: 700, lastTop: 1400, distance: 0 })).toBe(true);
+    expect(layout(true, 700, 1400, 0).follow).toBe(true);
   });
 
   it('does not treat a one-pixel rounding wobble as scrolling up', () => {
-    expect(followAfterScroll(true, { top: 999.5, lastTop: 1000, distance: 0.5 })).toBe(true);
+    expect(reader(true, 999.5, 1000, 0.5).follow).toBe(true);
+  });
+
+  it('keeps not following while the reader is mid-history, even if they scroll down a little', () => {
+    expect(reader(false, 500, 400, 300)).toEqual({ follow: false, up: 0 });
+  });
+
+  it('resumes only when the reader reaches the bottom', () => {
+    expect(reader(false, 900, 800, BOTTOM_SLACK)).toEqual({ follow: true, up: 0 });
+    expect(reader(false, 900, 800, BOTTOM_SLACK + 1)).toEqual({ follow: false, up: 0 });
+  });
+
+  it('does not resume just because a layout shrink or a programmatic jump passes the bottom', () => {
+    // A view that was not following stays put; only the reader's own move back to the end turns following on again.
+    expect(layout(false, 900, 800, BOTTOM_SLACK).follow).toBe(false);
+    expect(layout(false, 700, 1400, 0).follow).toBe(false);
   });
 });
 
@@ -86,14 +119,19 @@ describe('isHistoryPress', () => {
 
 describe('showJumpToLatest', () => {
   it('is hidden with nothing to show', () => {
-    expect(showJumpToLatest(500, false)).toBe(false);
+    expect(showJumpToLatest(500, false, false)).toBe(false);
+    expect(showJumpToLatest(500, false, true)).toBe(false);
   });
   it('is hidden when the end is on screen', () => {
-    expect(showJumpToLatest(0, true)).toBe(false);
-    expect(showJumpToLatest(JUMP_SLACK, true)).toBe(false);
+    expect(showJumpToLatest(0, true, false)).toBe(false);
+    expect(showJumpToLatest(JUMP_SLACK, true, false)).toBe(false);
   });
-  it('shows whenever the end is out of view, following or not', () => {
-    expect(showJumpToLatest(JUMP_SLACK + 1, true)).toBe(true);
+  it('shows when the reader is not following and the end is out of view', () => {
+    expect(showJumpToLatest(JUMP_SLACK + 1, true, false)).toBe(true);
+  });
+  it('stays hidden while following: a small scroll up settles back at the end on its own', () => {
+    expect(showJumpToLatest(JUMP_SLACK + 1, true, true)).toBe(false);
+    expect(showJumpToLatest(500, true, true)).toBe(false);
   });
 });
 

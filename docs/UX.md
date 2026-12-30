@@ -638,6 +638,12 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 
 - **Never move the user.** Do not switch session, scroll, collapse or expand on the user's behalf because something
   arrived late or a turn finished. Keep scroll position per thread and fold state as the user left it.
+- **Following the log stops only when the reader leaves it.** A streaming turn keeps the end in view: a chapter
+  folding, a row being replaced, a layout change or a programmatic scroll never stops it, and a short upward nudge
+  (under `FOLLOW_STOP_PX`, about five lines) settles back at the end. Following stops only when the reader clicks
+  in the session (text, a fold head, the scrollbar) or scrolls up a significant amount; then "Latest" (or "Follow
+  the agent" while it works) shows, and only scrolling to the bottom, clicking it or sending a prompt follows again.
+  It stays hidden while the view is still following.
 - **Never blank on refresh.** A panel keeps its old content while it reloads; an empty response that looks like
   "everything is gone" is ignored until confirmed. A remounted card keeps its last state.
 - **A pane with nothing to show yet waits with the spinner.** No session selected, a view still loading: the pane

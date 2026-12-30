@@ -386,6 +386,38 @@ const liveMs = $derived(liveSince && !notificationTurn ? Math.max(0, now - Date.
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
 let pinFrame = 0;
 
+/**
+ * The reader is scrolling the thread (wheel, keys, touch, scrollbar drag): the pin waits for their hand to leave,
+ * so a short upward nudge is held for the gesture and then settles back at the end instead of fighting the scroll.
+ * Only the reader's own gesture can stop following (see `followAfterScroll`).
+ */
+let readerGesture = false;
+/** The pointer is down on the scrollbar (or the empty track), which drives the scroll until it is released. */
+let scrollbarDrag = false;
+let gestureTimer: ReturnType<typeof setTimeout> | null = null;
+/** Upward travel (px) accumulated in the current reader gesture while following. */
+let upTravel = 0;
+const READER_GESTURE_MS = 200;
+const READER_SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+function noteReaderScroll() {
+  readerGesture = true;
+  if (gestureTimer) clearTimeout(gestureTimer);
+  gestureTimer = setTimeout(() => {
+    gestureTimer = null;
+    // A held scrollbar keeps driving the scroll until the pointer is released.
+    if (scrollbarDrag) return;
+    endReaderScroll();
+  }, READER_GESTURE_MS);
+}
+
+/** The hand left the thread: a short upward nudge is below the threshold, so a following view settles back at the end. */
+function endReaderScroll() {
+  readerGesture = false;
+  upTravel = 0;
+  if (follow) requestAnimationFrame(() => pinThread());
+}
+
 /** How far the view is from the end of the thread (0 at the bottom): what the "Latest" control reads. */
 let distanceFromEnd = $state(0);
 
@@ -397,11 +429,12 @@ let distanceFromEnd = $state(0);
 function pinThread() {
   const box = scroller;
   if (!box) return;
-  if (shouldRepin(follow, selectionInThread, endDistance(box))) {
+  if (shouldRepin(follow, selectionInThread || readerGesture, endDistance(box))) {
     box.scrollTop = box.scrollHeight;
     // Our own scroll lands where we put it: without this the next scroll event compares against a stale `lastTop` and
     // one that clamps (a thread that folded above the view) reads as the reader scrolling up.
     lastTop = box.scrollTop;
+    upTravel = 0;
   }
   distanceFromEnd = endDistance(box);
 }
@@ -475,6 +508,7 @@ function pauseFollow() {
 function setFollow(next: boolean) {
   if (follow === next) return;
   follow = next;
+  upTravel = 0;
   rememberFollow(store.sessionId, next);
 }
 
@@ -550,12 +584,14 @@ function onScroll() {
   if (!scroller) return;
   const distance = endDistance(scroller);
   distanceFromEnd = distance;
-  const nextFollow = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance });
+  if (scrollbarDrag) noteReaderScroll();
+  const next = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance, reader: readerGesture, up: upTravel });
+  upTravel = next.up;
   // A quote jump scrolls away from the end; the smooth scroll's own events must not turn following back on and yank
   // the thread to the bottom before the quoted message arrives.
   // A thread still being put back where the reader left it scrolls by itself too: only its newest rows are drawn at
   // first, so its top is at the end, which is not the reader coming back to the end.
-  if (positionOwner === store.sessionId) setFollow(quoteJumping && nextFollow ? false : nextFollow);
+  if (positionOwner === store.sessionId) setFollow(quoteJumping && next.follow ? false : next.follow);
   lastTop = scroller.scrollTop;
   if (positionOwner === store.sessionId) {
     rememberPlace(store.sessionId, { top: scroller.scrollTop, fromEnd: scroller.scrollHeight - scroller.scrollTop, rows: entries.length, whole: !undrawn });
@@ -698,6 +734,10 @@ $effect(() => () => {
   scrollTop = 0;
   measuredGeometry = '';
   lastTop = 0;
+  if (gestureTimer) { clearTimeout(gestureTimer); gestureTimer = null; }
+  readerGesture = false;
+  scrollbarDrag = false;
+  upTravel = 0;
   atBottom = true;
 });
 
@@ -1856,11 +1896,21 @@ const kindLabel = $derived(session && !lead && !stage
 
   <div class="ws-messages-wrap">
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
+    <div class="ws-messages" bind:this={scroller} onscroll={onScroll}
+      onmouseup={(event) => { if (scrollbarDrag) { scrollbarDrag = false; endReaderScroll(); } captureSelection(); }}
       ontogglecapture={() => (layoutTick += 1)}
-      onmousedown={(event) => { quotePos = null; if (isHistoryPress(event.target as HTMLElement | null)) pauseFollow(); }}
-      onwheel={(event) => { if (event.deltaY < 0) pauseFollow(); }}
-      onkeydown={(event) => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseFollow(); }}
+      onmousedown={(event) => {
+        quotePos = null;
+        const target = event.target as HTMLElement | null;
+        // The scrollbar (and the empty track beside the thread) is pressed on the scroller itself: dragging it is the
+        // reader's own scroll, so reaching the bottom follows again and a short drag settles back.
+        if (target === scroller) { scrollbarDrag = true; noteReaderScroll(); }
+        if (isHistoryPress(target)) pauseFollow();
+      }}
+      onwheel={(event) => { if (!event.ctrlKey && event.deltaY !== 0) noteReaderScroll(); }}
+      ontouchstart={() => noteReaderScroll()}
+      ontouchmove={() => noteReaderScroll()}
+      onkeydown={(event) => { if (READER_SCROLL_KEYS.has(event.key)) noteReaderScroll(); }}
       role="log" aria-label="Conversation">
     {#if draft}
       <div class="hl-thread">
@@ -2226,7 +2276,7 @@ const kindLabel = $derived(session && !lead && !stage
       <PromptRail marks={promptMarks} offsets={markOffsets} content={threadHeight} active={activeMark}
         scrollTop={scrollTop} view={threadView} onJump={jumpToPrompt} />
     {/if}
-    {#if !draft && showJumpToLatest(distanceFromEnd, visibleTimeline.length > 0 || !!liveText)}
+    {#if !draft && showJumpToLatest(distanceFromEnd, visibleTimeline.length > 0 || !!liveText, follow)}
       <Button class="hl-jump-latest" icon="arrow-down" onclick={jumpToLatest}
         title={running ? 'Scroll to the bottom and keep up with the agent' : 'Scroll to the latest message'}>
         {running ? 'Follow the agent' : 'Latest'}
