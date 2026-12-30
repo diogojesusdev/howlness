@@ -1,6 +1,6 @@
 # ADR-0087: A Change Master's non-stage tasks are normal sessions, tagged with the change and pinned under it
 
-- **Status:** Accepted (cross-repo tagging and rail grouping superseded in part by ADR-0100)
+- **Status:** Accepted (cross-repo tagging and rail grouping superseded in part by ADR-0106)
 - **Date:** 2026-12-29
 - **Sources:** the user's report that a Change Master sent local-service linking and E2E runs to a Runbook session; ADR-0023, ADR-0024, ADR-0080, ADR-0084, ADR-0086; `apps/engine/src/features/openspec/prompt.ts`, `apps/engine/src/sessions.ts` (`startSession`), `apps/desktop/src/lib/openspec/sessionsByChange.ts`, `sessionList.ts` (`pinNormalFirst`)
 

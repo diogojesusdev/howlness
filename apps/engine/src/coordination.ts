@@ -124,7 +124,7 @@ export function waitReport(input: {
 
 /**
  * The counters behind the per-turn limits; every turn starts them over. How many
- * sessions may be started or messaged in all is not limited (ADR-0055).
+ * sessions may be started or messaged in all is not limited (ADR-0108).
  */
 export class CoordinationLimits {
   #counters = new Map<string, Counters>();

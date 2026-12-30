@@ -8699,7 +8699,7 @@ export class SessionHost {
       return { childId: '', ok: false, text: messageOf(error) };
     }
     let inheritedModel = parentModel;
-    // Defaulting a child that ran another model to Fusion starts it at High (ADR-0092, ADR-0099), not at the
+    // Defaulting a child that ran another model to Fusion starts it at High (ADR-0092, ADR-0105), not at the
     // parent model's effort tier: an explicit model or effort from the caller stays.
     let fusionDefault = false;
     if (!choices.model && backend === 'copilot' && parentModel !== 'copilot/fusion') {

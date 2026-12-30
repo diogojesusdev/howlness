@@ -72,12 +72,12 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
 | [0092](0092-copilot-fusion.md) | Default to Copilot Fusion High and pool ACP servers by tier | Accepted | 2026-12-29 |
 | [0093](0093-status-snapshots.md) | Chat status cards preserve the change report read for the reply | Accepted | 2026-12-29 |
-| [0099](0099-status-card-actions-act-on-current-state.md) | A status card acts only on Latest, rechecks the target on each click, and reuses the app's flows (Fix CI is an editable draft that asks before pushing) | Accepted | 2026-12-30 |
+| [0107](0107-status-card-actions-act-on-current-state.md) | A status card acts only on Latest, rechecks the target on each click, and reuses the app's flows (Fix CI is an editable draft that asks before pushing) | Accepted | 2026-12-30 |
 | [0094](0094-copilot-interrupt.md) | Offer an explicit interrupt and continue action for Copilot | Accepted | 2026-12-29 |
-| [0099](0099-agent-sessions-follow-active-backend-and-parent-permissions.md) | Agent-started sessions follow the active backend, sub-agents inherit their parent's permissions and default to Fusion on Copilot, and reviews switch backend in place | Accepted | 2026-12-30 |
-| [0100](0100-change-master-task-in-sibling-repo.md) | A Change Master's task in a sibling repo keeps that repo's scope but is grouped under the Change Master's change | Accepted | 2026-12-30 |
+| [0105](0105-agent-sessions-follow-active-backend-and-parent-permissions.md) | Agent-started sessions follow the active backend, sub-agents inherit their parent's permissions and default to Fusion on Copilot, and reviews switch backend in place | Accepted | 2026-12-30 |
+| [0106](0106-change-master-task-in-sibling-repo.md) | A Change Master's task in a sibling repo keeps that repo's scope but is grouped under the Change Master's change | Accepted | 2026-12-30 |
 | [0053](0053-enter-steers-the-running-turn.md) | Enter sends a message into the running turn; Ctrl+Enter queues it for after | Accepted | 2026-12-27 |
-| [0055](0055-no-cap-on-sessions-started-or-messaged.md) | No cap on how many sessions an agent starts or messages | Accepted |
+| [0108](0108-no-cap-on-sessions-started-or-messaged.md) | No cap on how many sessions an agent starts or messages | Accepted |
 | [0061](0061-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |
 | [0062](0062-multi-repo-workspace.md) | A multi-repo workspace groups repos whose sessions know about and coordinate with each other | Accepted | 2026-12-28 |
 | [0078](0078-pr-checks-are-the-latest-run-of-each-job.md) | A pull request's checks are the latest run of each job, not every row GitHub lists | Accepted | 2026-12-29 |
@@ -85,9 +85,9 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0080](0080-delegate-early-keep-the-user-talking.md) | Masters delegate early and keep answering; ordinary sessions hand off bounded subtasks, not the whole request | Accepted | 2026-12-29 |
 | [0083](0083-plan-reminders-ride-on-tool-answers.md) | Plan reminders ride on tool answers as a one-line footer, `set_goal` takes the steps, `todo_tick` auto-advances, Copilot `sql` todos are mirrored; no extra silent turns | Accepted | 2026-12-29 |
 | [0084](0084-masters-never-run-checks-themselves.md) | A Master never runs tests, E2E or checks itself: it has no file-write, background-command or browser tools, its shell refuses runners, and its buttons must delegate | Accepted | 2026-12-29 |
-| [0085](0085-subagents-tab-and-copilot-task-over-mcp.md) | Sub-agents have their own side-panel tab, Copilot's run as howlness sub-agents, and a click in the log goes to the tab | Accepted (model inheritance superseded in part by ADR-0099) | 2026-12-29 |
+| [0085](0085-subagents-tab-and-copilot-task-over-mcp.md) | Sub-agents have their own side-panel tab, Copilot's run as howlness sub-agents, and a click in the log goes to the tab | Accepted (model inheritance superseded in part by ADR-0105) | 2026-12-29 |
 | [0086](0086-openspec-sessions-use-prepared-checks.md) | OpenSpec sessions run prepared check stages (a scope goes in `notes`) and suggest the next check as a typed step | Accepted (the merged "Code Review" check superseded by ADR-0090) | 2026-12-29 |
-| [0087](0087-change-master-tasks-are-normal-sessions-pinned-under-it.md) | A Change Master's non-stage tasks are normal emoji-and-title sessions, tagged with the change and pinned under it, never Runbook sessions | Accepted (cross-repo tagging and rail grouping superseded in part by ADR-0100) | 2026-12-29 |
+| [0087](0087-change-master-tasks-are-normal-sessions-pinned-under-it.md) | A Change Master's non-stage tasks are normal emoji-and-title sessions, tagged with the change and pinned under it, never Runbook sessions | Accepted (cross-repo tagging and rail grouping superseded in part by ADR-0106) | 2026-12-29 |
 | [0090](0090-checks-run-in-parallel-with-one-report.md) | Code checks report only, run side by side as sub-agents of one Checks session (`run_checks`, also outside OpenSpec), add Code security, and hand one combined report to a persona session to fix | Accepted | 2026-12-29 |
 | [0102](0102-checks-run-outlive-the-mcp-request.md) | `run_checks` returns a run id at once and its checks outlive the MCP request; `check_run_status` reads progress and the final report | Accepted | 2026-12-30 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
@@ -125,7 +125,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted (superseded in part by ADR-0077) | 2026-12-22 |
-| [0060](0060-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
+| [0109](0109-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
 | [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077 and ADR-0098) | 2026-12-26 |
 | [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0082 and ADR-0098) | 2026-12-29 |
 | [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted (superseded in part by ADR-0098) | 2026-12-29 |

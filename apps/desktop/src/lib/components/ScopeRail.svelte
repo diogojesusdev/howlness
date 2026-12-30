@@ -830,7 +830,7 @@ async function openSession(scopeId: string, session: SessionSummary) {
   }
   menu = null;
   openingId = session.id;
-  // A Change Master task in a sibling repo is filed in the master's scope but opens in its own (ADR-0100).
+  // A Change Master task in a sibling repo is filed in the master's scope but opens in its own (ADR-0106).
   scopeId = session.scopeId || scopeId;
   try {
     await store.openSession(scopeId, session.id);

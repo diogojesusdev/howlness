@@ -371,7 +371,7 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
   `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
   one message in parallel (a refused call frees the turn again); the legacy tool's "3 sessions per coordination" limit does not
-  apply (ADR-0055): one per turn already makes the Workspace Master report between stages. The session is identified by its
+  apply (ADR-0108): one per turn already makes the Workspace Master report between stages. The session is identified by its
   stage, change and session ID, not an individual title.
 - **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
   "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
@@ -1158,7 +1158,7 @@ and the feature now only contributes it.
 
 ---
 
-### 4.18 The Specs lane (as built, ADR-0060)
+### 4.18 The Specs lane (as built, ADR-0109)
 
 The graph now shows the store's own pull request as a lane, so Commit, Push, PR, CI and Merge of the change files read
 like a code repo's.

@@ -1,4 +1,4 @@
-# ADR-0099: Agent-started sessions follow the active backend, inherit their parent's permissions, and reviews move backend in place
+# ADR-0105: Agent-started sessions follow the active backend, inherit their parent's permissions, and reviews move backend in place
 
 - **Status:** Accepted
 - **Date:** 2026-12-30

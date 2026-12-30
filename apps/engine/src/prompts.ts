@@ -57,7 +57,7 @@ export const SOLO_GUIDANCE = 'You own this request: do the main work in this ses
   + 'You verify and integrate what comes back. Quick lookups and sequential steps stay here. The whole request goes to a new session only when the user asks.';
 
 /**
- * The Workspace Master and the Change Masters: the triggers for handing work off early (ADR-0055 keeps one new session
+ * The Workspace Master and the Change Masters: the triggers for handing work off early (ADR-0108 keeps one new session
  * per turn; the repo's instruction files keep the limit on sessions working at once).
  */
 export const LEAD_DELEGATION_GUIDANCE = 'Delegate early, so the user keeps talking to you while work runs. '

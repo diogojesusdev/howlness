@@ -59,7 +59,7 @@ export function sessionsByChange(
     const launched = index ? index.launched(master) : launchedSessions(master, everySession);
     const seen = new Set(launched.map((session) => session.id));
     // Main's `launchedSessions` stays scope-strict; a Change Master's task in a sibling repo of its multi-repo
-    // workspace is known by the index's change home (ADR-0100).
+    // workspace is known by the index's change home (ADR-0106).
     const homed = index
       ? everySession.filter((session) => !seen.has(session.id) && !session.archivedAt && !session.parentId && session.kind !== 'temporary'
         && session.launchedBy === master.id && index.changeHome(session) === master.scopeId)

@@ -1,8 +1,8 @@
-# ADR-0100: A Change Master's task in a sibling repo stays in that repo but is grouped under the change
+# ADR-0106: A Change Master's task in a sibling repo stays in that repo but is grouped under the change
 
 - **Status:** Accepted
 - **Date:** 2026-12-30
-- **Sources:** the user's report and screenshot of loose Change Master tasks in a sibling repo of multi-repo workspace "VP" (session `464f7897-e9b0-45a4-9d69-1656574d8baa` launched by Sprint 127452's Change Master), and the user's decision after being asked; ADR-0062, ADR-0087, ADR-0099; `apps/engine/src/sessions.ts`, `apps/engine/src/features/openspec/index.ts`, `apps/engine/src/pi/tools.ts`, `apps/desktop/src/lib/sessionIndex.ts`, `apps/desktop/src/lib/components/ScopeRail.svelte`
+- **Sources:** the user's report and screenshot of loose Change Master tasks in a sibling repo of multi-repo workspace "VP" (session `464f7897-e9b0-45a4-9d69-1656574d8baa` launched by Sprint 127452's Change Master), and the user's decision after being asked; ADR-0062, ADR-0087, ADR-0105; `apps/engine/src/sessions.ts`, `apps/engine/src/features/openspec/index.ts`, `apps/engine/src/pi/tools.ts`, `apps/desktop/src/lib/sessionIndex.ts`, `apps/desktop/src/lib/components/ScopeRail.svelte`
 
 ## Context
 

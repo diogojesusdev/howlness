@@ -1,4 +1,4 @@
-# ADR-0055: No cap on how many sessions an agent starts or messages
+# ADR-0108: No cap on how many sessions an agent starts or messages
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

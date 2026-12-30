@@ -1,4 +1,4 @@
-# ADR-0099: A status card acts only on the current state, through the app's existing flows
+# ADR-0107: A status card acts only on the current state, through the app's existing flows
 
 - **Status:** Accepted
 - **Date:** 2026-12-30

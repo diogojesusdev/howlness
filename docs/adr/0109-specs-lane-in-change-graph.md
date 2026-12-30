@@ -1,4 +1,4 @@
-# ADR-0060: The change graph shows the OpenSpec store's pull request as a Specs lane, always on top
+# ADR-0109: The change graph shows the OpenSpec store's pull request as a Specs lane, always on top
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

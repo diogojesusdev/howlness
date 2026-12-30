@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-29
 - **Sources:** user request in conversation (2026-12-28); the OpenSpec walkthrough of 2026-12-28; ADR-0021, ADR-0034,
-  ADR-0060, ADR-0064, ADR-0072; `apps/engine/src/features/openspec/homes.ts`, `detect.ts`, `runner.ts`
+  ADR-0109, ADR-0064, ADR-0072; `apps/engine/src/features/openspec/homes.ts`, `detect.ts`, `runner.ts`
 
 ## Context
 

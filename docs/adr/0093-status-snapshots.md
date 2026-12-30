@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-29
-- **Sources:** Issue #1, feature 3. ADR-0060 (Specs lane), ADR-0090 (code checks).
+- **Sources:** Issue #1, feature 3. ADR-0109 (Specs lane), ADR-0090 (code checks).
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-29
-- **Sources:** user request in conversation (2026-12-29): "Align delegation guidance and make them more likely to use subagents to increase productivity, speed, and user interactivity in general, but mostly for \"master\" sessions"; ADR-0055 (no cap on sessions started); `apps/engine/src/prompts.ts` (`SOLO_GUIDANCE`, `LEAD_DELEGATION_GUIDANCE`)
+- **Sources:** user request in conversation (2026-12-29): "Align delegation guidance and make them more likely to use subagents to increase productivity, speed, and user interactivity in general, but mostly for \"master\" sessions"; ADR-0108 (no cap on sessions started); `apps/engine/src/prompts.ts` (`SOLO_GUIDANCE`, `LEAD_DELEGATION_GUIDANCE`)
 
 ## Context
 
@@ -31,7 +31,7 @@ Rejected: raising or removing limits, new tools, forced fan-out. Nothing measure
 
 ## Consequences
 
-- Unchanged: a Workspace Master starts one new session per turn (ADR-0055); the repository's instruction files own the
+- Unchanged: a Workspace Master starts one new session per turn (ADR-0108); the repository's instruction files own the
   limit on sessions working at once; the user's yes is still needed for significant scope or spend; the parent verifies
   the evidence.
 - The wording is checked by prompt-composition tests only. Whether it changes behaviour is observed, not proven.

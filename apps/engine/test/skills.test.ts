@@ -254,7 +254,7 @@ describe('skill reads', () => {
 });
 
 /**
- * ADR-0099: the Copilot CLI's file-backed skills (plugins) become readable, persistent and restorable, taken only from
+ * ADR-0100: the Copilot CLI's file-backed skills (plugins) become readable, persistent and restorable, taken only from
  * what `copilot skill list` reported.
  */
 describe('Copilot CLI skills', () => {
