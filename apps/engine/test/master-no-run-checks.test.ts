@@ -22,9 +22,13 @@ describe('a Master never runs checks itself (ADR-0084)', () => {
     for (const tool of ['edit', 'write', 'apply_patch', 'multiedit', 'patch', 'delete', 'move', 'start_command', 'read_command', 'stop_command', ...UI_TOOLS]) {
       expect(preset.excludeTools, tool).toContain(tool);
     }
-    for (const tool of ['bash', 'read', 'grep', 'find', 'ls', 'suggest_next_steps', 'message_session', 'start_session', 'openspec_run_stage', 'web_fetch']) {
+    for (const tool of ['bash', 'read', 'grep', 'find', 'ls', 'suggest_next_steps', 'message_session', 'start_session', 'task', 'openspec_run_stage', 'web_fetch']) {
       expect(preset.excludeTools, tool).not.toContain(tool);
     }
+    // PI gets task from the preset's absent tool list and excludeTools; Copilot's MCP path is checked in copilot-subagent-task.test.ts.
+    expect(preset.delegate).toBe(true);
+    expect(preset.tools).toBeUndefined();
+    expect(presetToolDenial(preset, 'task')).toBeNull();
     // The Copilot CLI has the file tools anyway: they are refused whatever the approval mode, while the shell is not.
     for (const tool of ['edit', 'delete', 'move']) expect(presetToolDenial(preset, tool), tool).toMatch(/does not change files/);
     expect(presetToolDenial(preset, 'bash')).toBeNull();

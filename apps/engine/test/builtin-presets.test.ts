@@ -36,6 +36,12 @@ describe('built-in presets', () => {
       expect(prompt, phrase).toContain(phrase);
     }
     expect(prompt).toContain('The same rule applies to the briefs you write for start_session and the messages you send with message_session or task');
+    // Small self-contained work goes to a sub-agent; an OpenSpec stage never does (ADR-0113).
+    expect(prompt).toContain('Small, self-contained work in your own folder');
+    expect(prompt).toContain('sub-agent with task');
+    expect(prompt).toContain('adds no row to the rail');
+    expect(prompt).toContain('An OpenSpec stage is never a task or a start_session');
+    expect(prompt).not.toContain('Use task or wait_for_session only when you need the answer inside this turn');
     // The rules it already had.
     for (const rule of ['one session per turn', 'Rename'.toLowerCase(), 'link_sessions', 'howlness:', 'NO_REPLY']) expect(prompt.toLowerCase()).toContain(rule.toLowerCase());
     // It never tells the session to make the change itself.

@@ -464,7 +464,14 @@ describe.concurrent('the Change Master', () => {
       expect(written).toContain('When you need a decision from the user yourself, use ask_user.');
     }
     expect(text).toMatch(/^You are the Change Master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
-    for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_workspace_master', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
+    for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_workspace_master', 'link_sessions', 'archive_sessions', 'rename_session', 'task']) expect(text).toContain(tool);
+    expect(text).toContain('small, self-contained work in this change\'s own folder goes to a sub-agent with task');
+    expect(text).toContain("Small, self-contained work in harden-auth's own folder that is not a stage");
+    expect(text).toContain('no new row in the rail');
+    expect(text).toContain('Stages always go through this tool, never task or start_session');
+    expect(text).toContain('Never start a stage with start_session or task');
+    expect(text).toContain('only for work that needs a normal session of its own');
+    expect(text).not.toContain('the home of every task');
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
     expect(text).toContain('You never edit files');
     expect(text).toContain('never do the work yourself as a fallback');
@@ -486,7 +493,9 @@ describe.concurrent('the Change Master', () => {
 
     const lead = workspaceMasterInstruction(info);
     expect(lead).toMatch(/^You are the Workspace Master of the planning store "fixture-store"/);
-    for (const tool of ['openspec_status', 'message_change_master', 'openspec_new_change', 'start_session', 'link_sessions']) expect(lead).toContain(tool);
+    for (const tool of ['openspec_status', 'message_change_master', 'openspec_new_change', 'start_session', 'task', 'link_sessions']) expect(lead).toContain(tool);
+    expect(lead).toContain('small, self-contained work that belongs to no change');
+    expect(lead).toContain('A stage of a change is never a task');
     expect(lead).not.toContain('- openspec_run_stage:');
     const plain = workspaceMasterInstruction(info, { tools: false });
     expect(plain).toContain('does not get howlness\'s session tools');
@@ -525,7 +534,7 @@ describe.concurrent('the Change Master', () => {
     const { scope } = setup();
     const info = scope.openspec!;
     const master = changeMasterInstruction(info, 'harden-auth');
-    expect(master).toContain('so does every check (review, quality, E2E, SonarQube), read-only ones included');
+    expect(master).toContain('every check (review, quality, E2E, SonarQube), read-only ones included');
     expect(master).toMatch(/even a narrow one[^.]*start that stage with openspec_run_stage and put the scope in `notes`/);
     expect(master).toContain('do not load the code-review or pr-review skill');
     expect(master).toContain('a send_prompt step would land back in this session');

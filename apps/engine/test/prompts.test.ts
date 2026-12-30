@@ -78,11 +78,14 @@ describe('harnessSections', () => {
   it('gives a lead session on either backend the delegate-early rule, with triggers, and no solo rule', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const lead = harnessSections({ backend, lead: true }).join('\n');
-      expect(lead).toContain(LEAD_DELEGATION_GUIDANCE);
-      for (const phrase of ['Delegate early', 'long build, check or review', 'compatible running or idle session', 'Wait inside the turn only when', 'quick lookup', 'user\'s yes']) expect(lead, phrase).toContain(phrase);
+      expect(lead).toContain(backend === 'pi' ? LEAD_DELEGATION_GUIDANCE : copilotToolNames(LEAD_DELEGATION_GUIDANCE));
+      for (const phrase of ['Delegate early', 'long build, check or review', 'compatible running or idle session', 'Wait inside the turn only when', 'quick lookup', 'user\'s yes', 'Small, self-contained work in your own folder goes to a sub-agent with task', 'same turn', 'no new row in the rail']) expect(lead, phrase).toContain(phrase);
       expect(lead).not.toContain(SOLO_GUIDANCE);
       expect(lead).not.toContain('Default to a single thread');
     }
+    const copilot = harnessSections({ backend: 'copilot', lead: true }).join('\n');
+    expect(copilot).toContain('An OpenSpec stage is never a task or a howlness-start_session');
+    expect(copilot).toContain('openspec_run_stage');
   });
 
   it('gives a lead session working principles that delegate the change, and keeps the rest of them', () => {

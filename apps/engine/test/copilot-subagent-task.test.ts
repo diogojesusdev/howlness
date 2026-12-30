@@ -99,6 +99,8 @@ describe('Copilot sub-agents through the MCP task tool', () => {
   it('offers task to a preset that may delegate, not to one with a tool list that leaves it out', async () => {
     const { host, create } = await rig();
     expect(host.copilotMcpTools(await create('default')).tools().map((tool) => tool.name)).toContain('task');
+    // The Workspace Master/Change Master preset may delegate, so it keeps task (ADR-0113).
+    expect(host.copilotMcpTools(await create('workspace-master')).tools().map((tool) => tool.name)).toContain('task');
     expect(host.copilotMcpTools(await create('read-only')).tools().map((tool) => tool.name)).not.toContain('task');
   }, 30_000);
 
