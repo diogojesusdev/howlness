@@ -150,7 +150,9 @@ the thing being read get emphasis.
 ## 3. Compact, one line, use the width
 
 - **Two rows above the chat.** The workspace header holds the name, branch, views, run control and folder actions on one
-  row, and drops the views to a second row only when the pane is too narrow. The session header holds the title, the plan
+  row, and drops the views to a second row only when the pane is too narrow. The one exception is an OpenSpec workspace,
+  where the views always get their own full-width row under the name, `openspec` tag, branch picker, active change and
+  folder actions, with their full labels (ADR-0112). The session header holds the title, the plan
   chip and the cost. A session's branch shows there only when it differs from the workspace's or has a pull request.
 - **Session actions show on hover or keyboard focus** (rename, find, copy link, clear, side chat); their room is kept so
   nothing shifts, and they stay visible on touch screens. The ⋯ menu always shows.

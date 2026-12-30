@@ -38,6 +38,20 @@ describe('the borderless workspace header bar', () => {
     expect(label).not.toMatch(/<button|onclick/);
   });
 
+  it('gives an OpenSpec workspace\'s views their own row and keeps the one-row header for other workspaces', () => {
+    const page = read('./components/ScopePage.svelte');
+    // Proposal B (ADR-0112): the OpenSpec header never takes the one-row case; the 1080 px breakpoint is for the rest.
+    expect(page).toMatch(/const oneRow = \$derived\(!store\.activeScope\?\.openspec && mainWidth >= 1080\);/);
+    // Full tab labels: the short "Artifacts" form is only for the one-row header, which OpenSpec no longer uses.
+    expect(page).toContain("(oneRow && 'short' in item ? item.short : null) ?? item.label");
+    // The views sit below the context by default; only .hz-one puts them beside it, on their own padding and border.
+    expect(page).toContain('.hz-head > .hz-tabs { order: 10; flex: 1 1 100%; min-width: 0;');
+    expect(page).toContain('.hz-head.hz-one > .hz-tabs { order: 0; flex: 0 0 auto;');
+    // The active change stays on the context line after the branch picker, above the tab row.
+    expect(page.indexOf('<ActiveChange')).toBeGreaterThan(page.lastIndexOf('<BranchPicker'));
+    expect(page.indexOf('<ActiveChange')).toBeLessThan(page.indexOf('<nav class="ws-tabs hz-tabs"'));
+  });
+
   it('keeps the pickers borderless at rest with a hover fill and a focus box', () => {
     for (const [file, trigger] of [
       ['./components/BranchPicker.svelte', '.hz-branch-trigger'],

@@ -70,8 +70,10 @@ const clone = $derived(scope?.kind === 'repo' ? scope.clone ?? null : null);
 let retrying = $state(false);
 /** The header's own width: wide enough, the views sit beside the name instead of on a row of their own. */
 let mainWidth = $state(0);
-/** An OpenSpec header also carries its change picker, so it needs more. When something extra still does not fit, the row wraps. */
-const oneRow = $derived(mainWidth >= (store.activeScope?.openspec ? 1360 : 1080));
+/** An OpenSpec workspace always gives the views their own full-width row (ADR-0112), so its change title, branch and
+ *  tabs each keep their room. Any other workspace keeps the one-row header from 1080 px; when something extra still
+ *  does not fit, the row wraps. */
+const oneRow = $derived(!store.activeScope?.openspec && mainWidth >= 1080);
 
 async function retryClone() {
   const id = scope?.id;
