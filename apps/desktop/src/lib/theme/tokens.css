@@ -118,6 +118,9 @@
      width. The question block takes the same measure and centres too; its own markdown stays left-aligned. Notes,
      OpenSpec markdown, artifacts, hover cards and PR comments keep their full-width layout. */
   --prose-measure: 587px;
+  /* An opened inline message between sessions (SessionTalk) is a little wider than that output column, so its prompt
+     and answer wrap less; it still clamps to the chat column. */
+  --talk-open-measure: calc(var(--prose-measure) + 200px);
   color-scheme: dark;
 
   /* Shared control heights: sm = badges, chips, tiny and icon buttons; md = ordinary buttons and fields. */

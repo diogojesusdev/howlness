@@ -151,18 +151,18 @@ function visit(entry: Who): void {
         </button>
       {/if}
       {#if talk?.found}<div class="hl-talk-found" data-find-id={talk.foundFrom}>{talk.found}</div>{/if}
-      {#if open}
-        <div class="hl-talk-full">
-          {#if sent}
-            <div class="hl-talk-side">Sent</div><Markdown text={sent.text} history agentLinks />
-            {#if answer}<div class="hl-talk-side">Answer</div><Markdown text={answer.text} history agentLinks />{/if}
-            {#if talk?.items.length}<div class="hl-talk-side">Before and after it</div>{#each talk.items as item (item.id)}{@render row(item)}{/each}{/if}
-          {/if}
-          {@render more?.()}
-        </div>
-      {/if}
     </div>
   </div>
+  {#if open}
+    <div class="hl-talk-full">
+      {#if sent}
+        <div class="hl-talk-side">Sent</div><Markdown text={sent.text} history agentLinks />
+        {#if answer}<div class="hl-talk-side">Answer</div><Markdown text={answer.text} history agentLinks />{/if}
+        {#if talk?.items.length}<div class="hl-talk-side">Before and after it</div>{#each talk.items as item (item.id)}{@render row(item)}{/each}{/if}
+      {/if}
+      {@render more?.()}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -191,7 +191,11 @@ function visit(entry: Who): void {
   .hl-talk-line.theirs { color: var(--text); }
   .hl-talk-line .way { display: flex; align-items: center; height: 22px; color: var(--muted); }
   .hl-talk-found { padding-left: 24px; overflow-wrap: anywhere; }
-  .hl-talk-full { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 6px 0 4px 24px; padding: 8px 12px; background: var(--surface-sunken); color: var(--text); font: var(--type-control)/1.5 var(--sans); overflow-wrap: anywhere; }
+  /* The opened block is wider than the prose column the closed row stays in: it spans the log row, centres at the
+     talk measure (a little wider than the history's output column) and clamps to the chat column when that is narrower. */
+  .hl-talk-full { grid-column: 1 / -1; justify-self: center; width: min(100%, var(--talk-open-measure)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 6px auto 4px; padding: 8px 12px; background: var(--surface-sunken); color: var(--text); font: var(--type-control)/1.5 var(--sans); overflow-wrap: anywhere; }
   .hl-talk-full :global(.hl-prose) { font-size: var(--type-control); }
+  /* Its prompt and answer read at the panel's width, not at the history's 587px paragraph cap. */
+  .hl-talk-full :global(.hl-prose.hl-prose-history > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, dl, dt, dd, hr)) { max-width: 100%; }
   .hl-talk-side { color: var(--muted); font: var(--type-hint) var(--sans); }
 </style>

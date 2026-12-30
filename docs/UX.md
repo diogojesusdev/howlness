@@ -199,7 +199,9 @@ the thing being read get emphasis.
   is centred in the pane like the prose, and one wider than the pane still takes the full width — a wide table scrolls
   inside its own box from its left edge rather than stretching the text or sitting flush left. A reply's hover actions
   (quote, details) sit at the measure's right edge, not the far right of the pane. In a pane narrower than the measure
-  nothing changes.
+  nothing changes. An opened message between sessions opens a little wider than the measure (`--talk-open-measure`, the
+  output column plus a fixed amount), centred in the pane and clamped to it when the pane is narrower; its closed row
+  stays in the measure column.
 - **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
   Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
   value in a tooltip or hover card.
