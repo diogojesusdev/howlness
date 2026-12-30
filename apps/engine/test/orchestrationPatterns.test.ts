@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COORDINATION_TAX, ORCHESTRATION_PATTERNS, ORCHESTRATION_PATTERN_IDS } from '@howlness/protocol';
 import { BUILTIN_SKILLS, OPT_IN_SKILL_NAMES } from '../src/builtin.js';
 import { orchestrationPatternsSkill } from '../src/orchestrationSkill.js';
-import { harnessSections, ORCHESTRATION_GUIDANCE, RICH_GUIDANCE } from '../src/prompts.js';
+import { copilotToolNames, harnessSections, ORCHESTRATION_GUIDANCE, RICH_GUIDANCE } from '../src/prompts.js';
 import { capabilityDetail, type CapabilitySnapshot } from '../src/capabilities.js';
 
 describe('orchestration-patterns built-in skill', () => {
@@ -76,7 +76,7 @@ describe('the shared prompt pointer', () => {
   it('is composed for every backend, PI and Copilot alike, and points at the skill and the block', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');
-      expect(text).toContain(ORCHESTRATION_GUIDANCE);
+      expect(text).toContain(backend === 'pi' ? ORCHESTRATION_GUIDANCE : copilotToolNames(ORCHESTRATION_GUIDANCE));
       expect(text).toContain('orchestration-patterns');
       expect(text).toContain('howl-approach');
       expect(text).toMatch(/on your own judgement/i);
