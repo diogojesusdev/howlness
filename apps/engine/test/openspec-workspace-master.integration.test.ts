@@ -147,6 +147,9 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(result.resultText).toBeTruthy();
     const task = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((item) => item.title === 'Fix api service link') ?? null);
     expect(task).toMatchObject({ launchedBy: session.id, emoji: '🔗', openspec: { change: 'harden-auth', stage: null } });
+    const prompt = await waitForItem(harness, task.id, (item) => item.kind === 'user');
+    expect(prompt).toMatchObject({ text: 'Fix the api service link', sender: { sessionId: session.id, title: 'Change Master · harden-auth' } });
+    expect((prompt as TimelineLike & { from?: string }).from).toBe('session');
   }, 90_000);
 
   it('refuses a user rename of a Change Master while its agent can still name it', async () => {

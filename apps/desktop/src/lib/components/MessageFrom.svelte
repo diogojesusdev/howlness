@@ -6,6 +6,7 @@
  * the protocol (`MessageSender`), never parsed from the text.
  */
 import type { MessageOrigin, MessageSender } from '@howlness/protocol';
+import { senderPrefix } from '../messageFrom';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
 import Icon from './Icon.svelte';
@@ -15,7 +16,7 @@ let { from, sender, group }: { from?: MessageOrigin; sender?: MessageSender; gro
 const live = $derived(sender ? store.session(sender.sessionId) : null);
 const title = $derived(live?.title ?? sender?.title ?? '');
 const emoji = $derived(live?.emoji ?? sender?.emoji ?? '');
-const prefix = $derived(from === 'app' ? 'howlness · about' : from === 'workspace-master' ? 'from Workspace Master' : 'from session');
+const prefix = $derived(senderPrefix(from, live));
 /** The notification head names every session it heard from; the sender of a single message is the first one. */
 const heard = $derived((group?.senders ?? (sender ? [sender] : [])).map((entry) => {
   // A background command of this session: its name, which opens its output in the side panel.

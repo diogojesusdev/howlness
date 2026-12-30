@@ -282,6 +282,11 @@ export function leadRole(session: { kind: SessionKind; openspec?: { change: stri
   return session.openspec.stage ? null : 'change master';
 }
 
+/** Where another session's message came from: the Workspace Master's own tag, or any other session's (`session`). */
+export function messageOriginOf(session: { kind: SessionKind; openspec?: { change: string; stage: string | null } | null }): 'workspace-master' | 'session' {
+  return leadRole(session) === 'workspace-master' ? 'workspace-master' : 'session';
+}
+
 /**
  * Makes sure a lead exists once. Callers that ask at the same time share one
  * creation, so two first messages never make two Workspace Masters.

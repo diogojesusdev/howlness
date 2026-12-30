@@ -10,6 +10,7 @@ import {
   configureRefusal,
   LeadLocks,
   leadRole,
+  messageOriginOf,
   MAX_TURN_CONFIGURES,
   MAX_TURN_WAITS,
   READ_TOTAL_MAX,
@@ -166,6 +167,14 @@ describe('the leads: one Workspace Master per workspace, one Change Master per c
     expect(leadRole({ kind: 'workspace-master', openspec: { change: 'c', stage: null } })).toBe('change master');
     expect(leadRole({ kind: 'workspace-master', openspec: { change: 'c', stage: 'Apply' } })).toBeNull();
     expect(leadRole({ kind: 'work', openspec: { change: 'c', stage: null } })).toBeNull();
+  });
+
+  it('tags only the Workspace Master as the Workspace Master, and every other session as a session', () => {
+    expect(messageOriginOf({ kind: 'workspace-master' })).toBe('workspace-master');
+    expect(messageOriginOf({ kind: 'workspace-master', openspec: null })).toBe('workspace-master');
+    expect(messageOriginOf({ kind: 'workspace-master', openspec: { change: 'c', stage: null } })).toBe('session');
+    expect(messageOriginOf({ kind: 'workspace-master', openspec: { change: 'c', stage: 'Apply' } })).toBe('session');
+    expect(messageOriginOf({ kind: 'work' })).toBe('session');
   });
 
   it('shares one creation between callers that ask at the same time, and reuses what exists', async () => {

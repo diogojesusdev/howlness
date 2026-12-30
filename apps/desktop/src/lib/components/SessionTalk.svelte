@@ -13,6 +13,7 @@ import type { Talk } from '../chapters';
 import { runFolds } from '../foldState.svelte';
 import { fmtDuration } from '../format';
 import type { NotificationGroup } from '../notifications';
+import { leadOfMessage } from '../messageFrom';
 import { isCommand, newsKind, newsText, newsVerb, talkOut, type TalkAnswer } from '../sessionTalk';
 import { chatStore } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -68,6 +69,7 @@ const who = $derived.by((): Who[] => {
     return { id: sender.sessionId, ...shown(known, sender.title), emoji: known?.emoji ?? sender.emoji ?? '', alive: !!known, command: false };
   });
 });
+const heardLead = $derived(leadOfMessage(heard?.from, heard?.sender ? store.session(heard.sender.sessionId) : null));
 const agents = $derived(who.length > 0 && who.every((entry) => entry.agent));
 const target = $derived(sent?.to ? store.session(sent.to) : null);
 const busy = $derived(target?.state === 'running' || target?.state === 'needs');
@@ -127,7 +129,8 @@ function visit(entry: Who): void {
               {#if who.every((entry) => entry.command)}<Term term="background command" text="Background command" />{:else if agents}<Term term="sub-agent" text={who.length === 1 ? 'Sub-agent' : 'Sub-agents'} />{:else if who.length === 1}<Term term="session" text="Session" />{/if}
               {@render names(who)}{/if}
             {newsVerb(news)}{#if quiet && news.every((text) => newsKind(text) === 'finished') && !group.running}, and nothing needed a change here{/if}
-          {:else if heard?.from === 'workspace-master'}Message from the <Term term="Workspace Master" />
+          {:else if heardLead === 'workspace-master'}Message from the <Term term="Workspace Master" />
+          {:else if heardLead === 'change master'}Message from the Change Master
           {:else}Message from the {#if agents}<Term term="sub-agent" />{:else}<Term term="session" />{/if}{' '}{@render names(who)}{/if}
         </span>
         {#if standing}<span class="hl-talk-state" class:needs={target?.state === 'needs' && !answer}>{standing}</span>{/if}

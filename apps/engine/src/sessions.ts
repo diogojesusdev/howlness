@@ -137,6 +137,7 @@ import {
   LEAD_KEPT,
   failureWatchCounts,
   leadRole,
+  messageOriginOf,
   messageRefusal,
   notificationRule,
   stopRefusal,
@@ -2741,7 +2742,7 @@ export class SessionHost {
       // A prompt another session wrote (a Change Master starting a stage, say) is marked as that session's message even when
       // the caller did not say so, so the chat folds it like every other message between sessions.
       const launcher = !input.from && input.launchedBy ? this.#records.get(input.launchedBy) : undefined;
-      const from = input.from ?? (launcher ? (launcher.kind === 'workspace-master' ? 'workspace-master' : 'session') : undefined);
+      const from = input.from ?? (launcher ? messageOriginOf(launcher) : undefined);
       const sender = input.sender ?? (launcher ? this.#senderOf(launcher) : undefined);
       const started = await this.#startRun(live, numbered.text, numbered.attachments, from, input.quotes, undefined, sender);
       settled = started.settled;
@@ -9314,7 +9315,7 @@ export class SessionHost {
       const subscribe = (notifyMe || record.kind === 'workspace-master')
         && !(leadRole(record) === 'change master' && leadRole(target) === 'workspace-master');
       const forwarded = this.#forwardAttachments(record, text, target.scopeId, notes);
-      const delivery = await this.#receiveSessionMessage(sessionId, forwarded.text, record.kind === 'workspace-master' ? 'workspace-master' : 'session',
+      const delivery = await this.#receiveSessionMessage(sessionId, forwarded.text, messageOriginOf(record),
         this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined, ...(forwarded.attachments.length ? { attachments: forwarded.attachments } : {}) });
       if (subscribe) this.#watchFailures(record, sessionId, notifyMe);
       target.messagedBy = record.id;
@@ -9474,7 +9475,7 @@ export class SessionHost {
             model: choices.model,
             thinking: choices.thinking,
             mode: choices.mode,
-            from: record.kind === 'workspace-master' ? 'workspace-master' : 'session',
+            from: messageOriginOf(record),
             sender: this.#senderOf(record),
           });
           if (emoji && firstEmoji(emoji)) this.setEmoji(created.record.id, emoji);
