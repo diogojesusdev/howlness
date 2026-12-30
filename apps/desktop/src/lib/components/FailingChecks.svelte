@@ -13,6 +13,8 @@ let { scopeId, prUrl, count, class: extra = '' }: { scopeId: string | null; prUr
 const target = $derived(prTargetFromUrl(prUrl));
 let open = $state(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Escape closes the panel and returns focus to the trigger; that focus must not open it again. */
+let dismissed = false;
 
 /** Hover opens after a short pause and closes after a short grace, so the pointer can cross into the panel. */
 function later(next: boolean, ms: number) {
@@ -20,6 +22,11 @@ function later(next: boolean, ms: number) {
   timer = setTimeout(() => (open = next), ms);
 }
 const stay = () => clearTimeout(timer);
+
+function focused() {
+  if (dismissed) { dismissed = false; return; }
+  later(true, 0);
+}
 
 function intoPanel(event: KeyboardEvent) {
   if (!open || (event.key !== 'ArrowDown' && event.key !== 'Enter')) return;
@@ -42,13 +49,21 @@ function rowKeys(event: KeyboardEvent) {
 }
 </script>
 
+<svelte:window onkeydowncapture={(event) => {
+  if (event.key === 'Escape' && open) {
+    clearTimeout(timer);
+    dismissed = true;
+    setTimeout(() => (dismissed = false), 0);
+  }
+}} />
+
 {#if target && scopeId}
-  <Popover bind:open label={`Failing checks of #${target.number}`} class="hl-fail-pop">
+  <Popover bind:open prefer="down" label={`Failing checks of #${target.number}`} class="hl-fail-pop">
     {#snippet trigger()}
       <button type="button" class={`hl-fail-trigger ${extra}`.trim()} aria-haspopup="menu" aria-expanded={open}
         onclick={() => { stay(); open = true; }}
         onmouseenter={() => later(true, 150)} onmouseleave={() => later(false, 200)}
-        onfocus={() => later(true, 0)} onblur={leaveFocus} onkeydown={intoPanel}>
+        onfocus={focused} onblur={leaveFocus} onkeydown={intoPanel}>
         <Icon name="circle-x" size={10} />{count} failing
       </button>
     {/snippet}

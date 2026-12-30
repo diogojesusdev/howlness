@@ -111,7 +111,7 @@ Inline expandable rows (a chevron beside a tree node or finding) are a different
 ```
 
 ## Popover
-Props: `open` (bindable), `align` (`start` \| `end`), `maxHeight`, **`label`** (the panel's accessible name), `class`, snippet `trigger({ open, toggle })` that draws the button, children = the panel. It floats above the page (nothing clips it) and closes on a click outside or Escape. `Button` and `IconButton` also have a borderless look: `quiet`, and `bare` for an icon that belongs to its row.
+Props: `open` (bindable), `align` (`start` \| `end`), `prefer` (`down` \| `up`: open on that side whenever it fits), `maxHeight`, **`label`** (the panel's accessible name), `class`, snippet `trigger({ open, toggle })` that draws the button, children = the panel. It floats above the page (nothing clips it) and closes on a click outside or Escape. `Button` and `IconButton` also have a borderless look: `quiet`, and `bare` for an icon that belongs to its row.
 ```svelte
 <Popover label="Session details" align="end">
   {#snippet trigger({ open, toggle })}<IconButton icon="info" label="Details" expanded={open} onclick={toggle} />{/snippet}

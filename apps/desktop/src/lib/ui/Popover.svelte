@@ -11,6 +11,7 @@ import { floating } from './floating';
 let {
   open = $bindable(false),
   align = 'start',
+  prefer,
   maxHeight = 420,
   label,
   class: extra = '',
@@ -20,6 +21,8 @@ let {
   open?: boolean;
   /** Which edge of the trigger the panel lines up with. */
   align?: 'start' | 'end';
+  /** Open below (or above) the trigger whenever it fits there. */
+  prefer?: 'down' | 'up';
   maxHeight?: number;
   /** Accessible name of the panel. */
   label: string;
@@ -59,7 +62,7 @@ function key(event: KeyboardEvent) {
 <span class="ws-pop-wrap" bind:this={wrap}>
   {@render trigger({ open, toggle })}
   {#if open}
-    <div class={`ws-pop ${extra}`.trim()} role="dialog" aria-label={label} bind:this={layer} use:floating={{ align, maxHeight }}>
+    <div class={`ws-pop ${extra}`.trim()} role="dialog" aria-label={label} bind:this={layer} use:floating={{ align, maxHeight, prefer }}>
       {@render children()}
     </div>
   {/if}

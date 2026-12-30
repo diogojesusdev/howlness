@@ -427,7 +427,7 @@ export class ChangePrs {
   prs = $state<ChangePrComments | null>(null);
   error = $state<string | null>(null);
   busy = $state<string | null>(null);
-  #scopeId = '';
+  #scopeId = $state('');
   #change: string | null = null;
 
   /** The workspace these pull requests belong to; empty until attached. */
