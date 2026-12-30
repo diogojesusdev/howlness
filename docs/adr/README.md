@@ -87,6 +87,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0086](0086-openspec-sessions-use-prepared-checks.md) | OpenSpec sessions run prepared check stages (a scope goes in `notes`) and suggest the next check as a typed step | Accepted (the merged "Code Review" check superseded by ADR-0090) | 2026-12-29 |
 | [0087](0087-change-master-tasks-are-normal-sessions-pinned-under-it.md) | A Change Master's non-stage tasks are normal emoji-and-title sessions, tagged with the change and pinned under it, never Runbook sessions | Accepted | 2026-12-29 |
 | [0090](0090-checks-run-in-parallel-with-one-report.md) | Code checks report only, run side by side as sub-agents of one Checks session (`run_checks`, also outside OpenSpec), add Code security, and hand one combined report to a persona session to fix | Accepted | 2026-12-29 |
+| [0102](0102-checks-run-outlive-the-mcp-request.md) | `run_checks` returns a run id at once and its checks outlive the MCP request; `check_run_status` reads progress and the final report | Accepted | 2026-12-30 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets
