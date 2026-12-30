@@ -295,6 +295,9 @@ Rules that follow from this:
 - **Never `git push` to `main` by hand, and never `--force`.** Only `land` moves `main`, and `worktree.mjs push`
   (on the user's request) publishes it. The app's own pre-push guard refuses force pushes and branch deletions
   (`docs/PLAN.md`).
+- **A fast-forward pull of `main` from `origin` is allowed when the user asks for it.** Run
+  `git pull --ff-only` in the primary checkout, only while it is clean; never force, reset or stash. It does not
+  replace `land` for your own work.
 - **A conflict is resolved in the worktree**, then `land` is run again. Do not resolve it by overwriting the
   other side.
 - **If a check fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that
