@@ -4,7 +4,7 @@ import { copilotSubagentName, invalidateAgents, listAgents } from './agents.js';
 import { setCopilotSubagentsDisabled } from './copilot/resources.js';
 import { listMcpServers, toggleMcpServer } from './mcp.js';
 import { isOptInBuiltin, setDisabled, setSkillPersistent } from './resource-state.js';
-import { invalidateSkills, listSkills } from './skills.js';
+import { allSkills, invalidateSkills, listSkills } from './skills.js';
 
 interface Row {
   id: string;
@@ -27,7 +27,7 @@ export function setSkillsPersistent(input: SkillPersistentRequest): SkillPersist
   if (typeof input.persistent !== 'boolean') throw new AssetError('Say whether to mark the skill persistent or not.');
   const ids = [...new Set(Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === 'string' && !!id.trim()) : [])];
   if (ids.length === 0) throw new AssetError('Pick at least one skill.');
-  const known = new Set(listSkills(input.cwd ?? '').filter((skill) => skill.origin === input.origin).map((skill) => skill.name));
+  const known = new Set(allSkills(input.cwd ?? '').filter((skill) => skill.origin === input.origin).map((skill) => skill.name));
   const found = ids.filter((id) => known.has(id));
   const changed = setSkillPersistent(input.origin, found, input.persistent);
   invalidateSkills();

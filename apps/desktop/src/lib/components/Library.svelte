@@ -46,6 +46,8 @@ export interface LibraryItem {
   persistent?: boolean;
   /** Listed by the Copilot CLI only: switched in Copilot's own settings, edited by its file path. */
   cli?: boolean;
+  /** A Copilot CLI skill howlness can read from a file, so it can be marked persistent (ADR-0100). */
+  persistable?: boolean;
   /** The Copilot group (`Plugin · x`, `Copilot built in`, ...) that picks its source tab. */
   group?: string;
   edit?: ResourceEditState;
@@ -434,7 +436,7 @@ async function install(overwrite = false): Promise<void> {
           {/snippet}
           {#snippet actions()}
             {#if loading === item.id}<Spinner size={12} />{/if}
-            {#if kind === 'skill' && !item.cli}
+            {#if kind === 'skill' && (!item.cli || item.persistable)}
               <IconButton bare icon="pin" label={persistentTip(item.name, !!item.persistent, 'everywhere')} active={item.persistent} pressed={!!item.persistent}
                 busy={working === item.id} data-testid={`persistent-${item.id}`} onclick={() => togglePersistent(item)} />
             {/if}

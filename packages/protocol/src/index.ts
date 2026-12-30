@@ -2181,6 +2181,16 @@ export interface CopilotCliResource {
   definedOff?: string;
   /** A skill file the user changed from howlness. */
   edit?: ResourceEditState;
+  /**
+   * A file-backed skill (plugin, personal) howlness can read, so it can be marked persistent. Absent for the CLI's
+   * built-in skills, which live inside the CLI package, and for a skill whose file cannot be read.
+   */
+  persistable?: true;
+  /** The persistent mark here: this workspace's own answer when the request names one, else the app-wide mark. */
+  persistent?: boolean;
+  /** Set when the request names a workspace: what every workspace say, and whether this one overrides it. */
+  persistentInherited?: boolean;
+  persistentOverride?: boolean;
 }
 
 /** `GET /api/copilot/cli-resources`: the Copilot CLI's own inventory. */

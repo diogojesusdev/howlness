@@ -68,6 +68,8 @@ const shownSkills = $derived.by<LibraryItem[]>(() => {
     path: row.detail,
     disabled: !row.enabled,
     cli: true,
+    persistable: row.persistable,
+    persistent: row.persistent,
     edit: row.edit,
   }))];
 });

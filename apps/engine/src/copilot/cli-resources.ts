@@ -5,8 +5,9 @@ import type {
   CopilotCliToggleResult,
 } from '@howlness/protocol';
 import { listMcpServers, toggleMcpServer } from '../mcp.js';
-import { setDisabled } from '../resource-state.js';
-import { invalidateSkills } from '../skills.js';
+import { scopePersistentOverride } from '../capability-scope.js';
+import { isSkillPersistent, setDisabled } from '../resource-state.js';
+import { allSkills, invalidateSkills, rememberCliSkills } from '../skills.js';
 import type { CopilotHost } from './host.js';
 
 /**
@@ -103,6 +104,23 @@ async function runList(host: CopilotHost, args: string[], cwd: string, parse: (t
   return parse(result.stdout);
 }
 
+/** Marks which of the CLI's skills can be persistent, and whether they are (for `scopeId`'s workspace when given). */
+export function withPersistentState(rows: CopilotCliResource[], cwd: string, scopeId: string | null): CopilotCliResource[] {
+  const readable = new Map(allSkills(cwd, scopeId).filter((skill) => skill.origin === 'copilot').map((skill) => [skill.name, skill]));
+  return rows.map((row) => {
+    const skill = readable.get(row.name);
+    if (!skill) return row;
+    const inherited = isSkillPersistent('copilot', row.name);
+    const override = scopePersistentOverride('copilot', row.name, scopeId);
+    return {
+      ...row,
+      persistable: true,
+      persistent: !!skill.persistent,
+      ...(scopeId ? { persistentInherited: inherited, persistentOverride: override !== null } : {}),
+    };
+  });
+}
+
 export async function listCopilotCli(host: CopilotHost, cwd: string): Promise<CopilotCliResources> {
   const hit = cache.get(cwd);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
@@ -117,6 +135,7 @@ export async function listCopilotCli(host: CopilotHost, cwd: string): Promise<Co
     skills: skills.status === 'fulfilled' ? skills.value : [],
     mcp: mcp.status === 'fulfilled' ? mcp.value : [],
   };
+  if (skills.status === 'fulfilled') rememberCliSkills(skills.value);
   if (!value.error) cache.set(cwd, { at: Date.now(), value });
   return value;
 }

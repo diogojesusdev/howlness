@@ -52,7 +52,7 @@ import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, lis
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotHome, copilotResourceStatus } from './copilot/resources.js';
 import { copilotAppInstalled, copyAppSessionState, folderOfAppSession, listAppFolders, readAppSession } from './copilot/app-sessions.js';
-import { invalidateCopilotCli, listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli } from './copilot/cli-resources.js';
+import { invalidateCopilotCli, listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli, withPersistentState } from './copilot/cli-resources.js';
 import { readCopilotFile, restoreCopilotFile, revertCopilotFile, saveCopilotFile, withEditState } from './copilot/edit-files.js';
 import { importFromCopilot } from './copilot/import.js';
 import { resourceOrigins, setSkillsPersistent, toggleResources } from './resource-toggle.js';
@@ -536,7 +536,8 @@ async function main(): Promise<void> {
     // Copilot backend: the CLI's own skills and MCP servers, switched through the CLI itself
     .get('/api/copilot/cli-resources', async ({ url }) => {
       const resources = await listCopilotCli(copilot, url.searchParams.get('cwd') ?? '');
-      return { ...resources, skills: withEditState(resources.skills) };
+      const scopeId = url.searchParams.get('scopeId');
+      return { ...resources, skills: withPersistentState(withEditState(resources.skills), url.searchParams.get('cwd') ?? '', scopeId) };
     })
     // A Copilot skill or agent file the editor opens by path (plugin and personal skills the CLI lists).
     .get('/api/edits/file', ({ url }) => readCopilotFile(url.searchParams.get('path') ?? ''))

@@ -78,6 +78,8 @@ let cliFor = '';
 $effect(() => {
   const path = scope?.path ?? '';
   void store.copilotCli;
+  // The persistent marks of the CLI's skills come with the list, so a change here reads it again.
+  void caps;
   if (!copilotBackend || !path) {
     cliInventory = null;
     return;
@@ -85,7 +87,7 @@ $effect(() => {
   let live = true;
   if (cliFor !== path) cliInventory = null;
   cliFor = path;
-  api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(path)}`).then(
+  api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(path)}&scopeId=${encodeURIComponent(scopeId)}`).then(
     (next) => { if (live) cliInventory = next; },
     (cause) => { if (live) cliInventory = { available: false, error: cause instanceof Error ? cause.message : String(cause), skills: [], mcp: [] }; },
   );
@@ -117,7 +119,7 @@ function cliRowsFor(id: Section): CopilotCliResource[] {
   if (!copilotBackend || !cliInventory) return [];
   const all = id === 'skills' ? cliInventory.skills : id === 'mcp' ? cliInventory.mcp : [];
   const off = offHere(id);
-  return all.filter((row) => (!changedOnly || off.has(row.name)) && matches(query, row.name, row.group, row.detail));
+  return all.filter((row) => (!changedOnly || off.has(row.name) || row.persistentOverride) && matches(query, row.name, row.group, row.detail));
 }
 
 function toolsKept(): ScopeCliCapabilityRow[] {
@@ -172,8 +174,11 @@ function overridesOf(id: Section): string[] {
   if (id === 'cli') return caps.cli.filter((tool) => tool.overrideMode).map((tool) => tool.id);
   const rows = id === 'skills' ? caps.skills : id === 'agents' ? caps.agents : id === 'hooks' ? caps.hooks : caps.mcp;
   const own = rows.filter((row) => changesHere(row) && !(copilotBackend && row.kind !== 'agent' && row.origin === 'copilot')).map((row) => row.id);
-  return [...new Set([...own, ...(copilotBackend ? offHere(id) : [])])];
+  return [...new Set([...own, ...(copilotBackend ? offHere(id) : []), ...(id === 'skills' ? cliPinnedHere() : [])])];
 }
+
+/** The Copilot CLI's skills whose persistent mark this workspace overrides. */
+const cliPinnedHere = (): string[] => (copilotBackend ? (cliInventory?.skills ?? []).filter((row) => row.persistentOverride).map((row) => row.name) : []);
 
 const overrideCount = $derived(SECTIONS.reduce((sum, entry) => sum + overridesOf(entry.id).length, 0));
 // Off by itself once nothing is changed here, since its button goes away with the last change.
@@ -186,7 +191,7 @@ async function resetSection(id: Section): Promise<void> {
   resetting = id;
   try {
     if (id === 'skills') {
-      const marked = (caps?.skills ?? []).filter((row) => row.persistentOverride).map((row) => row.id);
+      const marked = [...(caps?.skills ?? []).filter((row) => row.persistentOverride).map((row) => row.id), ...cliPinnedHere()];
       if (marked.length) await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: marked, value: null });
       const switched = ids.filter((name) => (caps?.skills ?? []).find((row) => row.id === name)?.override || offHere('skills').has(name));
       if (switched.length) await store.setScopeCapability(scopeId, { kind: 'skill', ids: switched, value: null });
@@ -201,6 +206,18 @@ async function resetSection(id: Section): Promise<void> {
 /** A Copilot CLI entry: off here, or back to the CLI's app-wide answer. It cannot be turned on where the CLI has it off. */
 async function setCliRow(name: string, value: 'off' | null): Promise<void> {
   await store.setScopeCapability(scopeId, { kind: section === 'skills' ? 'skill' : 'mcp', ids: [name], value });
+}
+
+/** The pin of a Copilot CLI skill: this workspace's own answer, or none when it says what every workspace say. */
+async function setCliPersistent(row: CopilotCliResource, next: boolean): Promise<void> {
+  const value = next === !!row.persistentInherited ? null : next ? 'on' : 'off';
+  await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: [row.name], value });
+}
+
+/** A Copilot CLI skill back to the CLI's answer and every workspace's pin. */
+async function resetCliRow(row: CopilotCliResource, here: boolean): Promise<void> {
+  if (row.persistentOverride) await store.setScopeCapability(scopeId, { kind: 'skill-persistent', ids: [row.name], value: null });
+  if (here) await setCliRow(row.name, null);
 }
 
 /**
@@ -304,14 +321,18 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
         {#each group.cli as row (row.name)}
           {@const here = off.has(row.name)}
           {@const on = row.enabled && !here}
-          <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!on} changed={here}>
+          <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!on} changed={here || !!row.persistentOverride}>
             {#snippet badges()}
-              {#if here}<span class="ri-badge edited" title="The Copilot CLI has it on">changed here</span>{:else if !row.enabled}<span class="ri-badge warn" title="Off in the Copilot CLI, for every workspace">off app-wide</span>{/if}
+              {#if here || row.persistentOverride}<span class="ri-badge edited" title={here ? 'The Copilot CLI has it on' : `Every workspace: ${row.persistentInherited ? 'persistent' : 'not persistent'}`}>changed here</span>{:else if !row.enabled}<span class="ri-badge warn" title="Off in the Copilot CLI, for every workspace">off app-wide</span>{/if}
             {/snippet}
             {#snippet actions()}
               <span class="caps-slot">
-                {#if here}<IconButton action="undo" size="sm" label="Follow the Copilot CLI again (on)" onclick={() => void setCliRow(row.name, null)} />{/if}
+                {#if here || row.persistentOverride}<IconButton action="undo" size="sm" label="Follow the Copilot CLI and every workspace again" onclick={() => void resetCliRow(row, here)} />{/if}
               </span>
+              {#if section === 'skills' && row.persistable}
+                <IconButton bare icon="pin" label={persistentTip(row.name, !!row.persistent, 'here')} active={row.persistent} pressed={!!row.persistent}
+                  data-testid={`cap-persistent-${row.name}`} onclick={() => void setCliPersistent(row, !row.persistent)} />
+              {/if}
               <Switch checked={on} label={`${row.name} in this workspace`} data-testid={`cap-cli-${section}-${row.name}`} disabled={!row.enabled}
                 title={!row.enabled ? 'Off in the Copilot CLI: switch it on for every workspace first' : on ? 'On: sessions here can use it' : section === 'mcp' ? 'Off: its tools are refused in this workspace' : 'Off: sessions here are told not to use it'}
                 onchange={(next) => void setCliRow(row.name, next ? null : 'off')} />

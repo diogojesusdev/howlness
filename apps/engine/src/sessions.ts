@@ -87,7 +87,7 @@ import { trimExtension } from './pi/trim.js';
 import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
-import { disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, recentSkillNames, restoredSkillPrompt, skillHashes, skillPaths, skillRead } from './skills.js';
+import { allSkills, disabledSkillFiles, forceSkillPrompt, listSkills, persistentSkillNames, persistentSkillPrompt, recentSkillNames, restoredSkillPrompt, skillHashes, skillPaths, skillRead } from './skills.js';
 import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
 import { builtinCheckList, builtinCheckSpecs, executeCheckRun, gitProvenance, initialEntries, parseRunChecksInput, type CheckProvider, type CheckRunItem, type CheckRunPlan } from './checks/index.js';
 import { checkWorktreeBase } from './approach-worktrees.js';
@@ -9014,7 +9014,7 @@ export class SessionHost {
    */
   #pinSkill(record: SessionRecord, rawName: string, persistent: boolean): string {
     const name = String(rawName ?? '').trim();
-    const available = listSkills(record.cwd, record.scopeId);
+    const available = allSkills(record.cwd, record.scopeId);
     const skill = available.find((entry) => entry.name === name);
     if (!skill) {
       const names = available.filter((entry) => !entry.disabled).map((entry) => entry.name);

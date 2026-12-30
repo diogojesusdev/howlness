@@ -3,9 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
-import { disabledSkillFiles, forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, readSkill, restoreSkill, revertSkill, saveSkill, skillPaths, skillRead } from '../src/skills.js';
-import { setScopeCapability } from '../src/capability-scope.js';
+import { allSkills, disabledSkillFiles, forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, persistentSkillNames, persistentSkillPrompt, readSkill, rememberCliSkills, restoreSkill, revertSkill, saveSkill, skillPaths, skillRead } from '../src/skills.js';
+import { setScopeCapability, setScopeSkillPersistent } from '../src/capability-scope.js';
 import { setDisabled } from '../src/resource-state.js';
+import { withPersistentState } from '../src/copilot/cli-resources.js';
+import { setSkillsPersistent } from '../src/resource-toggle.js';
 
 let root = '';
 let cwd = '';
@@ -248,6 +250,72 @@ describe('skill reads', () => {
     expect(skillRead(cwd, 'bash', { path: '.github/skills/release-notes/SKILL.md' })).toBeNull();
     expect(skillRead(cwd, 'read', {})).toBeNull();
     expect(skillRead(cwd, 'read', null)).toBeNull();
+  });
+});
+
+/**
+ * ADR-0099: the Copilot CLI's file-backed skills (plugins) become readable, persistent and restorable, taken only from
+ * what `copilot skill list` reported.
+ */
+describe('Copilot CLI skills', () => {
+  const row = (name: string, detail: string | null, extra: Partial<{ source: string; enabled: boolean }> = {}) =>
+    ({ name, detail, group: 'Plugin · pv', source: 'plugin', enabled: true, ...extra });
+
+  afterEach(() => rememberCliSkills([]));
+
+  it('lists nothing before the CLI has been read, and a plugin skill after it', () => {
+    const dir = path.join(root, 'copilot', 'plugins', 'pv', 'skills', 'backlog');
+    write(path.join(dir, 'SKILL.md'), skill('backlog'));
+    expect(allSkills(cwd).some((entry) => entry.name === 'backlog')).toBe(false);
+    rememberCliSkills([row('backlog', dir)]);
+    const found = allSkills(cwd).find((entry) => entry.name === 'backlog');
+    expect(found).toMatchObject({ origin: 'copilot', editable: false });
+    expect(listSkills(cwd).some((entry) => entry.name === 'backlog')).toBe(false);
+  });
+
+  it('keeps built-ins, missing files and a file whose own name differs out', () => {
+    const own = path.join(root, 'copilot', 'plugins', 'pv', 'skills', 'other');
+    write(path.join(own, 'SKILL.md'), skill('renamed'));
+    const shipped = path.join(root, 'pkg', 'skills', 'shipped');
+    write(path.join(shipped, 'SKILL.md'), skill('shipped'));
+    rememberCliSkills([row('other', own), row('gone', path.join(root, 'nope')), row('shipped', shipped, { source: 'builtin' })]);
+    expect(allSkills(cwd).filter((entry) => ['other', 'gone', 'shipped'].includes(entry.name))).toEqual([]);
+  });
+
+  it('follows the CLI switch, the workspace switch and the persistent marks', () => {
+    const dir = path.join(root, 'copilot', 'plugins', 'pv', 'skills', 'backlog');
+    write(path.join(dir, 'SKILL.md'), skill('backlog'));
+    rememberCliSkills([row('backlog', dir)]);
+    const get = (scope?: string) => allSkills(cwd, scope).find((entry) => entry.name === 'backlog')!;
+    expect(get().persistent).toBeUndefined();
+    setSkillsPersistent({ ids: ['backlog'], origin: 'copilot', persistent: true, cwd });
+    expect(get().persistent).toBe(true);
+    expect(persistentSkillNames(cwd, null, { uses: [{ name: 'backlog' }] })).toEqual(['backlog']);
+    expect(persistentSkillNames(cwd, null, { uses: [{ name: 'backlog' }], unpinned: ['backlog'] })).toEqual([]);
+    expect(persistentSkillPrompt(cwd, ['backlog'])).toContain('Do the thing.');
+    expect(withPersistentState([{ name: 'backlog', source: 'plugin', group: 'Plugin · pv', detail: dir, enabled: true }], cwd, 'ws-a')[0])
+      .toMatchObject({ persistable: true, persistent: true, persistentInherited: true, persistentOverride: false });
+    setScopeSkillPersistent('ws-a', 'copilot', 'backlog', 'off');
+    expect(get('ws-a').persistent).toBeUndefined();
+    expect(get('ws-b').persistent).toBe(true);
+    setScopeCapability('ws-a', 'skill', 'copilot', 'backlog', 'off');
+    expect(get('ws-a').disabled).toBe(true);
+    expect(persistentSkillNames(cwd, 'ws-a', { pinned: ['backlog'] })).toEqual([]);
+    rememberCliSkills([row('backlog', dir, { enabled: false })]);
+    expect(get('ws-b').disabled).toBe(true);
+  });
+
+  it('recognises the CLI skill tool and a SKILL.md view of a plugin skill', () => {
+    const dir = path.join(root, 'copilot', 'plugins', 'pv', 'skills', 'backlog');
+    write(path.join(dir, 'SKILL.md'), skill('backlog'));
+    rememberCliSkills([row('backlog', dir)]);
+    expect(skillRead(cwd, 'skill', { skill: 'backlog' })).toEqual({ name: 'backlog', path: path.join(dir, 'SKILL.md') });
+    expect(skillRead(cwd, 'view', { path: path.join(dir, 'SKILL.md') })?.name).toBe('backlog');
+    expect(skillRead(cwd, 'skill', { skill: 'unknown' })).toBeNull();
+  });
+
+  it('refuses to mark a skill the CLI did not list', () => {
+    expect(setSkillsPersistent({ ids: ['ghost'], origin: 'copilot', persistent: true, cwd })).toEqual({ changed: [], skipped: ['ghost'] });
   });
 });
 

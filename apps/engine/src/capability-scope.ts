@@ -149,6 +149,11 @@ export function skillPersistent(origin: AssetOrigin, id: string, scopeId?: strin
   return override ? override === 'on' : isSkillPersistent(origin, id);
 }
 
+/** The skills (`origin:id`) this workspace has a persistent mark for. */
+export function scopePersistentKeys(scopeId: string): string[] {
+  return Object.keys(scopeOverrides(scopeId)?.persistentSkills ?? {});
+}
+
 /** Sets or drops (`null`) one skill's persistent mark in one workspace. Returns whether anything changed. */
 export function setScopeSkillPersistent(scopeId: string, origin: AssetOrigin, id: string, value: ScopeCapabilityValue | null): boolean {
   const overrides = scopeOverrides(scopeId) ?? emptyOverrides();

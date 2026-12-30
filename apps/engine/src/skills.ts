@@ -8,7 +8,7 @@ import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './built
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
 import { findRoot } from './features/openspec/detect.js';
-import { resourceOn, skillPersistent } from './capability-scope.js';
+import { resourceOn, scopeCopilotOff, skillPersistent } from './capability-scope.js';
 import { copilotSkillRoot } from './copilot/resources.js';
 import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
@@ -188,6 +188,60 @@ export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
   return sorted;
 }
 
+interface CliSkillEntry {
+  name: string;
+  detail: string | null;
+  group: string;
+  enabled: boolean;
+}
+
+/**
+ * The file-backed skills the Copilot CLI itself listed last (plugins, personal): the only way a skill of the CLI becomes
+ * persistent (ADR-0100). The paths come from `copilot skill list`, never from a request, and a skill the CLI ships
+ * inside its own package (`builtin`) is not kept.
+ */
+let cliSkillEntries: CliSkillEntry[] | null = null;
+
+export function rememberCliSkills(rows: Array<CliSkillEntry & { source: string }>): void {
+  cliSkillEntries = rows.filter((row) => row.source !== 'builtin' && row.detail).map(({ name, detail, group, enabled }) => ({ name, detail, group, enabled }));
+  skillCaches.clear();
+}
+
+/** Whether the Copilot CLI's list has been read since this engine started. */
+export const cliSkillsKnown = (): boolean => cliSkillEntries !== null;
+
+/** The SKILL.md of a CLI row: its folder or the file itself, and only a file that really is one. */
+function cliSkillFile(detail: string): string | null {
+  const file = path.basename(detail).toLowerCase() === 'skill.md' ? detail : path.join(detail, 'SKILL.md');
+  return path.basename(file) === 'SKILL.md' && fs.existsSync(file) ? file : null;
+}
+
+/**
+ * The CLI's file-backed skills howlness does not scan itself, as skills it can read, pin and restore. Switched off when
+ * the CLI has it off or this workspace does. A file whose own name differs from the CLI's row is not trusted.
+ */
+export function cliSkills(scopeId?: string | null, listed: ReadonlySet<string> = new Set()): SkillInfo[] {
+  const off = new Set(scopeCopilotOff('skill', scopeId).map((name) => name.toLowerCase()));
+  const out: SkillInfo[] = [];
+  for (const entry of cliSkillEntries ?? []) {
+    if (listed.has(entry.name)) continue;
+    const file = entry.detail ? cliSkillFile(entry.detail) : null;
+    const skill = file ? readSkillFile(file, 'copilot', entry.group, entry.name) : null;
+    if (!skill || skill.name !== entry.name) continue;
+    skill.editable = false;
+    if (!entry.enabled || off.has(entry.name.toLowerCase())) skill.disabled = true;
+    if (skillPersistent('copilot', skill.name, scopeId)) skill.persistent = true;
+    out.push(skill);
+  }
+  return out;
+}
+
+/** Every skill a session can read or pin: what howlness lists, plus the Copilot CLI's own file-backed ones. */
+export function allSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
+  const own = listSkills(cwd, scopeId);
+  return [...own, ...cliSkills(scopeId, new Set(own.map((skill) => skill.name)))];
+}
+
 /** Kept for callers that only need names and descriptions (session digest, tools). */
 export function scanSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
   return listSkills(cwd, scopeId);
@@ -213,7 +267,7 @@ function skillBlock(skill: SkillInfo, attributes = ''): string | null {
  */
 export function forceSkillPrompt(cwd: string, names: string[], scopeId?: string | null): string {
   if (names.length === 0) return '';
-  const available = listSkills(cwd, scopeId);
+  const available = allSkills(cwd, scopeId);
   const blocks: string[] = [];
   for (const name of names) {
     const skill = available.find((entry) => entry.name === name);
@@ -234,7 +288,7 @@ export function persistentSkillNames(
   scopeId: string | null | undefined,
   session: { pinned?: string[]; unpinned?: string[]; uses?: Array<{ name: string }>; picked?: string[] },
 ): string[] {
-  const available = listSkills(cwd, scopeId);
+  const available = allSkills(cwd, scopeId);
   const picked = new Set(session.picked ?? []);
   const unpinned = new Set(session.unpinned ?? []);
   const names = new Set(session.pinned ?? []);
@@ -249,7 +303,7 @@ export function persistentSkillNames(
  * compaction or a fresh context never costs the agent a rule it was following. Empty when there are none.
  */
 export function persistentSkillPrompt(cwd: string, names: string[], scopeId?: string | null): string {
-  const available = listSkills(cwd, scopeId);
+  const available = allSkills(cwd, scopeId);
   const blocks = names.flatMap((name) => {
     const skill = available.find((entry) => entry.name === name);
     const block = skill && !skill.disabled ? skillBlock(skill, ' persistent="true"') : null;
@@ -267,7 +321,7 @@ export const RESTORED_SKILLS_MAX = 24_000;
  * a rule is not lost because nobody marked it persistent. Latest first, as many as fit; the recap names the others.
  */
 export function recentSkillNames(cwd: string, scopeId: string | null | undefined, uses: Array<{ name: string; how?: string }> | undefined, exclude: string[]): string[] {
-  const available = listSkills(cwd, scopeId);
+  const available = allSkills(cwd, scopeId);
   const skip = new Set(exclude);
   const names: string[] = [];
   let left = RESTORED_SKILLS_MAX;
@@ -306,7 +360,7 @@ export function skillRead(cwd: string, toolName: string, args: unknown): { name:
   const input = args as { path?: unknown; file_path?: unknown; skill?: unknown; name?: unknown } | null;
   if (toolName === 'skill') {
     const wanted = typeof input?.skill === 'string' ? input.skill.trim() : typeof input?.name === 'string' ? input.name.trim() : '';
-    const known = wanted ? listSkills(cwd).find((skill) => skill.name === wanted) : undefined;
+    const known = wanted ? allSkills(cwd).find((skill) => skill.name === wanted) : undefined;
     return known ? { name: known.name, path: known.path } : null;
   }
   if (toolName !== 'read' && toolName !== 'cat' && toolName !== 'view') return null;
@@ -315,7 +369,7 @@ export function skillRead(cwd: string, toolName: string, args: unknown): { name:
   const file = path.resolve(cwd, raw);
   let name = path.basename(path.dirname(file));
   try {
-    const known = listSkills(cwd).find((skill) => path.resolve(skill.path) === file);
+    const known = allSkills(cwd).find((skill) => path.resolve(skill.path) === file);
     if (known) name = known.name;
   } catch {
     // The folder can be gone: the directory name is still the best name we have.

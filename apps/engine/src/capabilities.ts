@@ -33,6 +33,7 @@ import {
   scopeCliMode,
   scopeCopilotOff,
   scopeOverrideValue,
+  scopePersistentKeys,
   scopePersistentOverride,
   setScopeCapability,
   setScopeCliMode,
@@ -43,7 +44,7 @@ import { findBinary, lastDetectedTools } from './cli-tools-detect.js';
 import { findRoot } from './features/openspec/detect.js';
 import { listMcpServers, trustMcpServer } from './mcp.js';
 import { isSkillPersistent } from './resource-state.js';
-import { invalidateSkills, listSkills } from './skills.js';
+import { allSkills, cliSkillsKnown, invalidateSkills, listSkills } from './skills.js';
 
 /**
  * What a session can lean on and whether it is on: the skills, MCP servers, agents and CLI tools the user switches in
@@ -474,14 +475,16 @@ export function applyScopeCapability(input: {
   }
   if (request.kind === 'skill-persistent') {
     if (value !== null && value !== 'on' && value !== 'off') throw new AssetError('Say whether to mark it persistent or not.');
-    const skills = new Map(listSkills(scopePath).map((skill) => [skill.name, skill.origin]));
+    const skills = new Map(allSkills(scopePath, scopeId).map((skill) => [skill.name, skill.origin]));
     for (const id of ids) {
       const origin = skills.get(id);
       if (!origin) skipped.push(id);
       else if (setScopeSkillPersistent(scopeId, origin, id, value)) changed.push(id);
     }
     invalidateSkills();
-    pruneScopeOverrides(scopeId, { persistentSkills: new Set(listSkills(scopePath).map((skill) => overrideKey(skill.origin, skill.name))) });
+    // Until the Copilot CLI's list has been read, a mark on one of its skills cannot be told from a deleted skill's: kept.
+    const keep = cliSkillsKnown() ? [] : scopePersistentKeys(scopeId).filter((key) => key.startsWith('copilot:'));
+    pruneScopeOverrides(scopeId, { persistentSkills: new Set([...allSkills(scopePath, scopeId).map((skill) => overrideKey(skill.origin, skill.name)), ...keep]) });
     return { changed, skipped };
   }
   if (request.kind !== 'skill' && request.kind !== 'agent' && request.kind !== 'mcp') throw new AssetError('Unknown resource kind.');
