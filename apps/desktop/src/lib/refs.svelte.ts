@@ -1,10 +1,13 @@
 import type { JiraRefInfo, PrRefInfo, TaskRefInfo } from '@howlness/protocol';
 import { api } from './api';
 import type { InternalTarget } from './internalLinks';
+import type { PrCheck } from './prChecks';
 
 export type Lookup<T> = { status: 'loading' } | { status: 'ok'; data: T; at: number } | { status: 'error'; message: string; at: number };
 
 const FRESH_MS = 60_000;
+/** CI changes by the minute: a re-run that passes must not keep showing as failing for long. */
+const CHECKS_FRESH_MS = 20_000;
 
 type PrTarget = Extract<InternalTarget, { kind: 'pr' }>;
 
@@ -16,6 +19,7 @@ class RefLookups {
   private prs = $state<Record<string, Lookup<PrRefInfo>>>({});
   private tasks = $state<Record<string, Lookup<TaskRefInfo>>>({});
   private issues = $state<Record<string, Lookup<JiraRefInfo>>>({});
+  private checks = $state<Record<string, Lookup<PrCheck[]>>>({});
   private inflight = new Map<string, Promise<unknown>>();
 
   private once<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -44,6 +48,30 @@ class RefLookups {
 
   loadPr(scopeId: string, target: PrTarget): Promise<PrRefInfo | null> {
     return this.once(`pr:${this.prKey(target)}`, () => this.fetchPr(scopeId, target));
+  }
+
+  prChecks(target: PrTarget): Lookup<PrCheck[]> | undefined {
+    return this.checks[this.prKey(target)];
+  }
+
+  /** Every check of a pull request with its link, asked when a "N failing" is hovered; kept for a short while like CI. */
+  loadPrChecks(scopeId: string, target: PrTarget): Promise<PrCheck[] | null> {
+    return this.once(`checks:${this.prKey(target)}`, async () => {
+      const key = this.prKey(target);
+      const current = this.checks[key];
+      if (current?.status === 'ok' && Date.now() - current.at < CHECKS_FRESH_MS) return current.data;
+      if (!current || current.status === 'error') this.checks[key] = { status: 'loading' };
+      const params = new URLSearchParams({ repo: target.repo, number: String(target.number) });
+      if (target.host) params.set('host', target.host);
+      try {
+        const { checks } = await api.get<{ checks: PrCheck[] }>(`/api/scopes/${encodeURIComponent(scopeId)}/refs/pr/checks?${params}`);
+        this.checks[key] = { status: 'ok', data: checks, at: Date.now() };
+        return checks;
+      } catch (error) {
+        this.checks[key] = { status: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() };
+        return null;
+      }
+    });
   }
 
   loadJira(key: string): Promise<JiraRefInfo | null> {

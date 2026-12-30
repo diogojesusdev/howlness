@@ -2,6 +2,7 @@
 import Button from '../ui/Button.svelte';
 import type { ChangePrCommentsEntry, PullRequest } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
+import FailingChecks from '../components/FailingChecks.svelte';
 import type { ChangePrs } from './codeState.svelte';
 import { prAttention } from './repoGroups';
 import PrCommentsModal from './PrCommentsModal.svelte';
@@ -46,9 +47,7 @@ const code = $derived(entry ? (file: string, from: number, to: number) => prs.co
       </button>
     {/if}
     {#if attention.failing > 0}
-      <span class="os-pr-flag err" title="Checks failing on the pull request (details in the Source control tab or on GitHub)">
-        <Icon name="circle-x" size={10} />{attention.failing} failing
-      </span>
+      <FailingChecks class="os-pr-flag err" scopeId={prs.scopeId || null} prUrl={pr?.url} count={attention.failing} />
     {/if}
     {#if attention.changesRequested}
       <span class="os-pr-flag warn" title="A reviewer requested changes">changes requested</span>

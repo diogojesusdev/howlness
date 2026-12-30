@@ -12,6 +12,7 @@ import Loading from '../ui/Loading.svelte';
   import { codeFileUrl } from '../codeFiles';
   import { sessionCardFacts } from '../sessionCard';
   import FileSnippet from './FileSnippet.svelte';
+  import FailingCheckList from './FailingCheckList.svelte';
   import Markdown from './Markdown.svelte';
   import { openInternal } from '../openInternal';
   import { refs } from '../refs.svelte';
@@ -289,6 +290,9 @@ import Loading from '../ui/Loading.svelte';
           {#if pr.data.review === 'approved'}<span class="ok"><Icon name="check" size={11} />approved</span>{/if}
           {#if pr.data.review === 'changes_requested'}<span class="bad"><Icon name="circle-alert" size={11} />changes requested</span>{/if}
         </div>
+        {#if pr.data.checks?.failing && store.scopeId}
+          <FailingCheckList scopeId={store.scopeId} target={{ kind: 'pr', host: pr.data.host, repo: pr.data.repo, number: pr.data.number }} label={`Failing checks of #${pr.data.number}`} />
+        {/if}
       {:else}
         {#if card.data.refTitle}<p class="hl-refcard-text">{card.data.refTitle}</p>{/if}<p class="hl-refcard-note">Could not read this pull request: {pr.message}</p>
       {/if}

@@ -430,6 +430,11 @@ export class ChangePrs {
   #scopeId = '';
   #change: string | null = null;
 
+  /** The workspace these pull requests belong to; empty until attached. */
+  get scopeId(): string {
+    return this.#scopeId;
+  }
+
   attach(scopeId: string, change: string): () => void {
     this.#scopeId = scopeId;
     this.#change = change;

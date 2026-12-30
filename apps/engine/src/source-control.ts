@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, ReviewPrDetails, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { checkoutBranches, discardChanges, fetchOriginThrottled, fileDiff, headBranchSync, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
@@ -449,29 +449,52 @@ export function prCommentsService(deps: { hosts: Pick<GitHubHosts, 'prFor'>; ses
   };
 }
 
+/**
+ * The pull request a hover asks about (`repo`, `number`, optional `host`), and the hosts to try: the given one, or the
+ * scope's own host first, then every host `gh` is signed in to.
+ */
+async function prRefQuery(deps: SourceControlDeps, scopeId: string, url: URL): Promise<{ repo: string; number: number; candidates: Set<string> }> {
+  const scope = scopeOf(deps, scopeId);
+  const repo = (url.searchParams.get('repo') ?? '').trim();
+  const number = Number(url.searchParams.get('number'));
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isInteger(number) || number <= 0) throw new HttpError(400, 'Needs repo (owner/name) and number.');
+  const given = (url.searchParams.get('host') ?? '').trim();
+  const candidates = new Set<string>();
+  if (given) {
+    candidates.add(given);
+  } else {
+    const own = scope.host ?? (await remoteRepoCached(scope.path))?.host;
+    if (own) candidates.add(own);
+    for (const host of deps.hosts.available().hosts) candidates.add(host);
+    if (candidates.size === 0) candidates.add('github.com');
+  }
+  return { repo, number, candidates };
+}
+
 export function registerSourceControl(server: ApiServer, deps: SourceControlDeps): void {
   server
     // The hover card of a PR chip. A chip without a host (`howlness:pr/owner/repo/21`) is looked up on the scope's own
     // host first, then on every host `gh` is signed in to.
     .get('/api/scopes/:id/refs/pr', async ({ params, url }): Promise<PrRefInfo> => {
-      const scope = scopeOf(deps, params.id);
-      const repo = (url.searchParams.get('repo') ?? '').trim();
-      const number = Number(url.searchParams.get('number'));
-      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isInteger(number) || number <= 0) throw new HttpError(400, 'Needs repo (owner/name) and number.');
-      const given = (url.searchParams.get('host') ?? '').trim();
-      const candidates = new Set<string>();
-      if (given) {
-        candidates.add(given);
-      } else {
-        const own = scope.host ?? (await remoteRepoCached(scope.path))?.host;
-        if (own) candidates.add(own);
-        for (const host of deps.hosts.available().hosts) candidates.add(host);
-        if (candidates.size === 0) candidates.add('github.com');
-      }
+      const { repo, number, candidates } = await prRefQuery(deps, params.id, url);
       let failure = 'not found';
       for (const host of candidates) {
         try {
           return await deps.hosts.prInfo(host, repo, number);
+        } catch (error) {
+          failure = error instanceof Error ? error.message.split('\n')[0]! : String(error);
+        }
+      }
+      throw new HttpError(404, `${repo}#${number}: ${failure}`);
+    })
+    // Every check of one pull request with its own GitHub page, for the "N failing" popover: the PR list only counts them.
+    .get('/api/scopes/:id/refs/pr/checks', async ({ params, url }): Promise<{ checks: ReviewPrDetails['checks'] }> => {
+      const { repo, number, candidates } = await prRefQuery(deps, params.id, url);
+      let failure = 'not found';
+      for (const host of candidates) {
+        try {
+          const checks = await deps.hosts.prChecks(host, repo, number);
+          return { checks: checks.map(({ name, state, url: link }) => ({ name, state, ...(link ? { url: link } : {}) })) };
         } catch (error) {
           failure = error instanceof Error ? error.message.split('\n')[0]! : String(error);
         }
