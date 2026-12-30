@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionSummary, TimelineItem } from '@howlness/protocol';
-import { childReport, CoordinatorReports } from '../src/coordination.js';
+import { childReport, CoordinatorReports, failureWatchCounts } from '../src/coordination.js';
 
 const NOW = '2026-12-12T00:00:00.000Z';
 const summary = (over: Partial<SessionSummary> = {}): SessionSummary => ({
@@ -115,5 +115,50 @@ describe('failure reports', () => {
   it('words the interruption as the app stopping, not the user', () => {
     const text = childReport({ child: summary({ title: 'Fix', id: 'c' }), reason: 'interrupted', last: '' });
     expect(text).toContain('was interrupted: the app stopped while it was working');
+  });
+});
+
+describe('standing failure watches across workspaces', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const home = (scopeId: string, workspace: string | null = null) => ({ scopeId, workspace });
+  const homes: Record<string, ReturnType<typeof home>> = {
+    mine: home('howlness'),
+    sibling: home('howlness'),
+    member: home('repo-a', 'ws'),
+    workspaceLead: home('ws', 'ws'),
+    unrelated: home('specs'),
+  };
+  // What the engine saves on the watched session: who watches, and which of them asked for it.
+  const saved = { watchedBy: ['mine', 'workspaceLead', 'unrelated'], watchedAsked: [] as string[] };
+
+  const interruptedFor = async (child: string, watched = saved) => {
+    const sent: string[] = [];
+    const reports = new CoordinatorReports({
+      record: (id) => ({ id, scopeId: 'x', kind: 'workspace-master' }),
+      summary: (id) => summary({ id, title: `T ${id}` }),
+      items: () => [] as TimelineItem[],
+      send: async (to) => { sent.push(to); },
+      delayMs: 5,
+      failureWatchers: () => watched.watchedBy.filter((lead) => failureWatchCounts(homes[lead]!, homes[child]!, watched.watchedAsked.includes(lead))),
+    });
+    reports.interrupted(child);
+    await vi.advanceTimersByTimeAsync(50);
+    return sent;
+  };
+
+  it('does not wake a Workspace Master of an unrelated workspace after a restart, but keeps its own workspace', async () => {
+    expect(await interruptedFor('sibling')).toEqual(['mine']);
+    expect(await interruptedFor('member', { ...saved, watchedBy: ['workspaceLead', 'unrelated'] })).toEqual(['workspaceLead']);
+  });
+
+  it('keeps a watch the lead asked for, in any scope', async () => {
+    expect(await interruptedFor('sibling', { ...saved, watchedAsked: ['unrelated'] })).toEqual(['mine', 'unrelated']);
+  });
+
+  it('counts a multi-repo workspace and its member repos as one home', () => {
+    expect(failureWatchCounts(homes.workspaceLead!, homes.member!, false)).toBe(true);
+    expect(failureWatchCounts(homes.unrelated!, homes.member!, false)).toBe(false);
   });
 });

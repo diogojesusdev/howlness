@@ -132,6 +132,7 @@ import {
   lastAssistantText,
   LeadLocks,
   LEAD_KEPT,
+  failureWatchCounts,
   leadRole,
   messageRefusal,
   notificationRule,
@@ -308,6 +309,8 @@ export interface SessionRecord {
   launchedBy?: string | null;
   /** Leads (Workspace Master, Change Master) that hear every failure of this session; set by watch_session, notify_me and message_session. */
   watchedBy?: string[] | null;
+  /** The part of `watchedBy` that asked for it (watch_session, notify_me); the rest is the implicit watch of a plain message_session, which counts only inside the lead's own workspace. */
+  watchedAsked?: string[] | null;
   /** How often a lead recovered this session (retry_session, resume_session) since the user last wrote to it. */
   recoveries?: number | null;
   /**
@@ -1060,7 +1063,14 @@ export class SessionHost {
         const child = this.#records.get(childId);
         await this.#receiveSessionMessage(id, text, 'app', child ? this.#senderOf(child) : { sessionId: childId, title: 'Removed session' });
       },
-      failureWatchers: (id) => (this.#records.get(id)?.watchedBy ?? []).filter((lead) => !!this.#records.get(lead)),
+      failureWatchers: (id) => {
+        const child = this.#records.get(id);
+        if (!child) return [];
+        return (child.watchedBy ?? []).filter((leadId) => {
+          const lead = this.#records.get(leadId);
+          return !!lead && failureWatchCounts(this.#homeOf(lead), this.#homeOf(child), (child.watchedAsked ?? []).includes(leadId));
+        });
+      },
       failureExtra: (id, leadId, reason) => {
         const record = this.#records.get(id);
         if (!record) return '';
@@ -4921,15 +4931,31 @@ export class SessionHost {
       + 'Its result arrives as your next message; if it fails again you hear that too. Do not retry again before then.';
   }
 
-  /** `lead` hears every failure of `targetId`, whatever turn it is, until it unwatches. */
-  #watchFailures(lead: SessionRecord, targetId: string): void {
+  /**
+   * `lead` hears every failure of `targetId`, whatever turn it is, until it unwatches. `asked` is a watch the lead
+   * asked for (watch_session, notify_me): it counts in any scope. The implicit one of a plain message_session is
+   * only kept for a session of the lead's own workspace.
+   */
+  #watchFailures(lead: SessionRecord, targetId: string, asked: boolean): void {
     if (!leadRole(lead)) return;
     const target = this.#records.get(targetId);
     if (!target || target.id === lead.id) return;
+    if (!failureWatchCounts(this.#homeOf(lead), this.#homeOf(target), asked)) return;
+    let changed = false;
     if (!(target.watchedBy ?? []).includes(lead.id)) {
       target.watchedBy = [...(target.watchedBy ?? []), lead.id];
-      this.#save();
+      changed = true;
     }
+    if (asked && !(target.watchedAsked ?? []).includes(lead.id)) {
+      target.watchedAsked = [...(target.watchedAsked ?? []), lead.id];
+      changed = true;
+    }
+    if (changed) this.#save();
+  }
+
+  /** The repo, folder or multi-repo workspace a session belongs to, for the scope rules of coordination.ts. */
+  #homeOf(record: SessionRecord): { scopeId: string; workspace: string | null } {
+    return { scopeId: record.scopeId, workspace: workspaceOf(this.#scopes, record.scopeId)?.id ?? null };
   }
 
   removeTimelineItem(sessionId: string, itemId: string): boolean {
@@ -9073,7 +9099,7 @@ export class SessionHost {
       const forwarded = this.#forwardAttachments(record, text, target.scopeId, notes);
       const delivery = await this.#receiveSessionMessage(sessionId, forwarded.text, record.kind === 'workspace-master' ? 'workspace-master' : 'session',
         this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined, ...(forwarded.attachments.length ? { attachments: forwarded.attachments } : {}) });
-      if (subscribe) this.#watchFailures(record, sessionId);
+      if (subscribe) this.#watchFailures(record, sessionId, notifyMe);
       target.messagedBy = record.id;
       target.messagedAt = nowIso();
       this.#save();
@@ -9225,7 +9251,7 @@ export class SessionHost {
           if (emoji && firstEmoji(emoji)) this.setEmoji(created.record.id, emoji);
           // Workspace Masters hear every turn of what they launched; others ask for the first one.
           if (notifyMe && record.kind !== 'workspace-master') this.#reports.asked(created.record.id, record.id);
-          if (notifyMe) this.#watchFailures(record, created.record.id);
+          if (notifyMe) this.#watchFailures(record, created.record.id, true);
           this.#markWork(record.id, 'started');
           return created.record.id;
         },
@@ -9295,7 +9321,7 @@ export class SessionHost {
           if (target.id === record.id) throw new Error('that is this session');
           if (target.archivedAt) throw new Error('that session is archived');
           this.#reports.asked(target.id, record.id);
-          this.#watchFailures(record, target.id);
+          this.#watchFailures(record, target.id, true);
           const running = this.#live.get(target.id)?.running;
           return `Watching "${sessionLabel(target)}" (${target.id}): when it ${running ? 'ends the turn it is working on' : 'ends its next turn'}, its last message `
             + 'arrives as your next message (after you end your turn).'
@@ -9307,6 +9333,7 @@ export class SessionHost {
               const target = this.#records.get(sessionId);
               if (!target) throw new Error('there is no session with this id');
               target.watchedBy = (target.watchedBy ?? []).filter((id) => id !== record.id);
+              target.watchedAsked = (target.watchedAsked ?? []).filter((id) => id !== record.id);
               this.#reports.unask(target.id, record.id);
               this.#save();
               return `Stopped watching "${sessionLabel(target)}" (${target.id}).`;

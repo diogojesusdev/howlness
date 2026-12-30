@@ -214,9 +214,23 @@ export interface CoordinatingSession {
 const NOT_HERE = 'no session with this id belongs to this repo or folder (or its multi-repo workspace)';
 
 /** True when `target` is in `by`'s repo or folder, or in the same multi-repo workspace (ADR-0062). */
-export function sameHome(by: CoordinatingSession, target: CoordinatedSession): boolean {
+export function sameHome(by: Pick<CoordinatingSession, 'scopeId' | 'workspace'>, target: Pick<CoordinatedSession, 'scopeId' | 'workspace'>): boolean {
   if (target.scopeId === by.scopeId) return true;
   return !!by.workspace && by.workspace === target.workspace;
+}
+
+/**
+ * Whether a lead's standing watch of a session's failures counts. A watch the lead asked for (watch_session, notify_me)
+ * counts in any scope. The one a Workspace Master's plain message_session makes implicitly counts only in its own
+ * repo, folder or multi-repo workspace: it is saved with the session, so after an engine restart it would otherwise
+ * wake that lead with the text of a session of an unrelated workspace.
+ */
+export function failureWatchCounts(
+  lead: Pick<CoordinatingSession, 'scopeId' | 'workspace'>,
+  child: Pick<CoordinatedSession, 'scopeId' | 'workspace'>,
+  deliberate: boolean,
+): boolean {
+  return deliberate || sameHome(lead, child);
 }
 
 /** Why `target` cannot take a message because it waits for an answer already (null when it does not wait). */
