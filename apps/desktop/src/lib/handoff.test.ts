@@ -67,8 +67,11 @@ describe('switchTargetOf', () => {
     expect(switchTargetOf(session({ kind: 'workspace-master', openspec: { change: 'add-x', stage: null } }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
   });
 
-  it('leaves where it was a review, a temporary session, a sub-agent and a hook run', () => {
-    expect(switchTargetOf(session({ kind: 'review' }), 'copilot')).toBeNull();
+  it('lets a review move too, beside the leads', () => {
+    expect(switchTargetOf(session({ kind: 'review' }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
+  });
+
+  it('leaves where it was a temporary session, a sub-agent and a hook run', () => {
     expect(switchTargetOf(session({ kind: 'temporary' }), 'copilot')).toBeNull();
     expect(switchTargetOf(session({ parentId: 'p1' }), 'copilot')).toBeNull();
     expect(switchTargetOf(session({ hookRun: true }), 'copilot')).toBeNull();

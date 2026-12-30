@@ -158,19 +158,17 @@ const refusal = async (promise: Promise<unknown>) => {
 };
 
 describe('what cannot move to another backend', () => {
-  it('refuses a session that is part of something else: a sub-agent, a temporary one, a hook run, a review', async () => {
+  it('refuses a session that is part of something else: a sub-agent, a temporary one, a hook run', async () => {
     const { host } = await harness({
       records: [
         record({ id: 's1', parentId: 'parent' }),
         record({ id: 's2', kind: 'temporary', temporary: true }),
         record({ id: 's3', hookRun: { hookId: 'h', hookName: 'Hook', sessionId: 'lead' } }),
-        record({ id: 's4', kind: 'review' }),
       ],
     });
     expect(await refusal(host.switchBackend('s1', { backend: 'copilot' }))).toMatch(/sub-agent/i);
     expect(await refusal(host.switchBackend('s2', { backend: 'copilot' }))).toMatch(/temporary/i);
     expect(await refusal(host.switchBackend('s3', { backend: 'copilot' }))).toMatch(/hook/i);
-    expect(await refusal(host.switchBackend('s4', { backend: 'copilot' }))).toMatch(/review/i);
     await host.dispose();
   });
 
@@ -198,6 +196,16 @@ describe('what cannot move to another backend', () => {
 });
 
 describe('moving a session to the other backend', () => {
+  it('moves a review too, keeping its kind and review link', async () => {
+    const { host } = await harness({
+      records: [record({ id: 's4', kind: 'review', reviewId: 'rev_1', backend: 'openrouter', model: 'mock/mock-alt' })],
+    });
+    const result = await host.switchBackend('s4', { backend: 'copilot' });
+    expect(result.session).toMatchObject({ id: 's4', kind: 'review', reviewId: 'rev_1', backend: 'copilot', model: 'copilot/model-a' });
+    expect(host.record('s4')).toMatchObject({ kind: 'review', reviewId: 'rev_1', backend: 'copilot', model: 'copilot/model-a' });
+    await host.dispose();
+  });
+
   it('keeps the id, the thread and the totals, and takes the target backend`s model and effort', async () => {
     const { host, appended, settings } = await harness({
       records: [record({

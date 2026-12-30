@@ -1697,7 +1697,7 @@ const kindLabel = $derived(session && !lead && !stage
             </Button>
           {/if}
           {#if kindLabel}
-            <span class="ws-key hl-kind-tag" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : kindLabel.text === 'hook session' ? 'The session an agentic hook ran in. It has no row in the workspace list; open it from the hook line of the session it ran for.' : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+            <span class="ws-key hl-kind-tag" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a separate agent another session spawned` : kindLabel.text === 'hook session' ? 'The session an agentic hook ran in. It has no row in the workspace list; open it from the hook line of the session it ran for.' : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
           {/if}
         </div>
         {#if lead}

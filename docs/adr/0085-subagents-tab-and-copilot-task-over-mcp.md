@@ -1,6 +1,6 @@
 # ADR-0085: Sub-agents have their own side-panel tab, Copilot's run as howlness sub-agents, and a click in the log goes to the tab
 
-- **Status:** Accepted
+- **Status:** Accepted (model inheritance superseded in part by ADR-0099)
 - **Date:** 2026-12-29
 - **Sources:** the user's request and choices in conversation (2026-12-29): "allow users to interact with subagents via the right sidebar, where users can list, interrupt and interact with them", "clicking on subagents on the session log teleports to this side view directly to the target subagent"; confirmed choices: Copilot sub-agents through howlness's own `task` over MCP, a dedicated Sub-agents tab, teleport only with no fold in the log; supersedes in part ADR-0054 and ADR-0068; `apps/engine/src/sessions.ts`, `apps/engine/src/copilot/host.ts`
 

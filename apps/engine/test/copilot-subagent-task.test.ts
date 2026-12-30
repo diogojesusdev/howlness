@@ -24,33 +24,41 @@ afterAll(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-async function rig() {
+async function rig(options: { models?: { id: string; name: string }[]; settings?: Record<string, unknown>; piModels?: unknown[] } = {}) {
   const { SessionHost } = await import('../src/sessions.js');
   const { EventHub } = await import('../src/ws.js');
   const { TimelineStore } = await import('../src/timeline.js');
   const scope: Scope = { id: 'scope_task', kind: 'folder', label: 'task', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
   const prompts: string[] = [];
-  const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
+  const makeModel = (id: string, name: string) => ({ provider: 'copilot', id, name, contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null });
+  const models = (options.models ?? [{ id: 'fake-model', name: 'Fake' }]).map((entry) => makeModel(entry.id, entry.name));
+  const settings: Record<string, unknown> = {
+    backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium',
+    approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] },
+    ...options.settings,
+  };
   const host = new SessionHost({
     hub: new EventHub(),
     timeline: new TimelineStore(),
-    scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
-    settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
-    models: { cached: () => [] } as never,
+    scopes: { get: (id: string) => (id === scope.id ? scope : null), ensureCwd: async () => dataDir } as never,
+    settings: { get: () => settings, save: () => ({}) } as never,
+    models: { cached: () => options.piModels ?? [] } as never,
     copilot: {
       ready: async () => true,
       cachedStatus: () => null,
-      cachedModels: () => [model],
-      findModel: () => model,
-      defaultModelReference: () => 'copilot/fake-model',
+      cachedModels: () => models,
+      findModel: (reference: string) => models.find((model) => reference === `copilot/${model.id}` || reference === model.id) ?? null,
+      defaultModelReference: () => `copilot/${models[0]!.id}`,
       // A turn whose prompt names HOLD stays open until the CLI is told to cancel it.
-      reopenSession: async () => {
+      reopenSession: async (request: { model?: string | null }) => {
         let release: (() => void) | null = null;
         let cancelled = false;
+        let current = request?.model ?? models[0]!.id;
         return {
           id: `copilot-${Math.random().toString(36).slice(2, 8)}`,
-          currentModelId: () => 'fake-model',
-          catalog: () => ({ models: [] }),
+          currentModelId: () => current,
+          setModel: async (next: string) => { current = next; },
+          catalog: () => ({ models, currentModelId: current }),
           contextSelection: () => ({ contextTier: null, contextOptions: [] }),
           prompt: async (text: string) => {
             prompts.push(text);
@@ -69,8 +77,8 @@ async function rig() {
     attachments: { textOf: async () => null } as never,
     secrets: { names: () => [] } as never,
   });
-  const create = async (presetId = 'default') => {
-    const created = await host.create({ scope, title: presetId, prompt: 'Hi.', cwd: dataDir, backend: 'copilot', presetId, wait: true });
+  const create = async (presetId = 'default', extra: Record<string, unknown> = {}) => {
+    const created = await host.create({ scope, title: presetId, prompt: 'Hi.', cwd: dataDir, backend: 'copilot', presetId, wait: true, ...extra });
     await created.settled;
     return created.record.id;
   };
@@ -79,7 +87,7 @@ async function rig() {
     for (let i = 0; i < 100 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(check()).toBe(true);
   };
-  return { host, create, children, until, prompts };
+  return { host, create, children, until, prompts, settings, scope };
 }
 
 describe('Copilot sub-agents through the MCP task tool', () => {
@@ -142,5 +150,87 @@ describe('Copilot sub-agents through the MCP task tool', () => {
     dropped.abort();
     expect(JSON.stringify(await reply)).toContain('stopped');
     expect(host.records().find((record) => record.id === children(parentId)[0]!.id)?.state).toBe('interrupted');
+  }, 30_000);
+
+  it('gives a child the parent\'s approvals, allowed tools and restricted preset, and defaults to Fusion on Copilot', async () => {
+    const { host, create, children, settings } = await rig({ models: [{ id: 'fusion', name: 'Fusion' }, { id: 'claude-opus-5.5', name: 'Opus' }] });
+    settings.approvalPolicy = { mode: 'ask', denyPatterns: [], alwaysAllow: [] };
+    const parentId = await create('checker', { model: 'copilot/claude-opus-5.5', thinking: 'medium', approvals: 'all' });
+    await host.copilotMcpTools(parentId).call('task', { task: 'Look around', background: true });
+    const [child] = children(parentId);
+    expect(child).toMatchObject({
+      parentId, backend: 'copilot', approvals: 'all', presetId: 'checker', model: 'copilot/fusion', thinking: 'high',
+    });
+  }, 30_000);
+
+  it('keeps the parent\'s own approval mode, even when it is stricter than the global one', async () => {
+    const { host, create, children } = await rig({
+      models: [{ id: 'fusion', name: 'Fusion' }],
+      settings: { approvalPolicy: { mode: 'all', denyPatterns: [], alwaysAllow: [] } },
+    });
+    const parentId = await create('default', { approvals: 'ask' });
+    await host.copilotMcpTools(parentId).call('task', { task: 'Look around', background: true });
+    expect(children(parentId)[0]).toMatchObject({ approvals: 'ask', backend: 'copilot' });
+  }, 30_000);
+
+  it('keeps an explicitly picked model, and read_only stays restricted when the caller asks for it', async () => {
+    const { host, create, children } = await rig({ models: [{ id: 'fusion', name: 'Fusion' }, { id: 'claude-opus-5.5', name: 'Opus' }] });
+    const parentId = await create('default', { model: 'copilot/claude-opus-5.5', approvals: 'all' });
+    await host.copilotMcpTools(parentId).call('task', { task: 'Hard job', model: 'copilot/claude-opus-5.5', background: true });
+    expect(children(parentId)[0]).toMatchObject({ model: 'copilot/claude-opus-5.5', presetId: 'explorer' });
+    await host.copilotMcpTools(parentId).call('task', { task: 'Read only job', read_only: true, background: true });
+    expect(children(parentId).find((record) => record.presetId === 'read-only')).toMatchObject({ approvals: 'all', presetId: 'read-only' });
+  }, 30_000);
+
+  it('defaults a Copilot child to Fusion High when its parent runs on another backend', async () => {
+    const { host, create, children } = await rig({ models: [{ id: 'fusion', name: 'Fusion' }, { id: 'claude-opus-5.5', name: 'Opus' }] });
+    const parentId = await create('default', { model: 'copilot/claude-opus-5.5', approvals: 'all' });
+    const parent = host.records().find((record) => record.id === parentId)!;
+    parent.backend = 'openrouter';
+    parent.model = 'mock/mock-coder';
+    await host.copilotMcpTools(parentId).call('task', { task: 'Look around', background: true });
+    expect(children(parentId)[0]).toMatchObject({ backend: 'copilot', model: 'copilot/fusion', thinking: 'high' });
+  }, 30_000);
+
+  it('starts a child on the active backend after the backend changes, never inheriting a foreign model', async () => {
+    const { host, create, children, settings } = await rig({ models: [{ id: 'fusion', name: 'Fusion' }, { id: 'claude-opus-5.5', name: 'Opus' }] });
+    const parentId = await create('default', { model: 'copilot/claude-opus-5.5', approvals: 'all' });
+    settings.backend = 'deepseek';
+    const calls: Record<string, unknown>[] = [];
+    (host as unknown as { create: (input: Record<string, unknown>) => Promise<never> }).create = async (input) => {
+      calls.push(input);
+      throw new Error('stop before opening');
+    };
+    await host.copilotMcpTools(parentId).call('task', { task: 'Look around', background: true }).catch(() => undefined);
+    expect(calls[0]).toMatchObject({ backend: 'deepseek', model: null, approvals: 'all', presetId: 'explorer' });
+  }, 30_000);
+
+  it('shows agents the active backend\'s models only and starts their sessions on it', async () => {
+    const fakePiModel = { provider: 'mock', id: 'mock-coder', name: 'Mock Coder', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
+    const { host, create, children, scope } = await rig({
+      models: [{ id: 'fusion', name: 'Fusion' }, { id: 'claude-opus-5.5', name: 'Opus' }],
+      piModels: [fakePiModel],
+    });
+    const parentId = await create('default', { model: 'copilot/fusion' });
+    const mcp = host.copilotMcpTools(parentId);
+    expect((mcp.tools().find((tool) => tool.name === 'start_session')?.inputSchema.properties as Record<string, unknown> | undefined)).not.toHaveProperty('backend');
+    const listed = String(await mcp.call('list_sessions', {}));
+    expect(listed).toContain('Models: copilot/fusion, copilot/claude-opus-5.5');
+    expect(listed).not.toContain('mock/mock-coder');
+    expect(listed).toContain('Backends: copilot');
+    const started = String(await mcp.call('start_session', { prompt: 'New work', backend: 'openrouter' }));
+    expect(started).toContain('Started');
+    const child = host.records().find((record) => record.id !== parentId && !record.parentId && record.scopeId === scope.id)!;
+    expect(child).toBeDefined();
+    expect(child.backend).toBe('copilot');
+    expect(child.model).toMatch(/^copilot\//);
+    expect(children(parentId)).toEqual([]);
+  }, 30_000);
+
+  it('drops a model from another backend when a session is created on the active one', async () => {
+    const { host, scope } = await rig({ models: [{ id: 'fusion', name: 'Fusion' }] });
+    const created = await host.create({ scope, title: 'Stale', prompt: 'Hi.', cwd: dataDir, backend: 'copilot', model: 'mock/mock-coder', wait: true });
+    await created.settled;
+    expect(created.record.model).toMatch(/^copilot\//);
   }, 30_000);
 });

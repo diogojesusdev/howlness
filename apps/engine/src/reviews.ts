@@ -26,6 +26,7 @@ import type {
   Scope,
   SessionState,
 } from '@howlness/protocol';
+import { modelBelongsTo } from '@howlness/protocol';
 import { paths, shortId } from './paths.js';
 import { readJson, writeJson } from './store.js';
 import type { ScopeStore } from './scopes.js';
@@ -89,11 +90,19 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
   return {
     async start(input) {
       const { configuration, ...request } = input;
+      // A stored run or group keeps the configuration it was made with, while the user may have moved the app to
+      // another backend since. A new review session always starts on the active backend; only a model (and a Copilot
+      // context tier) that belongs to that backend survives.
+      const active = sessions.activeBackend();
+      const model = configuration?.model && modelBelongsTo(configuration.model, active) ? configuration.model : undefined;
+      const contextTier = active === 'copilot' ? configuration?.contextTier : undefined;
       const created = await sessions.create({
         ...request, kind: 'review', approvals: 'all',
         presetId: configuration?.presetId ?? request.presetId,
-        backend: configuration?.backend, model: configuration?.model, thinking: configuration?.thinking,
-        contextTier: configuration?.contextTier,
+        backend: active,
+        ...(model ? { model } : {}),
+        ...(configuration?.thinking ? { thinking: configuration.thinking } : {}),
+        ...(contextTier ? { contextTier } : {}),
       });
       return created.record.id;
     },

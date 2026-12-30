@@ -1,4 +1,4 @@
-import { fusionTier, modelThinking } from '@howlness/protocol';
+import { fusionTier, modelBelongsTo, modelThinking } from '@howlness/protocol';
 import fs from 'node:fs';
 import type { HeadlessTurns } from './headless.js';
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -2530,6 +2530,8 @@ export class SessionHost {
     mcp?: string[] | null;
     /** This session's own tool-approval mode; unset means the global setting decides. */
     approvals?: ApprovalMode | null;
+    /** Tools already allowed for the session that started this one (a sub-agent inherits them). */
+    allowedTools?: string[];
     depth?: number;
     wait?: boolean;
     /** A hidden run of an agentic hook (see `#runHookModel`). */
@@ -2592,7 +2594,10 @@ export class SessionHost {
     // The Settings picks of the session's own backend: another backend's entry never applies here, and a legacy
     // global pick only when its model belongs to this backend (the helper holds that rule).
     const ownDefaults = backendDefaults(settingsNow, backend);
-    const wanted = input.model ?? ownDefaults.model ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
+    // A model saved by an earlier action on another backend (a review configuration, a stage plan, a previous session)
+    // is stale here: this session starts on its own backend's model instead of failing or pulling in the other runtime.
+    const pickedModel = input.model && modelBelongsTo(input.model, backend) ? input.model : null;
+    const wanted = pickedModel ?? ownDefaults.model ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
     // Never the model the user excluded (Settings > Models), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
@@ -2713,6 +2718,7 @@ export class SessionHost {
       throw error;
     }
     this.#live.set(record.id, live);
+    if (input.allowedTools?.length) for (const tool of input.allowedTools) live.sessionAllowed.add(tool);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
     if (!record.sideOf) this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, sessionLabel(record));
@@ -3997,12 +4003,17 @@ export class SessionHost {
 
   // ---------- move a session to the other backend, in place ----------
 
+  /** The backend new sessions start on unless the user explicitly picks another one in that very action. */
+  activeBackend(): BackendId {
+    return this.#settings.get().backend ?? 'openrouter';
+  }
+
   /**
    * Moves this same session to the other backend: same id, transcript, plan, artifacts, cost and token totals, preset,
    * skills, mode, approvals and folder. Only the runtime it runs on changes, and its next turn runs on the target one.
    * A lead (the Workspace Master or a Change Master) moves the same way and stays the lead of its scope: it keeps
    * its kind, its preset and its instruction, and on Copilot gets the harness block for a lead and its tools over the
-   * engine's MCP endpoint like any other session there. A review is the one kind that stays where it was made.
+   * engine's MCP endpoint like any other session there. A review moves too, keeping its kind and review link.
    *
    * The target runtime knows nothing of the chat that happened on the other backend, while the user still sees all of
    * it, so the switch primes the next prompt with the transcript: the same `<previous_conversation>` recap a lost
@@ -4023,7 +4034,6 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
-    if (record.kind === 'review') throw fail('A review cannot move to another backend.', 409);
     if (record.hookRun) throw fail('The run of an agentic hook cannot move to another backend.', 409);
     if (record.sideOf) throw fail('A side chat cannot move to another backend: keep it as a session first.', 409);
     if (record.temporary) throw fail('A temporary session cannot move to another backend.', 409);
@@ -8671,13 +8681,36 @@ export class SessionHost {
     const scope = this.#scopes.get(parent.record.scopeId);
     if (!scope) return { childId: '', ok: false, text: 'The scope of this session is gone.' };
     const name = request.name?.trim() || 'sub-agent';
-    const presetId = request.readOnly ? 'read-only' : (request.preset ?? 'explorer');
-    const backend: BackendId = parent.record.backend ?? 'openrouter';
+    const parentPreset = this.#presetFor(parent.record);
+    // A limited persona keeps its limits in the sub-agent (the read-only and checker gates, or a custom one); the
+    // Workspace Master's coordination prompt belongs to the lead itself, so its sub-agents stay explorers.
+    const restrictedPreset = parentPreset.id !== 'workspace-master'
+      && ((parentPreset.tools?.length ?? 0) > 0 || (parentPreset.excludeTools?.length ?? 0) > 0);
+    const presetId = request.readOnly ? 'read-only' : (request.preset ?? (restrictedPreset ? parentPreset.id : 'explorer'));
+    // A child session follows the active backend, never the one its parent was started on: a session started after the
+    // backend changed must not drag a Copilot runtime back into use (or a PI one when Copilot is active).
+    const backend: BackendId = this.activeBackend();
+    const parentModel = parent.record.backend === backend ? (parent.record.model ?? null) : null;
     let choices: ReturnType<SessionHost['validChoices']>;
     try {
       choices = this.validChoices({ model: request.model, effort: request.effort }, backend);
     } catch (error) {
       return { childId: '', ok: false, text: messageOf(error) };
+    }
+    let inheritedModel = parentModel;
+    // Defaulting a child that ran another model to Fusion starts it at High (ADR-0092, ADR-0099), not at the
+    // parent model's effort tier: an explicit model or effort from the caller stays.
+    let fusionDefault = false;
+    if (!choices.model && backend === 'copilot' && parentModel !== 'copilot/fusion') {
+      try {
+        const fusion = this.validChoices({ model: 'copilot/fusion' }, backend);
+        if (fusion.model) {
+          inheritedModel = fusion.model;
+          fusionDefault = true;
+        }
+      } catch {
+        // An older CLI without Fusion, or an allow-list that excludes it: keep the parent's model.
+      }
     }
     if (this.#hooks?.any('subagent-start', parent.record.scopeId)) {
       const hooked = await this.#fireHooks(parent.record, { trigger: 'subagent-start', subagent: { name, task: request.task }, text: request.task });
@@ -8702,10 +8735,12 @@ export class SessionHost {
       prompt: forwarded.text,
       attachments: forwarded.attachments,
       backend,
-      // A sub-agent runs in the parent's mode, on its model and effort unless the task call picks others.
+      // A sub-agent runs in the parent's mode, approval policy and allowed tools; the task call may add a stricter preset.
       mode: parseSessionMode(parent.record.mode) ?? DEFAULT_SESSION_MODE,
-      model: choices.model ?? parent.record.model ?? null,
-      thinking: choices.thinking ?? parent.record.thinking ?? null,
+      approvals: parent.record.approvals ?? null,
+      allowedTools: [...parent.sessionAllowed],
+      model: choices.model ?? inheritedModel ?? null,
+      thinking: choices.thinking ?? (fusionDefault ? 'high' : parent.record.thinking ?? null),
       from: 'session',
       sender: this.#senderOf(parent.record),
     }).finally(() => {
@@ -8832,7 +8867,7 @@ export class SessionHost {
   async runApproach(sessionId: string, raw: unknown, signal?: AbortSignal): Promise<string> {
     const record = this.#records.get(sessionId);
     if (!record) return 'Not started: session not found.';
-    const available = this.#modelRefs('all');
+    const available = this.#modelRefs(this.activeBackend());
     const prepared = prepareApproach(raw, available);
     if (!prepared.ok) return `Not started: ${prepared.error}`;
     const parent = this.#live.get(record.id);
@@ -9398,8 +9433,13 @@ export class SessionHost {
         startSession: async ({ prompt, title, emoji, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo, notes }) => {
           const target = repo?.trim() ? this.#workspaceRepo(record, repo.trim()) : scope();
           if (!target) throw new Error('the scope of this session is gone');
-          const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
-          if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), deepseek (PI), copilot`);
+          // A session another agent starts always runs on the backend the user has active, never another one it names.
+          const wantedBackend = this.activeBackend();
+          if (backend?.trim()) {
+            const asked = parseBackend(backend.trim());
+            if (!asked) throw new Error(`unknown backend "${backend}"; the active backend is ${BACKEND_NAMES[wantedBackend]}`);
+            if (asked !== wantedBackend) throw new Error(`sessions can only start on the active backend (${BACKEND_NAMES[wantedBackend]}); the user switches backend in the app`);
+          }
           if (isPiBackend(wantedBackend) && COPILOT_ONLY) throw new Error(PI_UNAVAILABLE);
           const choices = this.validChoices({ model, effort, mode }, wantedBackend);
           const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd, record.scopeId).some((skill) => skill.name === name));
@@ -9586,10 +9626,9 @@ export class SessionHost {
   }
 
   #catalog(record: SessionRecord): SessionCatalog {
-    const backends: string[] = COPILOT_ONLY ? [] : ['openrouter'];
-    if (!COPILOT_ONLY && deepSeekKey()) backends.push('deepseek');
-    if (this.#copilot.cachedModels().length) backends.push('copilot');
-    const models = this.#modelRefs('all');
+    const active = this.activeBackend();
+    const backends: string[] = [active];
+    const models = this.#modelRefs(active);
     return {
       presets: listAgents(record.cwd, record.scopeId)
         .filter((item) => !item.hidden)

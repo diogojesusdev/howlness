@@ -471,10 +471,12 @@ describe('session tools', () => {
         .toBe('Not stopped: this session cannot stop other sessions. Tell the user.');
     });
 
-    it('passes model, effort, mode and backend when it starts or configures a session', async () => {
+    it('passes model, effort and mode when it starts a session, and never a backend', async () => {
       const { bridge, tools } = full();
+      expect(findTool(tools, 'start_session').parameters.properties).not.toHaveProperty('backend');
       await findTool(tools, 'start_session').execute('c', { prompt: 'Go', model: 'mock/mock-coder', effort: 'high', mode: 'autopilot', backend: 'openrouter', notify_me: true });
-      expect(bridge.startSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'mock/mock-coder', effort: 'high', mode: 'autopilot', backend: 'openrouter', notifyMe: true }));
+      expect(bridge.startSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'mock/mock-coder', effort: 'high', mode: 'autopilot', notifyMe: true }));
+      expect(bridge.startSession).not.toHaveBeenCalledWith(expect.objectContaining({ backend: expect.anything() }));
       expect(outputOf(await findTool(tools, 'configure_session').execute('c', { session_id: 's2', effort: 'low', skills: ['ui-check'] }))).toBe('Changed');
       expect(bridge.configureSession).toHaveBeenCalledWith({ sessionId: 's2', effort: 'low', approvals: undefined, skills: ['ui-check'] });
       expect(outputOf(await findTool(tools, 'configure_session').execute('c', { session_id: 's2' }))).toMatch(/give at least one/);
@@ -487,6 +489,20 @@ describe('session tools', () => {
     it('identifies Fusion tiers when the model is available', async () => {
       const { tools } = full({ sessionCatalog: () => ({ presets: [], skills: [], models: ['copilot/fusion'], efforts: ['medium', 'standard', 'high', 'max'] }) });
       expect(outputOf(await findTool(tools, 'list_sessions').execute('c', {}))).toContain('Copilot Fusion efforts: standard, high, max');
+    });
+
+    it('points agents at Copilot Fusion when the active catalog offers it, and says nothing about it otherwise', async () => {
+      const fusion = createCustomTools(makeHost(makeBridge({
+        sessionCatalog: () => ({ ...catalog, models: ['copilot/fusion'], efforts: ['standard', 'high', 'max'], modes: ['normal'], backends: ['copilot'] }),
+      })));
+      expect(findTool(fusion, 'task').description).toContain('copilot/fusion');
+      expect(JSON.stringify(findTool(fusion, 'start_session'))).toContain('prefer copilot/fusion');
+      expect(outputOf(await findTool(fusion, 'list_sessions').execute('c', {}))).toContain('prefer copilot/fusion');
+      expect(outputOf(await findTool(fusion, 'list_sessions').execute('c', {}))).toContain('Models: copilot/fusion');
+
+      const plain = createCustomTools(makeHost(makeBridge()));
+      expect(findTool(plain, 'task').description).not.toContain('copilot/fusion');
+      expect(JSON.stringify(findTool(plain, 'start_session'))).not.toContain('copilot/fusion');
     });
 
     it('lets the task tool pick a model and run in the background', async () => {

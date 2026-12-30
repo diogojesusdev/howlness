@@ -34,7 +34,7 @@ export interface SubagentRequest {
   name?: string;
   preset?: string;
   readOnly?: boolean;
-  /** Model reference for the sub-agent (as list_sessions prints it); default: the parent's. */
+  /** Model reference for the sub-agent (as list_sessions prints it); default: Fusion on Copilot when offered, else the parent's model when it belongs to the active backend. */
   model?: string;
   /** Reasoning effort; default: the parent's. */
   effort?: string;
@@ -103,10 +103,11 @@ export interface SessionBridge {
     preset?: string;
     /** Skill names the new session should load. */
     skills?: string[];
-    /** Model reference, reasoning effort, session mode and backend (validated against `sessionCatalog`). */
+    /** Model reference, reasoning effort and session mode (validated against `sessionCatalog`). */
     model?: string;
     effort?: string;
     mode?: string;
+    /** Only the active backend can start a session; a different one is refused. */
     backend?: string;
     /** Hear when its first turn ends (Workspace Masters always do). */
     notifyMe?: boolean;
@@ -161,7 +162,7 @@ export interface SessionBridge {
   /** The claimed action did not happen: give its room back. */
   release?(action: CoordinationAction, count?: number): void;
   sessionRoster(input?: { allScopes?: boolean }): Array<{ id: string; title: string; state: string; branch?: string | null; scope?: string; model?: string | null; preset?: string; limits?: string[] }>;
-  /** The presets and skills a new session can be started with, and the models, efforts, modes and backends it can use. */
+  /** The presets and skills a new session can be started with, and the active backend's models, efforts and modes it can use. */
   sessionCatalog(): SessionCatalog;
 }
 
@@ -558,6 +559,8 @@ function backgroundTools(background: BackgroundBridge): ToolDefinition<any>[] {
 export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   const agentChoices = host.sessions?.sessionCatalog().presets ?? [];
   const agentList = agentChoices.map((agent) => `${agent.id} (${agent.name})`).join(', ');
+  const catalogModels = host.sessions?.sessionCatalog().models ?? [];
+  const hasFusion = catalogModels.includes('copilot/fusion');
   // Only a Workspace Master or Change Master hands work to new sessions; a regular session does it itself (see SOLO_GUIDANCE).
   const soloNote = host.sessions?.coordinator === true ? `\n${MASTER_STEP_RULE}`
     : '\nstart_session (and a step that starts a new session) is for Workspace Masters only: in this session you do the work yourself, so offer steps that run here (send_prompt, run_check, commit_and_push, …) and never "start a new/developer/worktree session".';
@@ -795,19 +798,21 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'A sub-agent that needs a decision may ask you or the user, or end its turn asking in its reply when ask cards are off; give it everything it needs and expect a written result. '
         + 'The sub-agent does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the sub-agent can read. '
         + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
-        + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
+        + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message. '
+        + (hasFusion ? 'On the Copilot backend, copilot/fusion is the default for a sub-agent when no `model` is picked; prefer it for routine work to save tokens, and pick another model only when the task clearly needs it. ' : ''),
       promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result (parallel when called several times in one message).',
       promptGuidelines: [
         'Independent pieces of work go out as several task calls in the same message, so they run in parallel.',
         'Use a cheaper model or a lower effort for reading and searching; keep the strong model for design and verification.',
+        ...(hasFusion ? ['On the Copilot backend, prefer copilot/fusion for sub-agents and routine work to save tokens; a sub-agent with no `model` already defaults to it unless it needs another model.'] : []),
         'Include the user\'s relevant request(s) verbatim and attributed (e.g. The user asked, verbatim: "…") in the task, never only a paraphrase, and name files, quotes or attachments the sub-agent cannot see.',
       ],
       parameters: schema({
         task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done; include the user\'s relevant request(s) verbatim and attributed, and name files/quotes/attachments it cannot see.' },
         name: { type: 'string', description: 'The question it answers or the part it does, in a few plain words: the user follows it under this name (e.g. "Can a refund go out twice?").' },
-        preset: { type: 'string', description: `Persona id for the sub-agent (default: explorer)${agentList ? `. Available: ${agentList}` : ''}.` },
+        preset: { type: 'string', description: `Persona id for the sub-agent (default: explorer, or this session\'s preset when it limits tools)${agentList ? `. Available: ${agentList}` : ''}.` },
         read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
-        model: { type: 'string', description: 'Model reference for the sub-agent, as list_sessions prints it (default: this session\'s model).' },
+        model: { type: 'string', description: `Model reference for the sub-agent, as list_sessions prints it (default: ${hasFusion ? 'copilot/fusion on the Copilot backend, otherwise this session\'s model' : 'this session\'s model'}).` },
         effort: { type: 'string', description: 'Reasoning effort: off, minimal, low, medium, high, xhigh (default: this session\'s).' },
         background: { type: 'boolean', description: 'Return at once and get the result as your next message, instead of waiting for it here.' },
       }, ['task']),
@@ -1624,7 +1629,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
           + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. A user attachment you point at with its ⟦att:N⟧ reference goes along as a file the new session can read (same workspace only; the result says what was not sent). Use task instead when you need the result inside this turn. '
-          + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
+          + 'You can also pick its `model`, `effort` and `mode` (list_sessions prints the active backend\'s valid values). '
           + 'In a multi-repo workspace, `repo` starts it in another repo of the workspace. '
           + (coordinator
             ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message.'
@@ -1637,6 +1642,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Never invent preset, skill, model, effort or mode names: list_sessions returns the ones this scope offers.',
           'Pick a preset that can do the job: list_sessions and your state say what each one cannot do. '
             + 'Never give a session work its preset refuses; start one that can.',
+          ...(hasFusion ? ['On the Copilot backend, prefer copilot/fusion for routine work to save tokens unless the job clearly needs another model.'] : []),
           'Include the user\'s relevant request(s) verbatim and attributed (e.g. The user asked, verbatim: "…") in the prompt, never only a paraphrase, and name files, quotes or attachments the new session cannot see.',
         ],
         parameters: schema({
@@ -1649,7 +1655,6 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           model: { type: 'string', description: 'Model reference, as list_sessions prints it (default: the user\'s default model).' },
           effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
           mode: { type: 'string', description: 'Session mode: autopilot (rarely stops; has no ask cards and asks in its reply when truly blocked), normal (adversarial; asks whenever something is unclear).' },
-          backend: { type: 'string', description: 'Agent backend: openrouter (PI), deepseek (PI) or copilot, as list_sessions prints them.' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
           repo: { type: 'string', description: 'Multi-repo workspace only: the repo of the workspace to start it in, by name or id (default: this session\'s repo).' },
         }, ['prompt']),
@@ -1888,7 +1893,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         description:
           'List the other sessions of this scope (and of every repo of its multi-repo workspace, when it is in one; or of every '
           + 'repo and folder, with all_scopes) with their state, branch and model, '
-          + 'followed by what a session can be started or configured with: presets, skills, models, efforts, modes, backends.',
+          + 'followed by what a session can be started or configured with: presets, skills, the active backend\'s models, efforts, modes and approvals.',
         promptSnippet: 'list_sessions: other sessions (this scope or all) and the presets, skills, models, efforts and modes to pick from.',
         parameters: schema({
           all_scopes: { type: 'boolean', description: 'List the sessions of every repo and folder, not only this one.' },
@@ -1914,6 +1919,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           if (catalog.modes) lines.push(`Modes: ${list(catalog.modes)}`);
           if (catalog.backends) lines.push(`Backends: ${list(catalog.backends)}`);
           if (catalog.approvals) lines.push(`Approvals: ${list(catalog.approvals)}`);
+          if (catalog.models?.includes('copilot/fusion')) lines.push('Note: on the Copilot backend, prefer copilot/fusion for sub-agents and routine work to save tokens unless the job clearly needs another model.');
           return text(`${sessions}\n\n${lines.join('\n')}`);
         },
       },
@@ -1924,10 +1930,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   return tools;
 }
 
-/** The model, effort, mode and backend a tool call names, without the empty ones. */
-function optionalChoices(params: any): { model?: string; effort?: string; mode?: string; backend?: string } {
-  const out: { model?: string; effort?: string; mode?: string; backend?: string } = {};
-  for (const key of ['model', 'effort', 'mode', 'backend'] as const) {
+/** The model, effort and mode a tool call names, without the empty ones. */
+function optionalChoices(params: any): { model?: string; effort?: string; mode?: string } {
+  const out: { model?: string; effort?: string; mode?: string } = {};
+  for (const key of ['model', 'effort', 'mode'] as const) {
     const value = params?.[key];
     if (typeof value === 'string' && value.trim()) out[key] = value.trim();
   }
@@ -2168,11 +2174,10 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
         const sessionId = idOf(params);
         if (!sessionId) return text(`Not changed: ${noId}.`);
         const choices = optionalChoices(params);
-        delete choices.backend;
         const approvals = typeof params.approvals === 'string' && params.approvals.trim() ? params.approvals.trim() : undefined;
         const skills = Array.isArray(params.skills) ? params.skills.map(String) : undefined;
         if (typeof params.backend === 'string' && params.backend.trim()) {
-          return text('Not changed: the backend of a session cannot change. Start a new session with start_session and backend instead.');
+          return text('Not changed: the backend of a session cannot change. The user switches it in the app.');
         }
         if (!choices.model && !choices.effort && !choices.mode && !approvals && !skills) {
           return text('Not changed: give at least one of model, effort, mode, approvals or skills.');
