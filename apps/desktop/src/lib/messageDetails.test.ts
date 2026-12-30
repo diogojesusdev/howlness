@@ -55,9 +55,9 @@ describe('the panel under a reply', () => {
     expect(value(rows, 'tokens')).toBe('1.2k in · 340 out');
   });
 
-  it('shows AI credits on Copilot, which reports no per-call tokens', () => {
+  it('shows Copilot spending in dollars, with unreported per-call tokens', () => {
     const rows = detailRows(reply({ usage: { credits: 1.25 } }));
-    expect(value(rows, 'cost')).toBe('1.25 credits');
+    expect(value(rows, 'cost')).toBe('$0.013');
     expect(value(rows, 'tokens')).toBe(NOT_REPORTED);
   });
 

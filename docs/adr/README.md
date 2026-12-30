@@ -44,7 +44,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0005](0005-pi-pinned-and-isolated.md) | PI runs in-process, pinned exactly and isolated in `apps/engine/src/pi` (lazy imports) | Accepted | 2026-12-08 (updated 2026-12-12) |
-| [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted | 2026-12-08 (DeepSeek 2026-12-17) |
+| [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted (cost display superseded by ADR-0099) | 2026-12-08 (DeepSeek 2026-12-17) |
+| [0099](0099-copilot-cost-in-dollars.md) | Show Copilot spending in dollars at one cent per credit | Accepted | 2026-12-30 |
 | [0007](0007-no-read-only-review-scope.md) | No read-only reviewer scope: review sessions run like any other | Accepted | 2026-12-15 |
 | [0008](0008-no-workspace-scratch-scope.md) | Sessions with no workspace run in an internal scratch scope shown as their own section | Accepted | 2026-12-13 |
 | [0015](0015-orchestration-patterns.md) | Teach seven orchestration patterns from one catalog; agents choose and announce them, native executors come later | Accepted | 2026-12-19 |
@@ -100,7 +101,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
 | [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Superseded by ADR-0082 | 2026-12-21 |
 | [0064](0064-sessions-keep-the-branch-and-the-picked-change.md) | Starting a session never switches the user's branch, and a picked change is never forgotten | Accepted (superseded in part by ADR-0082) | 2026-12-28 |
-| [0065](0065-review-all-prs-of-a-jira-item.md) | "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost | Accepted | 2026-12-28 |
+| [0065](0065-review-all-prs-of-a-jira-item.md) | "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost | Accepted (cost display superseded by ADR-0099) | 2026-12-28 |
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
 | [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted | 2026-12-21 |

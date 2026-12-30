@@ -139,8 +139,8 @@ Applied at session creation (and on model/thinking change mid-session). Ships wi
 **PI**: `usage.cost` in USD from the model catalog; no quota concept.
 
 **Copilot backend (done)**: ACP carries no cost field, so the engine reads the CLI's own
-`session.usage_checkpoint` events (`totalNanoAiu`, 10⁹ = 1 credit) and shows real AI credits per session plus a
-credit total per OpenSpec change. Still missing: premium-request counts and Copilot plan quotas.
+`session.usage_checkpoint` events (`totalNanoAiu`, 10⁹ = 1 credit). The UI displays this usage in dollars at
+one cent per credit and combines it with other backend costs (ADR-0099).
 
 **Build**: USD ledger + OpenRouter credits endpoint for the account balance; per-session/per-scope spend; optional caps. The UI wording changes from credits to dollars, which is a **product improvement**, not a regression.
 

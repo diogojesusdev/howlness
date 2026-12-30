@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@howlness/protocol';
-import { fmtUsd, shortModel } from './format';
+import { fmtUsd, shortModel, totalUsd } from './format';
 
 /**
  * The fields of the small card a `howlness:session/<id>` link shows on hover: what the session is, what it is doing,
@@ -79,7 +79,7 @@ export function sessionCardFacts(
     preset: session.presetName ?? '',
     place: session.branch || session.worktree || '',
     workspace: options.workspace ?? session.cwd,
-    cost: session.costUsd > 0 ? `spent ${fmtUsd(session.costUsd)}` : '',
+    cost: totalUsd(session.costUsd, session.credits) > 0 ? `spent ${fmtUsd(totalUsd(session.costUsd, session.credits))}` : '',
     todos: total > 0 ? `${session.todosDone ?? 0}/${total} todos` : '',
     changed: ago ? `last changed ${ago}` : '',
   };

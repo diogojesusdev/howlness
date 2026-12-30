@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextTiers, fmtContext, fmtCredits, fmtDuration, fmtSpent, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
+import { contextTiers, creditsToUsd, fmtContext, fmtDuration, fmtSpent, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel, spentTitle, totalUsd } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -18,13 +18,11 @@ describe('format helpers', () => {
     expect(fmtUsdCents(Number.NaN)).toBe('$0.00');
   });
 
-  it('formats Copilot credits, unknown when nothing reported them', () => {
-    expect(fmtCredits(1)).toBe('1 credit');
-    expect(fmtCredits(0.25)).toBe('0.25 credits');
-    expect(fmtCredits(12.3456)).toBe('12.35 credits');
-    expect(fmtCredits(null)).toBe('— credits');
-    expect(fmtCredits(undefined)).toBe('— credits');
-    expect(fmtCredits(Number.NaN)).toBe('— credits');
+  it('converts Copilot usage at one cent per credit', () => {
+    expect(creditsToUsd(1)).toBe(0.01);
+    expect(creditsToUsd(0.25)).toBe(0.0025);
+    expect(totalUsd(0.42, 3)).toBeCloseTo(0.45);
+    expect(totalUsd(undefined, undefined)).toBe(0);
   });
 
   it('formats token counts', () => {    expect(fmtTokens(0)).toBe('0');
@@ -89,12 +87,14 @@ describe('contextTiers', () => {
 });
 
 describe('fmtSpent', () => {
-  it('shows credits when any were spent, short, else dollars, and nothing for no spend', () => {
-    expect(fmtSpent({ usd: 0, credits: 648.92 })).toBe('649 cr');
-    expect(fmtSpent({ usd: 1.2, credits: 12.44 })).toBe('12.4 cr');
+  it('combines Copilot and other spending into dollars', () => {
+    expect(fmtSpent({ usd: 0, credits: 648.92 })).toBe('$6.49');
+    expect(fmtSpent({ usd: 1.2, credits: 12.44 })).toBe('$1.32');
     expect(fmtSpent({ usd: 3.456 })).toBe('$3.46');
+    expect(fmtSpent({ usd: 0, credits: 0.25 })).toBe('<$0.01');
     expect(fmtSpent({ usd: 0 })).toBe('');
     expect(fmtSpent(undefined)).toBe('');
+    expect(spentTitle({ usd: 0.42, credits: 3 })).toContain('$0.45');
   });
 });
 

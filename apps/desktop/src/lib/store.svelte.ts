@@ -1,4 +1,5 @@
 import { modelThinking } from '@howlness/protocol';
+import { totalUsd } from './format';
 import { setClearedAt } from './clearedView.svelte';
 import type { SettingsPageId, WorkspaceSettingsId } from './settingsNav';
 import { confirmAction } from './ui/confirm.svelte';
@@ -1512,7 +1513,7 @@ export class Store {
     if (!scopeId) return 0;
     return (this.app?.sessions ?? [])
       .filter((session) => session.scopeId === scopeId)
-      .reduce((sum, session) => sum + (session.costUsd ?? 0), 0);
+      .reduce((sum, session) => sum + totalUsd(session.costUsd, session.credits), 0);
   }
 
   /** What the tray tooltip and the OS icon marks show; see `attentionOf`. */

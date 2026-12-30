@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
-import { fmtTime, fmtUsd } from '../format';
+import { fmtTime, fmtUsd, totalUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
 import { awaitsApproval, launchedState, leadIsEmpty, leadRole, leadTitle, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
@@ -82,7 +82,7 @@ const about = $derived(master
     ? `Answers what ${group.key} delivered and what follow-ups remain; the change is archived, so its stages cannot run`
     : `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the Workspace Master`
   : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the Change Masters and to ' : ''}new sessions`);
-const cost = $derived(session && session.costUsd > 0 ? fmtUsd(session.costUsd) : null);
+const cost = $derived(session && totalUsd(session.costUsd, session.credits) > 0 ? fmtUsd(totalUsd(session.costUsd, session.credits)) : null);
 /** The Workspace Master shows its own conversation's spend; a Change Master shows the whole change's total spend. */
 const shownCost = $derived(master ? group?.cost ?? null : cost);
 /** The card has no subtitle line: its state, activity/last reply and empty hint stay in the title and accessible name. */

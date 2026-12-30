@@ -4,7 +4,7 @@ import Dialog from '../ui/Dialog.svelte';
 import { hookAction, hookRunMode, hookTrigger, type HookRunRecord } from '@howlness/protocol';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
-import { fmtContext, fmtCredits } from '../format';
+import { creditsToUsd, fmtContext, fmtUsd } from '../format';
 import { formatHookPrompt, hookOutcome, hookResponse } from '../hookRunDetails';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
@@ -143,7 +143,7 @@ function openHook(): void {
               <dd class="hr-help hr-usage">
                 <span>Effort: {run.effort ?? 'not recorded'}</span>
                 <span>Context: {run.contextWindow ? `${fmtContext(run.contextWindow)} tokens` : run.contextTier === 'long_context' ? 'long context' : run.contextTier === 'default' ? 'default tier' : 'not recorded'}</span>
-                <span>{run.credits == null ? 'Credits: not recorded' : `Spent: ${fmtCredits(run.credits)}`}</span>
+                <span>{run.credits == null ? 'Spent: not recorded' : `Spent: ${fmtUsd(creditsToUsd(run.credits))}`}</span>
               </dd>
             </div>
           {/if}

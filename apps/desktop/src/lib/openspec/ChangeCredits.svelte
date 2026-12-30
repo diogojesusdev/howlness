@@ -2,12 +2,11 @@
 import EmptyState from '../ui/EmptyState.svelte';
 import type { ChangeDetail, OpenSpecStep } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { fmtCredits, fmtUsd } from '../format';
+import { fmtUsd, totalUsd } from '../format';
 import { STEPS } from './steps';
 
 /**
- * The Credits tab of the change side bar: what the change's Copilot sessions
- * spent, in total, per step (Propose, Apply, Archive) and per session. It used
+ * The spend of a change, in total, per step (Propose, Apply, Archive) and per session. It used
  * to sit inside the stage list.
  */
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
@@ -15,17 +14,19 @@ let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
 const cost = $derived(detail.cost);
 const sessions = $derived(cost?.sessions ?? []);
 const stepRows = $derived(STEPS.map((step: OpenSpecStep) => ({ step, cost: cost?.steps.find((item) => item.step === step) ?? null })));
-const amount = (credits: number | null | undefined, usd: number | null | undefined) => ((credits ?? 0) > 0 ? fmtCredits(credits) : (usd ?? 0) > 0 ? fmtUsd(usd ?? 0) : '–');
+const amount = (credits: number | null | undefined, usd: number | null | undefined) => {
+  const total = totalUsd(usd, credits);
+  return total > 0 ? fmtUsd(total) : '–';
+};
 const any = $derived((cost?.credits ?? 0) > 0 || (cost?.total ?? 0) > 0);
 </script>
 
-<section class="cc" aria-label="Credits">
+<section class="cc" aria-label="Cost">
   {#if !any}
-    <EmptyState line>Nothing spent yet: the sessions of this change have not used any credits.</EmptyState>
+    <EmptyState line>Nothing spent yet: the sessions of this change have no recorded cost.</EmptyState>
   {:else}
     <div class="cc-total">
-      {#if (cost?.credits ?? 0) > 0}<span title="AI credits spent by every session of this change"><strong>Copilot</strong> {fmtCredits(cost?.credits)}</span>{/if}
-      {#if (cost?.total ?? 0) > 0}<span title="What every session of this change cost"><strong>Total</strong> {fmtUsd(cost?.total ?? 0)}</span>{/if}
+      <span title="What every session of this change cost"><strong>Total</strong> {amount(cost?.credits, cost?.total)}</span>
     </div>
     <div class="cc-title">Per step</div>
     <ul class="cc-list">

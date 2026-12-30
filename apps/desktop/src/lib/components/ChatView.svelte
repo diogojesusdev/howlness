@@ -19,7 +19,7 @@ import QuoteSelectionBar from './QuoteSelectionBar.svelte';
 import { quoteLabel } from '../fileQuote';
 import { api } from '../api';
 import { branchPrLink, sessionPrPath } from '../branchPr';
-import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
+import { fmtClock, fmtTokens, fmtUsd, shortModel, totalUsd } from '../format';
 import { replyTail } from '../replyTime';
 import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
@@ -1759,8 +1759,7 @@ const kindLabel = $derived(session && !lead && !stage
               <Chip quiet class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>
             {/if}
           {/if}
-          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip quiet class="hl-cost" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
-          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip quiet class="hl-cost" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
+          {#if totalUsd(session.costUsd, session.credits) > 0}<Chip quiet class="hl-cost" title="Estimated spend of this session">{fmtUsd(totalUsd(session.costUsd, session.credits))}</Chip>{/if}
           <UsageChip {session} />
         </div>
         <div class="hz-head-actions">

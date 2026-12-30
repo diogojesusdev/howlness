@@ -1,5 +1,5 @@
 import type { RequestSettings, RequestUsage, TimelineItem } from '@howlness/protocol';
-import { fmtContext, fmtCredits, fmtDuration, fmtTokens, fmtUsd, shortModel } from './format';
+import { fmtContext, fmtDuration, fmtTokens, fmtUsd, shortModel, totalUsd } from './format';
 import { APPROVAL_LABELS } from './permissions';
 
 /** One line of a reply's "what this ran with and cost" panel. */
@@ -51,15 +51,12 @@ function settingsRows(settings: RequestSettings | undefined, model: string | und
 }
 
 /**
- * What one request cost, as its backend reported it: dollars on OpenRouter, AI credits on Copilot, and the tokens
+ * What one request cost, shown in dollars, and the tokens
  * when the backend reports them per call (the Copilot CLI reports its tokens once per turn, so a reply has none).
  */
 function usageRows(usage: RequestUsage | undefined): DetailRow[] {
-  const cost = usage?.costUsd != null && usage.costUsd > 0
-    ? fmtUsd(usage.costUsd)
-    : usage?.credits != null && usage.credits > 0
-      ? fmtCredits(usage.credits)
-      : NOT_REPORTED;
+  const dollars = totalUsd(usage?.costUsd, usage?.credits);
+  const cost = dollars > 0 ? fmtUsd(dollars) : NOT_REPORTED;
   const tokens = usage && (usage.tokensIn != null || usage.tokensOut != null)
     ? `${fmtTokens(usage.tokensIn ?? 0)} in · ${fmtTokens(usage.tokensOut ?? 0)} out`
     : NOT_REPORTED;

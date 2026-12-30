@@ -18,7 +18,7 @@ import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
-import { fmtContext, fmtUsd, shortModel } from '../format';
+import { fmtContext, fmtUsd, shortModel, totalUsd } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import { checkDeepSeekKey, checkOpenRouterKey } from '../keyShape';
 import { availableBackends } from '../backendChoice';
@@ -699,7 +699,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
           <Chip><Icon name="key-round" size={11} />no DeepSeek key</Chip>
         {/if}
       {/if}
-      <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</Chip>
+      <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + totalUsd(session.costUsd, session.credits), 0))}</Chip>
     </div>
     <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>
   </Card>

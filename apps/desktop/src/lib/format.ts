@@ -38,29 +38,24 @@ export function fmtUsdCents(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
-/** GitHub Copilot AI credits: a running total the CLI reports, not an estimate. */
-export function fmtCredits(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '— credits';
-  const rounded = value < 1 ? Math.round(value * 1000) / 1000 : Math.round(value * 100) / 100;
-  return `${rounded} credit${rounded === 1 ? '' : 's'}`;
-}
+/** The display rate for Copilot usage; the stored value remains in credits. */
+export const creditsToUsd = (credits: number): number => credits / 100;
 
-/**
- * What a change spent, short enough for a rail row or a header chip: Copilot credits when any session ran on Copilot
- * ("649 cr", "12.4 cr"), else dollars. Empty when nothing was spent.
- */
+/** The combined display total, including usage reported by Copilot. */
+export const totalUsd = (usd: number | null | undefined, credits: number | null | undefined): number =>
+  (usd ?? 0) + creditsToUsd(credits ?? 0);
+
+/** What a change spent, short enough for a rail row or header chip. */
 export function fmtSpent(spent: { usd: number; credits?: number } | null | undefined): string {
   if (!spent) return '';
-  const credits = spent.credits ?? 0;
-  if (credits > 0) return `${credits >= 100 ? Math.round(credits) : Math.round(credits * 10) / 10} cr`;
-  return spent.usd > 0 ? fmtUsdCents(spent.usd) : '';
+  const total = totalUsd(spent.usd, spent.credits);
+  return total > 0 ? fmtUsdCents(total) : '';
 }
 
-/** The same in full, for a tooltip: both currencies when there are both. */
+/** The same total for a tooltip. */
 export function spentTitle(spent: { usd: number; credits?: number } | null | undefined): string {
   if (!spent) return '';
-  const parts = [(spent.credits ?? 0) > 0 ? fmtCredits(spent.credits) : '', spent.usd > 0 ? fmtUsdCents(spent.usd) : ''].filter(Boolean);
-  return `Spent by every session of this change, archived and deleted ones included: ${parts.join(' · ')}`;
+  return `Spent by every session of this change, archived and deleted ones included: ${fmtUsdCents(totalUsd(spent.usd, spent.credits))}`;
 }
 
 export function fmtTokens(value: number): string {

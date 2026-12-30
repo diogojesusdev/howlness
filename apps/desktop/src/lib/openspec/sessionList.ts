@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@howlness/protocol';
-import { fmtUsd } from '../format';
+import { fmtUsd, totalUsd } from '../format';
 import { blockingWaitText, launchedState, stateMark, waitingFor, waitingText } from '../orchestration';
 import type { RailRowInfo } from '../railGroups';
 import { isJobStage, stageChipClass, stageIconName } from './stageStyle';
@@ -57,7 +57,7 @@ export function rowInfo(session: SessionSummary, context: { all: SessionSummary[
     tag: stage ? { text: stage, className: stageChipClass(stage), icon: stageIconName(stage) } : null,
     dot: orchestrating ? 'running' : stateMark(session),
     line: cardLine(session, context.all),
-    cost: session.costUsd > 0 ? fmtUsd(session.costUsd) : null,
+    cost: totalUsd(session.costUsd, session.credits) > 0 ? fmtUsd(totalUsd(session.costUsd, session.credits)) : null,
     compact: isJobStage(stage),
   };
 }

@@ -1,6 +1,6 @@
 # ADR-0065: "Review all with AI" reviews every open PR of a Jira item against its acceptance criteria and shows what it cost
 
-- **Status:** Accepted
+- **Status:** Accepted (cost display superseded by ADR-0099)
 - **Date:** 2026-12-28
 - **Sources:** user decisions relayed by the Workspace Master session (2026-12-28; design artifact `art_1614c13c386f`);
   `apps/engine/src/review-groups.ts`, `review-cost.ts`, `review-criteria.ts`, `reviews.ts`; ADR-0022, ADR-0027,

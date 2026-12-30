@@ -1,6 +1,6 @@
 # ADR-0006: OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend
 
-- **Status:** Accepted
+- **Status:** Accepted (cost display superseded by ADR-0099)
 - **Date:** 2026-12-08 (D5 revisited; DeepSeek added 2026-12-17)
 - **Sources:** `docs/PLAN.md` §1 D5 (revised 2026-12-08, 2026-12-17); `docs/PLAN.md` §13 W6; [`docs/COPILOT-BACKEND.md`](../COPILOT-BACKEND.md) §1; [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md) › Editions
 

@@ -91,6 +91,7 @@ describe('the card of a session', () => {
     expect(info.title).toBeUndefined();
     expect(info.tag).toEqual({ text: 'Code review', className: 'stage-code-review', icon: 'scan-search' });
     expect(info.cost).toBe('$0.012');
+    expect(rowInfo(session('copilot', { costUsd: 0, credits: 3 }), context).cost).toBe('$0.030');
     expect(info.compact).toBe(true);
   });
 

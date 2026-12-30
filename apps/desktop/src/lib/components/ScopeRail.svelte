@@ -18,7 +18,7 @@ import { sharedView } from '../sharedView.svelte';
 import { railSharedSessions, sharedProviderLabel, sharedWorking, type SharedSessionInfo } from '../sharedSessions';
 import { duplicateSharedToLocal, moveSessionToShared } from '../sessionTransfer';
 import { canMoveToShared } from '../sessionTransferRules';
-import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
+import { fmtClock, fmtTime, fmtUsd, fmtUsdCents, totalUsd } from '../format';
 import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText, workingCount } from '../orchestration';
 import { isPickClick, pickAll, pickRow as pickRowState } from '../railSelection';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
@@ -64,8 +64,8 @@ import { progressView } from '../openspec/progress.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import { draftPlace } from '../railDraft';
 
-/** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
-const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (session.credits ?? 0) > 0 ? `${fmtCredits(session.credits)} spent` : ''].filter(Boolean).join('\n');
+/** The hover text of a session in the rail includes its Copilot spend. */
+const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (session.credits ?? 0) > 0 ? `${fmtUsd(totalUsd(session.costUsd, session.credits))} spent` : ''].filter(Boolean).join('\n');
 
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
@@ -490,7 +490,7 @@ const scopeTotals = $derived.by(() => {
   for (const session of store.app?.sessions ?? []) {
     const entry = totals.get(session.scopeId) ?? { ...emptySummaryCounts(), agents: 0, spend: 0 };
     // The spend of a workspace covers every session it ever ran, archived and review sessions included.
-    entry.spend += session.costUsd ?? 0;
+    entry.spend += totalUsd(session.costUsd, session.credits);
     if (!session.archivedAt && !isHookSession(session)) {
       // Waiting, approval, failed and running sessions: the row's summary mark comes from these counts.
       countSummarySession(entry, session);

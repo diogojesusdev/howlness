@@ -48,6 +48,7 @@ describe('sessionCardFacts', () => {
 
   it('shows the spend and the plan progress when it has them', () => {
     expect(facts({ costUsd: 0.0009, todosDone: 2, todosTotal: 5 })).toMatchObject({ cost: 'spent $0.0009', todos: '2/5 todos' });
+    expect(facts({ costUsd: 0.42, credits: 3 }).cost).toBe('spent $0.450');
     expect(facts({ todosDone: 0, todosTotal: 3 }).todos).toBe('0/3 todos');
     expect(facts({ costUsd: 0 }).cost).toBe('');
   });

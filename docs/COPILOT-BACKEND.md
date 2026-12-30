@@ -28,8 +28,8 @@ The Copilot CLI exposes two programmatic interfaces:
 **We implement ACP.** It preserves the two features that make howlness's chat different from a terminal:
 blocking approval cards and blocking questions. Per-turn JSON mode cannot gate a tool call after it starts,
 which would quietly turn "safe" mode into `--allow-all-tools` — a security regression we refuse to ship.
-The credit figure comes from the CLI's own event log, not from the ACP stream, and the UI labels it as AI
-credits instead of inventing dollars.
+The credit figure comes from the CLI's own event log, not from the ACP stream. The UI displays it in dollars at
+the user's chosen rate of one cent per credit (ADR-0099).
 
 Reference: <https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server>
 and the local wire probe captured while building this (`initialize`, `session/new`, `session/prompt`,
@@ -97,7 +97,7 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 | `ui_*` browser tools + inline screenshots | ✅ | Over the engine's MCP endpoint, same preset gating as PI; `ui_open` has no `cdp` attach here |
 | Session, OpenSpec and coordination tools (`start_session`, `message_session`, `configure_session`, `list_sessions`, `openspec_run_stage`, `suggest_next_steps`, `publish_artifact`, …) | ✅ | served to the CLI by the engine's per-session MCP endpoint (`/mcp/:sessionId`, `copilotMcpTools` in `sessions.ts`), so a Copilot Change Master or Workspace Master can delegate. They are auto-approved, except `start_command`. `ask_user`, `task`, `wait_for_session` and the plan/notes/ui tools are not exposed. Needs a CLI that honours `mcpServers` |
 | MCP servers | partial | passed in `session/new` for CLIs that support it (≥ ~1.0.120); 1.0.92 ignores them. Configure → MCP lists the CLI's own servers in nested source tabs and switches them with `copilot mcp enable/disable` (Copilot's own settings, new sessions only). Source tabs remember the selection separately for Skills and MCP. Agents have no CLI switch, so that tab keeps the howlness list. On this backend no Customize tab offers "Import from Copilot": the CLI already reads those resources, and they stay listed under their Copilot source. A workspace's Workspace settings shows that Copilot group read-only: its switch is the CLI's own and applies everywhere. Servers with more than 20 tools (and the user's own servers set to load on demand) are not loaded by the CLI: the agent reaches them through `mcp_find_tools` / `mcp_call_tool`, which the engine serves and connects itself (ADR-0061). `copilot-mcp-exposure.json` in the data folder (`{"<server>": "direct" \| "deferred"}`) overrides that per server. Built-in and OAuth HTTP servers always stay with the CLI |
-| Cost | tokens + AI credits, never USD | `usage_update` gives tokens/context. ACP has no cost field, so the engine reads the CLI's own `session.usage_checkpoint` (`totalNanoAiu`, 10⁹ nano-AIU = 1 credit) from `~/.copilot/session-state/<id>/events.jsonl` and reports credits. The metrics line shows tokens/context **and** credits, never an invented dollar figure |
+| Cost | tokens + dollar display | `usage_update` gives tokens/context. ACP has no cost field, so the engine reads the CLI's own `session.usage_checkpoint` (`totalNanoAiu`, 10⁹ nano-AIU = 1 credit) from `~/.copilot/session-state/<id>/events.jsonl` and reports credits. The UI converts them at $0.01 per credit (ADR-0099) |
 | Monthly quota | ✅ (best effort) | ACP carries no account data, so `copilot/quota.ts` reads the premium quota of the CLI's account from GitHub's `copilot_internal/user` (`quota_snapshots.premium_interactions`) through `gh api` on the CLI's host, so no token passes through howlness. It is cached (5 min), read again after a Copilot turn (at most every 20 s), pushed as `copilot.quota`, and shown in the top bar on every page as "Copilot N% used" with a thin bar (warning at 25% left, danger at 10% left; ADR-0055). It needs `gh` signed in to the same host; without it, an unlimited plan, or any failure, it is simply not shown |
 | Resume after restart | ✅ | `session/load`; if the CLI state is gone, a new session starts and the UI timeline is unchanged |
 
@@ -186,10 +186,8 @@ export interface BackendCapabilities {
 - Top bar readiness chip becomes backend-aware (OpenRouter key vs Copilot CLI status).
 - Model/effort pickers are data-driven: the engine serves Copilot models when that backend is selected;
   `pricing: null` already hides the per-token price line.
-- Chat metrics: for `costUnit: 'credits'` the line shows tokens/context **and** AI credits, never USD;
-  scope totals and About spend only show dollars that actually exist (Copilot sessions have none).
-- OpenSpec change progress adds the credits of every Copilot run in the change and labels the total as
-  credits; OpenRouter runs still contribute USD.
+- Chat, scope and About costs display Copilot usage as dollars at one cent per credit.
+- OpenSpec change costs add converted Copilot usage to the dollar costs of other backends.
 - New-session draft model starts empty for Copilot so the engine resolves its default model.
 
 ## 7. Risks and limits
@@ -201,8 +199,8 @@ export interface BackendCapabilities {
   feature appears when the CLI updates.
 - **Credits come from the CLI's event log, not ACP.** `~/.copilot/session-state/<id>/events.jsonl` is a
   private CLI format: the engine reads the last `session.usage_checkpoint` and treats a missing log as
-  "unknown" rather than zero. A CLI change to that file shows no credits (a visible gap, not a wrong number),
-  and we never convert credits to dollars.
+  "unknown" rather than zero. A CLI change to that file leaves the cost unknown; the displayed dollar figure
+  otherwise uses the requested one-cent-per-credit rate.
 - **`COPILOT_HOME` overrides the folder** the CLI and the engine both use; if the CLI runs with one home and
   the engine starts without it, credits read as unknown.
 - **Copilot sessions are stored by the Copilot CLI** (`~/.copilot/session-state`); deleting a howlness
