@@ -38,7 +38,7 @@ import { TerminalManager, terminalSupported } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
-import { findImageFile, imageHeaders } from './image-files.js';
+import { findImageFile, imageHeaders, inlineHtmlImages } from './image-files.js';
 import { buildCanvasSdkScript, injectCanvasSdk } from './canvas-sdk.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
@@ -1179,9 +1179,22 @@ async function main(): Promise<void> {
     .open('GET', '/preview/artifacts/:scopeId/:artifactId/:signature/:name', ({ params, url, res }) => {
       const found = artifacts.preview(params.scopeId!, params.artifactId!, params.signature!);
       if (!found) throw new HttpError(404, 'This preview link is no longer valid.');
-      const body = found.artifact.kind === 'html' && url.searchParams.get('canvas') === '1'
-        ? injectCanvasSdk(found.data, found.artifact)
-        : found.data;
+      let body = found.data;
+      if (found.artifact.kind === 'html') {
+        body = Buffer.from(inlineHtmlImages(body.toString('utf8'), (kind, id) => {
+          if (kind === 'image') {
+            const item = attachments.get(id);
+            return item ? { mime: item.mime, data: fs.readFileSync(item.file) } : null;
+          }
+          try {
+            const other = artifacts.bytes(params.scopeId!, id);
+            return { mime: other.artifact.mime, data: other.data };
+          } catch {
+            return null;
+          }
+        }), 'utf8');
+        if (url.searchParams.get('canvas') === '1') body = injectCanvasSdk(body, found.artifact);
+      }
       res.writeHead(200, { ...previewHeaders(found.artifact, false), 'content-length': body.length });
       res.end(body);
       return undefined;

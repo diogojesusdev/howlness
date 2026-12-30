@@ -121,6 +121,8 @@ $effect(() => {
 // What the user selected inside the reader, for "Quote selection".
 $effect(() => {
   const node = body;
+  // A canvas reports its own selection (below); the page's selection must not clear it.
+  const framed = artifact.kind === 'html' && !source;
   if (!node || editing) {
     selection = '';
     quotePos = null;
@@ -129,6 +131,7 @@ $effect(() => {
   const update = () => {
     const picked = window.getSelection();
     const inside = picked && picked.rangeCount > 0 && node.contains(picked.anchorNode) && node.contains(picked.focusNode);
+    if (framed && !inside) return;
     selection = inside ? picked.toString().trim() : '';
     quotePos = null;
     if (!selection || !picked) return;
@@ -172,6 +175,16 @@ $effect(() => {
 
   const onMessage = (event: MessageEvent) => {
     if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    const picked = event.data as { __howlness?: unknown; text?: unknown; x?: unknown; y?: unknown } | null;
+    if (picked?.__howlness === 'selection') {
+      const box = frame.getBoundingClientRect();
+      selection = typeof picked.text === 'string' ? picked.text : '';
+      quotePos = selection ? {
+        x: Math.max(80, Math.min(window.innerWidth - 80, box.left + Number(picked.x || 0))),
+        y: Math.max(box.top + 34, Math.min(box.bottom, box.top + Number(picked.y || 0) - 6)),
+      } : null;
+      return;
+    }
     if (!isCanvasRequest(event.data)) return;
     void handleCanvasMessage(canvasHost, scope, currentArtifact, event.data).then((response) => {
       try {

@@ -319,6 +319,20 @@ export function buildCanvasSdkScript(meta?: CanvasMeta): string {
     }
   });
 
+  // A selection in the canvas offers Quote like any other text (ADR-0091); the viewer draws the bar, so it is told where.
+  var selectionTimer = null;
+  document.addEventListener('selectionchange', function () {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(function () {
+      var picked = window.getSelection();
+      var text = picked && picked.rangeCount ? String(picked).trim() : '';
+      var rect = text ? picked.getRangeAt(0).getBoundingClientRect() : null;
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ __howlness: 'selection', text: text, x: rect ? rect.left + rect.width / 2 : 0, y: rect ? rect.top : 0 }, '*');
+      }
+    }, 120);
+  });
+
   if (window.parent && window.parent !== window) {
     post('init', {}).then(function (ctx) {
       if (ctx && typeof ctx === 'object') {

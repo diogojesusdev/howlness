@@ -127,6 +127,10 @@ export const ARTIFACT_GUIDANCE = [
   + 'ui_screenshot gave you, howlness:artifact/<id> for an image artifact, or the path of an image file on this machine (forward slashes; '
   + 'wrap a path with spaces in <>). Web addresses do not load. Put a picture where it says more than words, such as before and after '
   + 'of a UI change in a report; in an artifact prefer the howlness links, since a scratch file may be gone when it is read.',
+  'Reports are HTML by default: publish a report, analysis, review or before/after comparison as one self-contained .html file, so it can '
+  + 'use layout, tables you can sort, collapsible detail, and buttons that act (data-howl-prompt). Keep it dark, readable in a narrow '
+  + 'side panel, and draw diagrams as inline SVG or HTML (mermaid is not drawn there). Pictures go in as <img src="howlness:image/<id>"> or '
+  + 'howlness:artifact/<id> (file paths do not load in HTML). Use markdown for plans, specs and short notes the user will edit, or when asked.',
   'Live HTML canvases: any .html artifact has window.howlness pre-loaded to talk both ways with sessions and the workspace — send or queue prompts '
   + '(howlness.sendPrompt(text, { mode: "queue" | "now" | "steer", sessionId? }) or <button data-howl-prompt="...">), send structured UI state (howlness.sendState(data, prompt)), '
   + 'read session chat history & plans (await howlness.getSession(id?), await howlness.getHistory(id?)), inspect or drive workspace sessions '

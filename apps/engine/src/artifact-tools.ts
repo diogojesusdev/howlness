@@ -37,7 +37,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       + 'howlness.ws(), and <button data-howl-prompt="...">), a visual concept or mockup (PNG, SVG), a design, a report, a plan, a spec. '
       + 'Artifacts are kept by howlness outside the repo and shared by every session of it, so never '
       + 'write such deliverables into the repo. Give a short title and either the text (content; the file name sets the kind: '
-      + '.md markdown by default, .html, .svg, .txt) or the path of a file you wrote (copied in; an image or a page you rendered, '
+      + 'reports as .html; .md for plans, specs and short notes, and it is what you get with no file name; .svg, .txt) or the path of a file you wrote (copied in; an image or a page you rendered, '
       + 'relative to the working folder or absolute). Publishing again with the same id updates it; passing id + open: true with no content/path '
       + 'opens that existing artifact in the right-side panel. If the user or another '
       + 'session changed it since you last wrote it, pass the etag you read with read_artifacts, after taking their change into '

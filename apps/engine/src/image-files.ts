@@ -45,3 +45,17 @@ export function imageHeaders(mime: string): Record<string, string> {
     'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
   };
 }
+
+/**
+ * An HTML artifact runs sandboxed with no token, so its screenshot and artifact pictures are put in the page as data
+ * when it is served. File paths are deliberately not: the page's own scripts could read whatever was put there.
+ */
+export function inlineHtmlImages(
+  html: string,
+  load: (kind: 'image' | 'artifact', id: string) => { mime: string; data: Buffer } | null,
+): string {
+  return html.replace(/(\bsrc\s*=\s*["']?|url\(\s*["']?)howlness:(image|artifact)\/([\w-]+)/gi, (all, lead: string, kind: string, id: string) => {
+    const found = load(kind.toLowerCase() as 'image' | 'artifact', id);
+    return found && found.mime.startsWith('image/') ? `${lead}data:${found.mime};base64,${found.data.toString('base64')}` : all;
+  });
+}
