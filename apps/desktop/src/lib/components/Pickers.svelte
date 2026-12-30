@@ -7,6 +7,7 @@ import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ConfigField, ContextTier, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
+import { effortLevels } from '../modelEffort';
 import { contextChoiceOptions } from '../openspec/stageContext';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
 import { floating } from '../ui/floating';
@@ -134,10 +135,7 @@ function originLabel(origin?: AssetOrigin): string {
   return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : origin === 'copilot' ? 'copilot cli' : 'howlness';
 }
 
-const thinkingLevels = $derived.by(() => {
-  if (model?.thinkingLevels?.length) return model.thinkingLevels;
-  return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-});
+const thinkingLevels = $derived(effortLevels(store.pickerModels, store.picks.model));
 
 
 function chooseTab(kind: 'preset' | 'skills', tab: PickerTab) {

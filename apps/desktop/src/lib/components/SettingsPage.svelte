@@ -34,6 +34,7 @@ import { backendAutoApprover, backendDefaults, backendRunbookGenerator, updateBa
 import { settingsTargetBackend } from '../settingsTarget';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
+import { effortOptions, effortValue } from '../modelEffort';
 import Spinner from './Spinner.svelte';
 
 const section = $derived(store.settingsSection);
@@ -185,7 +186,6 @@ function onlyAllowed(backend: BackendId, reference: string): Promise<void> {
   allowedQueue = allowedQueue.then(() => saveAllowed(backend, [reference])).catch(() => undefined);
   return allowedQueue;
 }
-const EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const isTargetCopilot = $derived(targetBackend === 'copilot');
 const modelOptions = $derived([
   { value: '', label: 'Last used model' },
@@ -534,10 +534,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
             placeholder="Last used model"
             searchPlaceholder="Search models"
             ariaLabel="Model new sessions start on"
-            onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { model: next || null }) }, 'defaultModel')} />
+            onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { model: next || null, ...(targetDefaults.thinking ? { thinking: effortValue(targetModels, next, targetDefaults.thinking) } : {}) }) }, 'defaultModel')} />
         </div>
         <Field label="First-run effort" style="min-width:160px">
-          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={targetDefaults.thinking ?? 'medium'} onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { thinking: next }) }, 'thinking')} ariaLabel="Effort" />
+          <Select options={effortOptions(targetModels, targetDefaults.model)} value={effortValue(targetModels, targetDefaults.model, targetDefaults.thinking ?? 'medium')} onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { thinking: next }) }, 'thinking')} ariaLabel="Effort" />
         </Field>
         <Field label="Context" style="min-width:140px">
           <Select options={contextOptions(targetDefaults.context ?? {}, targetDefaults.model, 'Last used')} value={contextValue(targetDefaults.context ?? {})} onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { context: contextSelectFields(next, isTargetCopilot) }) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
@@ -560,10 +560,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
             placeholder="Last used model"
             searchPlaceholder="Search models"
             ariaLabel="Model of the runbook generator"
-            onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { model: next || null }) }, 'runbookGenerator')} />
+            onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { model: next || null, ...(targetRunbook.thinking ? { thinking: effortValue(targetModels, next || targetDefaults.model, targetRunbook.thinking) } : {}) }) }, 'runbookGenerator')} />
         </div>
         <Field label="Effort" style="min-width:160px">
-          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={runbookThinking} onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { thinking: next }) }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
+          <Select options={effortOptions(targetModels, runbookModel)} value={effortValue(targetModels, runbookModel, runbookThinking)} onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { thinking: next }) }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
         </Field>
         <Field label="Context" style="min-width:140px">
           <Select options={runbookContextOptions} value={runbookContext} onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { context: contextSelectFields(next, isTargetCopilot) }) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
@@ -583,10 +583,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
             placeholder="Auto"
             searchPlaceholder="Search models"
             ariaLabel="Model of auto approval"
-            onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { model: next || 'auto' }) }, 'autoApprover')} />
+            onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { model: next || 'auto', thinking: effortValue(targetModels, next, targetAutoApprover.thinking) }) }, 'autoApprover')} />
         </div>
         <Field label="Effort" style="min-width:160px">
-          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={targetAutoApprover.thinking} onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { thinking: next }) }, 'autoApprover')} ariaLabel="Effort of auto approval" />
+          <Select options={effortOptions(targetModels, autoApproverUnavailable ? null : autoApproverModel)} value={effortValue(targetModels, autoApproverUnavailable ? null : autoApproverModel, targetAutoApprover.thinking)} onchange={(next) => patch({ autoApprovers: updateBackendAutoApprover(settings, targetBackend, { thinking: next }) }, 'autoApprover')} ariaLabel="Effort of auto approval" />
         </Field>
       </div>
       {#if autoApproverUnavailable}

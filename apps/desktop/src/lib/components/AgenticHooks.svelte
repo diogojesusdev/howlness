@@ -12,6 +12,7 @@ import { onMount, tick } from 'svelte';
 import { hookAction, hookTrigger, type HookInfo, type HookOrigin } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { brainstormPrompt, frequencyLabel, groupHooks, modeLabel, OPENSPEC_SECTION, outcomeLabel, outcomeTone, scopeLine, splitOpenSpec, waitsOn } from '../hooks';
+import { effortOptions, effortValue } from '../modelEffort';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -73,7 +74,7 @@ const shippedGroups = $derived(groupHooks(shippedSplit.general, query));
 const shippedOpenSpec = $derived(groupHooks(shippedSplit.openspec, query).flatMap((group) => group.hooks));
 const offCount = $derived(yours.filter((hook) => !hook.enabled).length);
 const modelOptions = $derived((store.app?.models ?? []).map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name || item.id, hint: item.provider })));
-const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh'].map((value) => ({ value, label: value }));
+const efforts = $derived(effortOptions(store.app?.models ?? [], model, ['minimal', 'low', 'medium', 'high', 'xhigh']));
 const agentOptions = $derived(store.presets.filter((preset) => !preset.hidden && !preset.disabled).map((preset) => ({ value: preset.id, label: preset.name })));
 
 async function showCreation(view: CreationView): Promise<void> {
@@ -102,7 +103,7 @@ function finishCreation(): void {
 async function brainstorm(): Promise<void> {
   starting = true;
   try {
-    await store.brainstormHook({ prompt: brainstormPrompt({ when, what, extra }), model: model || null, thinking, presetId: presetId || null });
+    await store.brainstormHook({ prompt: brainstormPrompt({ when, what, extra }), model: model || null, thinking: effortValue(store.app?.models ?? [], model, thinking), presetId: presetId || null });
     when = '';
     what = '';
     extra = '';
@@ -177,7 +178,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
     <div class="hk-start">
       <div class="hk-start-picks">
         <Select options={modelOptions} value={model} onchange={(next) => (model = next)} ariaLabel="Model of the brainstorm session" placeholder="Default model" />
-        <Select options={efforts} value={thinking} onchange={(next) => (thinking = next)} ariaLabel="Effort" />
+        <Select options={efforts} value={effortValue(store.app?.models ?? [], model, thinking)} onchange={(next) => (thinking = next)} ariaLabel="Effort" />
         <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Persona" placeholder="Default persona" />
       </div>
       <Button icon="pencil" disabled={starting} title="Skip the brainstorm and fill in the hook editor yourself" onclick={() => void showCreation('manual')}>Build manually</Button>

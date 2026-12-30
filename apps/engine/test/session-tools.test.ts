@@ -484,6 +484,11 @@ describe('session tools', () => {
       expect(listed).toContain('Efforts: low, high');
     });
 
+    it('identifies Fusion tiers when the model is available', async () => {
+      const { tools } = full({ sessionCatalog: () => ({ presets: [], skills: [], models: ['copilot/fusion'], efforts: ['medium', 'standard', 'high', 'max'] }) });
+      expect(outputOf(await findTool(tools, 'list_sessions').execute('c', {}))).toContain('Copilot Fusion efforts: standard, high, max');
+    });
+
     it('lets the task tool pick a model and run in the background', async () => {
       const spawn = vi.fn(async () => ({ childId: 'kid', ok: true, text: '' }));
       const host = { ...makeHost(makeBridge()), spawnSubagent: spawn };

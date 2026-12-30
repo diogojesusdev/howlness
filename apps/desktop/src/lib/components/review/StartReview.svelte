@@ -6,6 +6,7 @@
  */
 import type { ContextTier, ReviewConfiguration, ReviewRole } from '@howlness/protocol';
 import { fmtContext } from '../../format';
+import { effortLevels, effortValue } from '../../modelEffort';
 import { resolveContext, resolveModel, resolveThinking } from '../../lastUsed';
 import { contextChoiceOptions } from '../../openspec/stageContext';
 import { desk } from '../../review/desk.svelte';
@@ -43,8 +44,7 @@ const agents = $derived(store.presets.filter((preset) => !preset.disabled && !pr
 const modelOptions = $derived(store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name, hint: item.contextWindow ? fmtContext(item.contextWindow) : '' })));
 const infoOf = (model: string) => store.models.find((item) => `${item.provider}/${item.id}` === model);
 const levelsOf = (model: string) => {
-  const info = infoOf(model);
-  return info?.thinkingLevels?.length ? info.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max'];
+  return effortLevels(store.models, model, ['low', 'medium', 'high', 'xhigh', 'max']);
 };
 
 /** One session's settings: its own picks, then what it ran with last time, then `base` (the shared choice), then the defaults. */
@@ -56,7 +56,7 @@ function settle(own: ReviewConfiguration | undefined, remembered: ReviewConfigur
   const sizes = infoOf(model)?.contextSizes;
   return {
     model,
-    thinking: levels.includes(wanted) ? wanted : levels.includes('high') ? 'high' : levels[0]!,
+    thinking: effortValue(store.models, model, wanted, levels),
     agent: [own?.presetId, remembered?.presetId, base?.agent, 'code-reviewer'].find((id) => id && agents.some((item) => item.value === id)) ?? agents[0]?.value ?? 'code-reviewer',
     // A model known to have no long tier starts on Default, whatever was used last.
     context: wantedContext === 'long_context' && sizes && !sizes.long_context ? 'default' : wantedContext,

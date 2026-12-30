@@ -4,6 +4,7 @@ import { backendDefaults, stageDefaultsFor, type BackendId, type ModelInfo, type
 import { shortModel } from '../format';
 import { contextSelectFields, contextSelectName, contextSelectValue, contextSelectValues } from './stageContext';
 import { store } from '../store.svelte';
+import { effortOptions as modelEffortOptions, effortValue } from '../modelEffort';
 
 /**
  * The four pickers of one OpenSpec stage: persona, model, effort and context, drawn as four cells of the grid they sit
@@ -27,7 +28,6 @@ let { stage, global, local, backend, models, cells = false, labelled = false, on
   onchange: (stage: string, choice: OpenSpecStageChoice | null) => void;
 } = $props();
 
-const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const workspace = $derived(local !== undefined);
 const copilot = $derived(backend === 'copilot');
 const choice = $derived((workspace ? local?.[stage.name] : global[stage.name]) ?? {});
@@ -90,9 +90,10 @@ const modelOptions = $derived.by(() => {
   ], [choice.model ?? shown.model, ...(workspace ? [] : [shown.model])], (value) => value);
 });
 
+const effortModel = $derived(choice.model || shown.model);
 const effortOptions = $derived([
-  ...(workspace ? [{ value: '', label: `Global: ${shown.thinking}` }] : []),
-  ...THINKING.map((level) => ({ value: level, label: level })),
+  ...(workspace ? [{ value: '', label: `Global: ${effortValue(models, effortModel, shown.thinking)}` }] : []),
+  ...modelEffortOptions(models, effortModel),
 ]);
 
 const contextOptions = $derived.by(() => {
@@ -114,8 +115,10 @@ function change(field: 'presetId' | 'model' | 'thinking' | 'context', value: str
     Object.assign(next, contextSelectFields(value, copilot));
   } else if (value) {
     next[field] = value;
+    if (field === 'model' && next.thinking) next.thinking = effortValue(models, value, next.thinking);
   } else {
     delete next[field];
+    if (field === 'model' && next.thinking) next.thinking = effortValue(models, workspace ? shown.model : tierDefaults[stage.tier].model, next.thinking);
   }
   onchange(stage.name, Object.keys(next).length ? next : null);
 }
@@ -131,7 +134,7 @@ function change(field: 'presetId' | 'model' | 'thinking' | 'context', value: str
 </span>
 <span class="sst-cell" class:sst-labelled={labelled} role={cells ? 'cell' : undefined}>
   <span class="sst-label" aria-hidden="true">Effort</span>
-  <Select options={effortOptions} value={shownValue('thinking', shown.thinking)} onchange={(next) => change('thinking', next)} ariaLabel={`Effort for ${stage.name}`} />
+  <Select options={effortOptions} value={workspace && !choice.thinking ? '' : effortValue(models, effortModel, choice.thinking ?? shown.thinking)} onchange={(next) => change('thinking', next)} ariaLabel={`Effort for ${stage.name}`} />
 </span>
 <span class="sst-cell" class:sst-labelled={labelled} role={cells ? 'cell' : undefined}>
   <span class="sst-label" aria-hidden="true">Context</span>

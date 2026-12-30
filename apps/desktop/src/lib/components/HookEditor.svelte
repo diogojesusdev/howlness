@@ -32,6 +32,7 @@ import {
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { blankHook, brainstormPrompt, definitionOf, outcomeLabel, outcomeTone } from '../hooks';
+import { effortOptions, effortValue } from '../modelEffort';
 import Button from '../ui/Button.svelte';
 import Field from '../ui/Field.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -96,7 +97,7 @@ const modelOptions = $derived([
   { value: 'auto', label: 'Auto (fast and cheap)', hint: 'Claude Haiku, then Gemini Flash, then GPT mini' },
   ...(store.app?.models ?? []).map((model) => ({ value: `${model.provider}/${model.id}`, label: model.name || model.id, hint: model.provider })),
 ]);
-const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: value }));
+const efforts = $derived(effortOptions(store.app?.models ?? [], draft.model));
 const toolOptions = [
   { value: 'none', label: 'Answer only (no tools)', hint: 'One quick model call: cheapest and fastest.' },
   { value: 'read-only', label: 'Read the session\'s files', hint: 'A hidden session that can read but never change anything.' },
@@ -424,8 +425,8 @@ async function discuss(): Promise<void> {
       {#if mode !== 'inline'}<p class="ws-faint small hk-mode-note">The hook always gets every value of the trigger and the session's links too; insert one only to point at it.</p>{/if}
       {#if usesModel}
         <div class="hk-grid hk-model">
-          <Field label="Model"><Select options={modelOptions} value={draft.model} onchange={(next) => (draft.model = next)} ariaLabel="Model" /></Field>
-          <Field label="Effort"><Select options={efforts} value={draft.effort} onchange={(next) => (draft.effort = next)} ariaLabel="Effort" /></Field>
+          <Field label="Model"><Select options={modelOptions} value={draft.model} onchange={(next) => { draft.model = next; draft.effort = effortValue(store.app?.models ?? [], next, draft.effort); }} ariaLabel="Model" /></Field>
+          <Field label="Effort"><Select options={efforts} value={effortValue(store.app?.models ?? [], draft.model, draft.effort)} onchange={(next) => (draft.effort = next)} ariaLabel="Effort" /></Field>
           <Field label="The hook can"><Select options={toolOptions} value={draft.tools} onchange={(next) => (draft.tools = next as HookDefinition['tools'])} ariaLabel="What the hook's model can do" /></Field>
           {#if draft.tools !== 'none'}
             <Field label="Persona"><Select options={agentOptions} value={draft.agent ?? ''} onchange={(next) => (draft.agent = next || null)} ariaLabel="Persona" /></Field>

@@ -20,7 +20,7 @@ import {
 } from '@howlness/protocol';
 import { readFrontmatter, writeFrontmatter } from '../../frontmatter.js';
 
-const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'standard', 'high', 'xhigh', 'max']);
 const TOOLS = new Set<HookTools>(['none', 'read-only', 'session']);
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : typeof value === 'number' ? String(value) : undefined);

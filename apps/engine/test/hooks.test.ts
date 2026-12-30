@@ -179,6 +179,11 @@ describe('hook catalog', () => {
 });
 
 describe('hook files', () => {
+  it('keeps the Fusion standard tier when a hook is saved and reloaded', () => {
+    const text = serializeHook(base({ model: 'copilot/fusion', effort: 'standard' }));
+    expect(parseHook(text).hook).toMatchObject({ model: 'copilot/fusion', effort: 'standard' });
+  });
+
   it('round-trips a hook and keeps defaults out of the file', () => {
     const text = serializeHook(base({ prompt: 'Check {{tool.args}}', enabled: false }));
     expect(text).not.toContain('timeoutSec');

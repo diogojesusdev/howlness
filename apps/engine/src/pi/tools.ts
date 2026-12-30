@@ -1885,6 +1885,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           const lines = [`Presets: ${presets}`, `Skills: ${list(catalog.skills.map((skill) => skill.name))}`];
           if (catalog.models) lines.push(`Models: ${list(catalog.models)}`);
           if (catalog.efforts) lines.push(`Efforts: ${list(catalog.efforts)}`);
+          if (catalog.models?.includes('copilot/fusion')) lines.push('Copilot Fusion efforts: standard, high, max');
           if (catalog.modes) lines.push(`Modes: ${list(catalog.modes)}`);
           if (catalog.backends) lines.push(`Backends: ${list(catalog.backends)}`);
           if (catalog.approvals) lines.push(`Approvals: ${list(catalog.approvals)}`);
