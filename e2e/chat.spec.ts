@@ -871,7 +871,7 @@ test('sends an annotated selection without main text', async ({ page }) => {
     selection.addRange(range);
     document.querySelector('.ws-messages')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.locator('.hl-qsel-bar').getByRole('button', { name: 'Add note' }).click();
+  await page.locator('.hl-qsel-bar').getByRole('button', { name: 'Quote with note' }).click();
   const field = page.getByRole('textbox', { name: 'Your note on this quote' });
   await field.fill('Why?');
   await field.press('Shift+Enter');

@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
 /**
  * The floating bar over selected text, the same on every surface that can be quoted (the thread, an artifact, a file,
- * a check result, My Notes): `Quote` puts the passage in the quotes strip of the next message; `Add note` opens a small
- * box by the selection for what the user wants to say about it, and Enter puts the quote and its note in the strip
+ * a check result, My Notes): `Quote` puts the passage in the quotes strip of the next message; `Quote with note` opens a
+ * small box by the selection for what the user wants to say about it, and Enter puts the quote and its note in the strip
  * together. Nothing scrolls and the message box does not take the focus, so the reader stays where they were reading.
  *
  * `value` is whatever the surface needs to make the quote later (the text, its author and message); the bar keeps its
@@ -35,6 +35,8 @@ let held = $state<{ value: T; pos: Point } | null>(null);
 let note = $state('');
 let box = $state<HTMLTextAreaElement | null>(null);
 let panel = $state<HTMLElement | null>(null);
+/** The bar's real width once laid out, so `placed` clamps it by its true size; 388 is a close first-frame guess. */
+let barWidth = $state(0);
 /** The selection a note was opened from: its page selection is gone, so the bar stays hidden until the surface reports a new one. */
 let spent = $state.raw<Point | null>(null);
 
@@ -118,11 +120,11 @@ $effect(() => () => mark(null));
     </div>
   </div>
 {:else if pos && pos !== spent && value !== null}
-  <div class="hl-qsel-bar" style={placed(pos, 260)}>
+  <div class="hl-qsel-bar" bind:clientWidth={barWidth} style={placed(pos, barWidth || 388)}>
     <Button size="sm" action="quote" title="Quote the selected text in your next message"
       onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quoteNow}>Quote</Button>
-    <Button size="sm" icon="message-square-plus" title="Quote the selected text with a note on what you want to say about it"
-      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={() => void openNote()}>Add note</Button>
+    <Button size="sm" action="quote" title="Quote the selected text and add a note on what you want to say about it"
+      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={() => void openNote()}>Quote with note</Button>
     {@render extra?.()}
   </div>
 {/if}
@@ -131,7 +133,10 @@ $effect(() => () => mark(null));
   .hl-qsel-bar, .hl-qsel-note {
     position: fixed; z-index: var(--layer-popup); transform: translate(-50%, -100%);
   }
-  .hl-qsel-bar { display: inline-flex; align-items: stretch; gap: 4px; white-space: nowrap; }
+  .hl-qsel-bar {
+    display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 4px;
+    width: max-content; max-width: calc(100vw - 16px); white-space: nowrap;
+  }
   .hl-qsel-bar :global(.ws-btn-tiny) {
     background: var(--surface-highlight); color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);
   }

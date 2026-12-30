@@ -485,13 +485,13 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   something (`now`, `5m`, `3h`, `2d`: no "ago"); a newer run of the same stage of the same change strikes the older ones
   through. The launched stage rows under a lead show the same compact age. A hover session card keeps the grammatical
   sentence ("last changed 5m ago").
-- **Selecting text offers Quote and Add note wherever text is read** (ADR-0091). The chat thread, an artifact reader
-  and My Notes all show the same floating bar (`QuoteSelectionBar`) over the highlighted text (nothing for a caret or a
-  one-letter selection): `Quote` puts the passage in the quotes strip of the next message and says so in a toast; `Add
-  note` keeps the passage marked and opens a small note box by it, where Enter adds the quote with its note (the view
-  does not move), Shift+Enter starts a new line and Esc cancels. The file viewer's `Quote lines` has an `Add note`
-  popover beside it. Esc clears the selection. A new surface that shows readable text copies that pattern instead of
-  adding its own quote control.
+- **Selecting text offers Quote and Quote with note wherever text is read** (ADR-0091). The chat thread, an artifact
+  reader and My Notes all show the same floating bar (`QuoteSelectionBar`) over the highlighted text (nothing for a caret
+  or a one-letter selection): `Quote` puts the passage in the quotes strip of the next message and says so in a toast;
+  `Quote with note` keeps the passage marked and opens a small note box by it, where Enter adds the quote with its note
+  (the view does not move), Shift+Enter starts a new line and Esc cancels. The file viewer's `Quote lines` has an `Add
+  note` popover beside it. Esc clears the selection. A new surface that shows readable text copies that pattern
+  instead of adding its own quote control.
   Text selected in a pull request's files goes to that review's chat: the side panel opens on Chat with the cursor in
   the message box, which is the confirmation (no toast), and code is quoted with its path and line numbers.
 - **A pull request's files sit inside its card.** In PR Reviews the changed files are listed indented under the pull
