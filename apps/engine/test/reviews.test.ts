@@ -927,6 +927,26 @@ describe('addressed checks', () => {
     expect(() => t.store.mark(review.id, { postedId: 'missing', status: 'addressed' })).toThrow(/no such comment/);
   });
 
+  it('keeps a mark for a pull request with no stored review and moves it into the review when it is added', async () => {
+    const t = setup();
+    t.store.markPullRequestComment({ host: 'H.EXAMPLE', repo: 'Acme/Widgets', number: 5, id: 'T_open', commentId: 101, status: 'addressed' });
+    expect(t.store.addressedMarks('h.example', 'acme/widgets', 5)['101']).toMatchObject({ status: 'addressed', manual: true, evidence: 'Marked by you' });
+    expect(t.store.list()).toEqual([]);
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    expect(t.store.get(review.id).threadStatus['101']?.status).toBe('addressed');
+    expect(t.store.addressedMarks('h.example', 'acme/widgets', 5)['101']?.status).toBe('addressed');
+    // Once the review exists, later marks and clears go through its own threadStatus.
+    t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: 'T_open', commentId: 101, status: 'not-addressed' });
+    expect(t.store.get(review.id).threadStatus['101']?.status).toBe('not-addressed');
+    t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: 'T_open', commentId: 101, status: null });
+    expect(t.store.get(review.id).threadStatus['101']).toBeUndefined();
+    t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: 'T_open', commentId: 101, status: 'addressed' });
+    t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: 'T_open', commentId: 101, status: null });
+    expect(t.store.get(review.id).threadStatus['101']).toBeUndefined();
+    expect(() => t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: 'T_open', commentId: 101, status: 'partial' as never })).toThrow(/Invalid status/);
+    expect(() => t.store.markPullRequestComment({ host: 'h.example', repo: 'acme/widgets', number: 5, id: '', commentId: null, status: 'addressed' })).toThrow(/no such comment/);
+  });
+
   it('a check session records what it decided for each posted comment and thread', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });

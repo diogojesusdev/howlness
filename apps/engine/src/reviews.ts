@@ -37,6 +37,7 @@ import { jiraKeyFromInput } from './jira-key.js';
 import { criteriaBlock, criteriaNotice, readCriteria, reviewJiraKeys, skipMissing, type ReviewCriteriaSource } from './review-criteria.js';
 import { createHash } from 'node:crypto';
 import { ORDER_FILE_LIMIT, isCode as isOrderCode, readingOrder, type OrderInput } from './reviewOrder.js';
+import { commentMarkKeys } from './prCommentRules.js';
 
 interface StoredReview extends Review {
   scopeId: string;
@@ -49,7 +50,11 @@ interface StoredReview extends Review {
 interface ReviewsFile {
   reviews: StoredReview[];
   drafts: ReviewCommentDraft[];
+  /** Marks made on a PR's comments before that PR has a stored review, keyed by `host/repo#number`. */
+  prMarks?: Record<string, Record<string, AddressedVerdict>>;
 }
+
+const prMarkKey = (host: string, repo: string, number: number) => `${host.toLowerCase()}/${repo.toLowerCase()}#${number}`;
 
 /** What the review store needs from GitHub; tests give it a fake so nothing reaches GitHub. */
 export type ReviewGithub = Pick<typeof github,
@@ -177,6 +182,9 @@ export class ReviewStore {
     this.#pollMs = options.pollMs ?? 1000;
     this.#data = readJson<ReviewsFile>(paths.reviewsIndex(), { reviews: [], drafts: [] });
     for (const review of this.#data.reviews) normalize(review);
+    for (const marks of Object.values(this.#data.prMarks ?? {})) {
+      for (const verdict of Object.values(marks)) if (verdict && RETIRED_MARKS.includes(verdict.status)) verdict.status = 'not-addressed';
+    }
     this.#interruptStale();
   }
 
@@ -315,6 +323,12 @@ export class ReviewStore {
       runs: [],
       ...(jiraKeys?.length ? { jiraKeys } : {}),
     } as Review & { scopeId: string });
+    const pending = this.#data.prMarks?.[prMarkKey(host, repo, number)];
+    if (pending) {
+      for (const [commentId, verdict] of Object.entries(pending)) review.threadStatus[commentId] ??= verdict;
+      delete this.#data.prMarks![prMarkKey(host, repo, number)];
+      if (!Object.keys(this.#data.prMarks!).length) delete this.#data.prMarks;
+    }
     this.#data.reviews.unshift(review);
     this.#save();
     return review;
@@ -1295,6 +1309,47 @@ export class ReviewStore {
         return null;
       })] as const)));
     return { viewer, threads: buildThreads(comments, review, viewer, names) };
+  }
+
+  /** The addressed marks of a pull request's comments, from a stored review when there is one, else the marks kept before one is added. */
+  addressedMarks(host: string, repo: string, number: number): Record<string, AddressedVerdict> {
+    const marks: Record<string, AddressedVerdict> = { ...(this.#data.prMarks?.[prMarkKey(host, repo, number)] ?? {}) };
+    for (const review of this.#data.reviews) {
+      if (review.host.toLowerCase() !== host.toLowerCase() || review.repo.toLowerCase() !== repo.toLowerCase() || review.number !== number) continue;
+      for (const [threadId, verdict] of Object.entries(review.threadStatus)) marks[threadId] = verdict;
+      for (const posted of review.posted) if (posted.ghId !== null && posted.addressed) marks[String(posted.ghId)] = posted.addressed;
+    }
+    return marks;
+  }
+
+  /**
+   * Marks a pull request comment addressed (or clears the mark) from the Source control/OpenSpec comment lists.
+   * Goes through the stored review's own marks when there is one; otherwise keeps the mark until that PR is added.
+   */
+  markPullRequestComment(input: { host: string; repo: string; number: number; id: string; commentId?: number | null; status: AddressedStatus | null }): void {
+    if (input.status !== null && !ADDRESSED.includes(input.status)) throw fail('Invalid status');
+    const keys = commentMarkKeys(input);
+    if (!keys.length) throw fail('There is no such comment', 404);
+    const review = this.#data.reviews.find((item) =>
+      item.host.toLowerCase() === input.host.toLowerCase() && item.repo.toLowerCase() === input.repo.toLowerCase() && item.number === input.number);
+    if (review) {
+      if (input.status !== null) this.mark(review.id, { threadId: keys[0], status: input.status });
+      else for (const key of keys) this.mark(review.id, { threadId: key, status: null });
+      return;
+    }
+    const key = prMarkKey(input.host, input.repo, input.number);
+    if (input.status !== null) {
+      this.#data.prMarks = this.#data.prMarks ?? {};
+      this.#data.prMarks[key] = {
+        ...(this.#data.prMarks[key] ?? {}),
+        [keys[0]!]: { status: input.status, evidence: 'Marked by you', at: now(), sha: null, manual: true },
+      };
+    } else if (this.#data.prMarks?.[key]) {
+      for (const markKey of keys) delete this.#data.prMarks[key]![markKey];
+      if (!Object.keys(this.#data.prMarks[key]!).length) delete this.#data.prMarks[key];
+      if (!Object.keys(this.#data.prMarks).length) delete this.#data.prMarks;
+    }
+    this.#save();
   }
 
   /** Marks a posted comment or a GitHub thread by hand; `null` clears it. */

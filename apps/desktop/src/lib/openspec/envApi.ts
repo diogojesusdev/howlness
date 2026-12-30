@@ -1,4 +1,6 @@
 import type {
+  AddressedStatus,
+  PrCommentItem,
   RunbookEnv,
   ChangePrComments,
   ChangeReviewText,
@@ -104,4 +106,9 @@ export async function fetchPrCode(scopeId: string, change: string, name: string,
 /** Starts the read-only `pr-comment-triage` session of one pull request of the change (its open comments, or `ids`). */
 export async function triagePrComments(scopeId: string, change: string, name: string, ids?: string[]): Promise<SessionSummary> {
   return (await api.post<{ session: SessionSummary }>(`${changeBase(scopeId, change)}/pr-comments/triage`, { name, ids })).session;
+}
+
+/** Marks one review comment addressed (or clears the mark) through the same review store as PR Reviews. */
+export async function markPrCommentAddressed(scopeId: string, checkout: string, item: Pick<PrCommentItem, 'id' | 'kind' | 'commentId'>, status: AddressedStatus | null): Promise<void> {
+  await api.post(`/api/scopes/${encodeURIComponent(scopeId)}/git/comments/addressed`, { checkout, id: item.id, kind: item.kind, commentId: item.commentId, status });
 }

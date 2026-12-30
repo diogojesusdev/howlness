@@ -22,6 +22,7 @@ import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { fetchOriginThrottled, repoStatus } from '../../git.js';
 import { withOpenComments, type PrCommentsService } from '../../source-control.js';
+import { isOpenComment } from '../../prCommentRules.js';
 import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
@@ -353,9 +354,10 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       else for (const dir of dirs) void fetchOriginThrottled(dir);
       const columns = await Promise.all(repos.repos.map(async (target): Promise<ChangeGitColumn> => {
         const dir = target.dir && fsSync.existsSync(target.dir) ? target.dir : null;
+        const marks = target.host && target.repo && target.pr ? deps.prComments?.marks(target.host, target.repo, target.pr.number) ?? {} : {};
         const [status, pr] = await Promise.all([
           dir ? repoStatus(dir, { fresh }).catch(() => null) : null,
-          withOpenComments(target.host, target.repo, target.pr),
+          withOpenComments(target.host, target.repo, target.pr, marks),
         ]);
         return {
           name: target.name,
@@ -381,7 +383,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
         }
         try {
           entry.comments = await deps.prComments.comments({ path: entry.dir!, host: entry.host, repo: entry.repo });
-          entry.open = entry.comments.items.filter((item) => !item.handledBy).length;
+          entry.open = entry.comments.items.filter(isOpenComment).length;
         } catch (error) {
           entry.error = error instanceof Error ? error.message : String(error);
         }

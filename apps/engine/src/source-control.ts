@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, ReviewPrDetails, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { AddressedStatus, AddressedVerdict, BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, ReviewPrDetails, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { checkoutBranches, discardChanges, fetchOriginThrottled, fileDiff, headBranchSync, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
 import { HttpError, jsonBody, type ApiServer } from './server.js';
 import { sessionLabel, type SessionHost } from './sessions.js';
+import { isOpenComment, withCommentMarks } from './prCommentRules.js';
 
 /**
  * The Source control tab: the checkouts of a scope (its clone or folder and the
@@ -15,15 +16,27 @@ import { sessionLabel, type SessionHost } from './sessions.js';
  * builtin `pr-comment-triage` skill, replies and resolves the user sends, and
  * removing a worktree only when nothing would be lost.
  */
+export interface PullRequestCommentMarks {
+  addressedMarks(host: string, repo: string, number: number): Record<string, AddressedVerdict>;
+  markPullRequestComment(input: { host: string; repo: string; number: number; id: string; commentId?: number | null; status: AddressedStatus | null }): void;
+}
+
 export interface SourceControlDeps {
   scopes: ScopeStore;
   sessions: SessionHost;
   hosts: GitHubHosts;
+  reviews?: PullRequestCommentMarks;
+  /** Called after a comment's addressed mark changes so OpenSpec views read the new open counts. */
+  commentsChanged?: (scopeId: string) => void;
 }
 
 export const TRIAGE_SKILL = 'pr-comment-triage';
-/** What reading a pull request's comments needs: the PR of a branch. */
-type HostsDep = { hosts: Pick<GitHubHosts, 'prFor'> };
+/** What reading a pull request's comments needs: the PR of a branch and the addressed marks stored for it. */
+type HostsDep = { hosts: Pick<GitHubHosts, 'prFor'>; reviews?: PullRequestCommentMarks };
+
+function marksOf(deps: { reviews?: PullRequestCommentMarks }, host: string | null | undefined, repo: string | null | undefined, number: number | null | undefined): Record<string, AddressedVerdict> {
+  return deps.reviews && host && repo && number ? deps.reviews.addressedMarks(host, repo, number) : {};
+}
 const MAX_PAGES = 5;
 
 interface Checkout {
@@ -229,12 +242,12 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
 }
 
 /** Read the same definition of “open” as the comments panel. Do not report a failed or incomplete read as clear. */
-export async function withOpenComments(host: string | null, repo: string | null, pr: PullRequest | null): Promise<PullRequest | null> {
+export async function withOpenComments(host: string | null, repo: string | null, pr: PullRequest | null, marks: Record<string, AddressedVerdict> = {}): Promise<PullRequest | null> {
   if (!host || !repo || pr?.state.toUpperCase() !== 'OPEN') return pr;
   try {
     const fetched = await readPrComments(host, repo, pr.number);
     if (!fetched) return pr;
-    const hasOpenComments = prCommentItems(fetched.pr).some((item) => !item.handledBy);
+    const hasOpenComments = withCommentMarks(prCommentItems(fetched.pr), marks).some(isOpenComment);
     return hasOpenComments || fetched.complete ? { ...pr, hasOpenComments } : pr;
   } catch (error) {
     console.warn(`[source-control] Could not check open comments for ${repo}#${pr.number}: ${github.ghErrorLine(error)}`);
@@ -387,7 +400,7 @@ async function loadComments(deps: HostsDep, checkout: Checkout): Promise<{ comme
         state: fetched.pr.state ?? pr.state,
       },
       viewer: fetched.viewer,
-      items: prCommentItems(fetched.pr),
+      items: withCommentMarks(prCommentItems(fetched.pr), marksOf(deps, target.host, target.repo, pr.number)),
       complete: fetched.complete,
     },
   };
@@ -407,7 +420,7 @@ async function startTriage(
   extra: { openspec?: { change: string; stage: string | null } | null; title?: string } = {},
 ): Promise<SessionSummary> {
   const { comments, branch } = await loadComments(deps, checkout);
-  const open = comments.items.filter((item) => !item.handledBy);
+  const open = comments.items.filter(isOpenComment);
   const picked = ids?.length ? comments.items.filter((item) => ids.includes(item.id)) : open;
   if (!picked.length) throw new HttpError(409, 'There are no open comments to triage.');
   const created = await deps.sessions.create({
@@ -433,18 +446,21 @@ export interface KnownCheckout {
 export interface PrCommentsService {
   /** The review comments of the checkout's branch's pull request; throws 409 when it has none. */
   comments(checkout: KnownCheckout): Promise<PrComments>;
+  /** The addressed marks stored for one pull request's comments. */
+  marks(host: string, repo: string, number: number): Record<string, AddressedVerdict>;
   /** Starts the `pr-comment-triage` session in the checkout. */
   triage(scope: Scope, checkout: KnownCheckout, ids?: string[] | null, extra?: { openspec?: { change: string; stage: string | null } | null; title?: string }): Promise<SessionSummary>;
 }
 
-export function prCommentsService(deps: { hosts: Pick<GitHubHosts, 'prFor'>; sessions: Pick<SessionHost, 'create'> }): PrCommentsService {
+export function prCommentsService(deps: { hosts: Pick<GitHubHosts, 'prFor'>; sessions: Pick<SessionHost, 'create'>; reviews?: PullRequestCommentMarks }): PrCommentsService {
   const known = async (checkout: KnownCheckout): Promise<Checkout> => {
     if (!fs.existsSync(checkout.path)) throw new HttpError(404, 'That checkout is gone.');
     return withRemote({ sessionId: null, path: checkout.path, host: checkout.host ?? null, repo: checkout.repo ?? null });
   };
-  const hostDeps: HostsDep = { hosts: deps.hosts };
+  const hostDeps: HostsDep = { hosts: deps.hosts, reviews: deps.reviews };
   return {
     comments: async (checkout) => (await loadComments(hostDeps, await known(checkout))).comments,
+    marks: (host, repo, number) => deps.reviews?.addressedMarks(host, repo, number) ?? {},
     triage: async (scope, checkout, ids, extra) => startTriage({ ...hostDeps, sessions: deps.sessions }, scope, await known(checkout), ids, extra),
   };
 }
@@ -469,6 +485,16 @@ async function prRefQuery(deps: SourceControlDeps, scopeId: string, url: URL): P
     if (candidates.size === 0) candidates.add('github.com');
   }
   return { repo, number, candidates };
+}
+
+function parseCommentMark(input: { id?: unknown; kind?: unknown; commentId?: unknown; status?: unknown }): { id: string; commentId: number | null; status: AddressedStatus | null } {
+  if (typeof input.id !== 'string' || !input.id) throw new HttpError(400, 'Which comment?');
+  if (input.kind !== 'thread' && input.kind !== 'general') throw new HttpError(400, 'kind must be thread or general.');
+  const commentId = input.commentId === null || input.commentId === undefined ? null : Number(input.commentId);
+  if (commentId !== null && !Number.isInteger(commentId)) throw new HttpError(400, 'commentId must be a number.');
+  const status = input.status === null || input.status === undefined ? null : input.status;
+  if (status !== null && status !== 'addressed' && status !== 'not-addressed') throw new HttpError(400, 'status must be addressed, not-addressed or null.');
+  return { id: input.id, commentId, status };
 }
 
 export function registerSourceControl(server: ApiServer, deps: SourceControlDeps): void {
@@ -524,7 +550,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
         repos.push({ sessionId: checkout.sessionId, path: checkout.path, ...status, pr, closedPr: null, host: checkout.host, repo: checkout.repo });
       }
       return { repos: await Promise.all(repos.map(async (repo) => ({
-        ...repo, pr: await withOpenComments(repo.host ?? null, repo.repo ?? null, repo.pr),
+        ...repo, pr: await withOpenComments(repo.host ?? null, repo.repo ?? null, repo.pr, marksOf(deps, repo.host, repo.repo, repo.pr?.number)),
       }))) };
     })
     // The pull request of the session's branch, for its header's branch chip: an open session finds its PR without the
@@ -595,6 +621,17 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const scope = scopeOf(deps, params.id);
       const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));
       return (await loadComments(deps, checkout)).comments;
+    })
+    .post('/api/scopes/:id/git/comments/addressed', async ({ params, body }) => {
+      const scope = scopeOf(deps, params.id);
+      const input = jsonBody<{ checkout?: string | null; id?: unknown; kind?: unknown; commentId?: unknown; status?: unknown }>(body);
+      const checkout = await checkoutFor(deps, scope, input.checkout);
+      const mark = parseCommentMark(input);
+      if (!deps.reviews) throw new HttpError(409, 'Marking comments as addressed is not available here.');
+      const { checkout: target, pr } = await prOf(deps, checkout);
+      deps.reviews.markPullRequestComment({ host: target.host, repo: target.repo, number: pr.number, id: mark.id, commentId: mark.commentId, status: mark.status });
+      deps.commentsChanged?.(scope.id);
+      return { ok: true };
     })
     .post('/api/scopes/:id/git/triage', async ({ params, body }): Promise<SessionSummary> => {
       const scope = scopeOf(deps, params.id);

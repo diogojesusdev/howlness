@@ -107,6 +107,21 @@ describe('source control (fake gh)', () => {
       expect(first.text).not.toContain('#2 ·');
     });
 
+    it('marks comments addressed, stops counting them as open, and clears the mark', async () => {
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/comments/addressed`, { checkout: 'clone', id: 'PRRT_open', kind: 'thread', commentId: 950, status: 'addressed' })).resolves.toEqual({ ok: true });
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/comments/addressed`, { checkout: 'clone', id: 'IC_1', kind: 'general', commentId: 12, status: 'addressed' })).resolves.toEqual({ ok: true });
+      const marked = await harness.api<PrComments>('GET', `/api/scopes/${scopeId}/git/comments?checkout=clone`);
+      expect(marked.items.find((item) => item.id === 'PRRT_open')?.addressed).toMatchObject({ status: 'addressed', manual: true });
+      const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${scopeId}/git`);
+      expect(repos[0]!.pr?.hasOpenComments).toBe(false);
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/triage`, { checkout: 'clone' })).rejects.toThrow(/409.*no open comments/);
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/comments/addressed`, { checkout: 'clone', id: 'PRRT_open', kind: 'thread', commentId: 950, status: null })).resolves.toEqual({ ok: true });
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/comments/addressed`, { checkout: 'clone', id: 'IC_1', kind: 'general', commentId: 12, status: null })).resolves.toEqual({ ok: true });
+      const cleared = await harness.api<PrComments>('GET', `/api/scopes/${scopeId}/git/comments?checkout=clone`);
+      expect(cleared.items.filter((item) => !item.handledBy).map((item) => item.id)).toEqual(['PRRT_open', 'IC_1']);
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/comments/addressed`, { checkout: 'clone', id: 'PRRT_open', kind: 'thread', status: 'nope' })).rejects.toThrow(/400/);
+    });
+
     it('replies to a thread and a general comment, and resolves a thread', async () => {
       await expect(harness.api('POST', `/api/scopes/${scopeId}/git/reply`, { checkout: 'clone', kind: 'thread', commentId: 950, body: 'Renamed.' }))
         .resolves.toEqual({ ok: true });

@@ -1732,6 +1732,8 @@ export interface PrCommentItem {
   messages: PrCommentMessage[];
   /** Why it counts as handled on GitHub (resolved, or the PR author wrote last), or null while it is open. */
   handledBy: 'dismissed' | 'resolved' | 'author-reply' | 'own' | null;
+  /** The user's mark (or the Addressed check's), shared with PR Reviews; null when the comment has no mark. */
+  addressed?: AddressedVerdict | null;
 }
 
 export interface PrComments {

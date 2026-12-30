@@ -1391,7 +1391,13 @@ async function main(): Promise<void> {
       return { ok: true };
     });
 
-  registerSourceControl(server, { scopes, sessions, hosts });
+  registerSourceControl(server, {
+    scopes, sessions, hosts, reviews,
+    commentsChanged: (scopeId) => {
+      const scope = scopes.get(scopeId);
+      if (scope?.openspec) hub.publish({ type: 'openspec.changed', sessionId: '', scopeId, change: null, openspec: scope.openspec });
+    },
+  });
   registerWorkspaceEnvRoutes(server, { scopes, envs, runs });
 
   const openspec = registerOpenSpec(server, {
@@ -1403,7 +1409,7 @@ async function main(): Promise<void> {
     envs,
     headless: HEADLESS,
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
-    prComments: prCommentsService({ hosts, sessions }),
+    prComments: prCommentsService({ hosts, sessions, reviews }),
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),
     requiredApprovals: (host, repo, base) => hosts.requiredApprovals(host, repo, base),
     workflows: (host, repo, ref) => hosts.workflows(host, repo, ref),

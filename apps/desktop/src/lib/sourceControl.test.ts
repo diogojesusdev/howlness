@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
-import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, sourceColumns, sourceWarnings, userLabel } from './sourceControl';
+import { ADDRESSED_LABELS, discussPrompt, handoffPrompt, isAddressedComment, isOpenComment, nextAction, rewriteRequest, sortComments, sourceColumns, sourceWarnings, userLabel } from './sourceControl';
 
 const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
   sessionId: 's1', path: 'C:/wt/feature', branch: 'howl/feature', upstream: 'origin/howl/feature', defaultBranch: 'main',
@@ -190,9 +190,22 @@ describe('review comment prompts', () => {
       .toBe('Tiago Esteves, alder stopa, github-actions');
   });
 
-  it('lists open comments before handled ones', () => {
+  it('lists open comments before handled ones, including addressed ones', () => {
     const sorted = sortComments([item(1, { handledBy: 'resolved' }), item(3), item(2)]);
     expect(sorted.map((entry) => entry.n)).toEqual([2, 3, 1]);
+    const addressed = { status: 'addressed' as const, evidence: 'Marked by you', at: null, sha: null, manual: true };
+    expect(sortComments([item(1, { addressed }), item(2), item(3)]).map((entry) => entry.n)).toEqual([2, 3, 1]);
+  });
+
+  it('treats an addressed comment as handled, not open, with plain-word labels', () => {
+    const mark = (status: 'addressed' | 'not-addressed') => ({ status, evidence: 'Marked by you', at: null, sha: null, manual: true });
+    expect(ADDRESSED_LABELS).toEqual({ addressed: 'Addressed', 'not-addressed': 'Not addressed' });
+    expect(isOpenComment(item(1))).toBe(true);
+    expect(isOpenComment(item(1, { addressed: mark('not-addressed') }))).toBe(true);
+    expect(isOpenComment(item(1, { addressed: mark('addressed') }))).toBe(false);
+    expect(isOpenComment(item(1, { handledBy: 'resolved' }))).toBe(false);
+    expect(isAddressedComment(item(1, { addressed: mark('addressed') }))).toBe(true);
+    expect(isAddressedComment(item(1, { addressed: mark('not-addressed') }))).toBe(false);
   });
 
   it('hands comments to the developer session as untrusted text, without commits or GitHub writes', () => {

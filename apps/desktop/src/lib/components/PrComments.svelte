@@ -19,10 +19,10 @@ import Button from '../ui/Button.svelte';
  * prompt in a composer to edit or discuss first. Nothing here posts to GitHub
  * unless the user sends a reply or resolves a thread.
  */
-import type { PrCommentItem, PrComments, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { AddressedStatus, PrCommentItem, PrComments, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { openExternal } from '../shell';
-import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
+import { ADDRESSED_LABELS, discussPrompt, handoffPrompt, HANDLED_LABELS, isAddressedComment, isOpenComment, sortComments, userLabel } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
@@ -67,13 +67,13 @@ const checkoutTarget = $derived(`${scopeId}|${key}`);
 const target = $derived(`${checkoutTarget}|${checkout.pr?.url ?? ''}`);
 const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
-const open = $derived(sorted.filter((item) => !item.handledBy));
-const handled = $derived(sorted.filter((item) => item.handledBy && !item.resolved));
+const open = $derived(sorted.filter(isOpenComment));
+const handledAll = $derived(sorted.filter((item) => !item.resolved && (isAddressedComment(item) || !!item.handledBy)));
 const resolved = $derived(sorted.filter((item) => item.resolved));
 $effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
 const viewKey = $derived(data ? `${checkoutTarget}|${data.pr.repo}|${data.pr.number}` : null);
-const visible = $derived([...open, ...(showHandled ? handled : []), ...(showResolved ? resolved : [])]);
+const visible = $derived([...open, ...(showHandled ? handledAll : []), ...(showResolved ? resolved : [])]);
 const allFolded = $derived(visible.length > 0 && visible.every((item) => folded[item.id]));
 
 $effect(() => { folded = viewKey ? readCommentFolds(viewKey) : {}; });
@@ -102,7 +102,7 @@ async function load() {
     seen.set(at, next);
     data = next;
     error = null;
-    picked = picked.filter((id) => next.items.some((item) => item.id === id && !item.handledBy));
+    picked = picked.filter((id) => next.items.some((item) => item.id === id && isOpenComment(item)));
   } catch (cause) {
     if (at === untrack(() => target)) error = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -214,15 +214,22 @@ function resolve(item: PrCommentItem) {
   });
 }
 
+function markAddressed(item: PrCommentItem, status: AddressedStatus | null) {
+  void run(`mark:${item.id}`, async () => {
+    await api.post(`/api/scopes/${scopeId}/git/comments/addressed`, { checkout: key, id: item.id, kind: item.kind, commentId: item.commentId, status });
+    await Promise.all([load(), onCommentsChanged()]);
+  });
+}
+
 const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'general comment');
 </script>
 
 {#snippet comment(item: PrCommentItem)}
-  <li class="hl-prc-item" class:handled={!!item.handledBy} data-comment={item.n}>
+  <li class="hl-prc-item" class:handled={!!item.handledBy || isAddressedComment(item)} data-comment={item.n}>
     <div class="hl-prc-head">
       <IconButton icon={folded[item.id] ? 'chevron-right' : 'chevron-down'} bare expanded={!folded[item.id]}
         label={`${folded[item.id] ? 'Expand' : 'Collapse'} comment #${item.n}`} onclick={() => fold(item.id)} />
-      {#if !item.handledBy}
+      {#if isOpenComment(item)}
         <label class="hl-prc-pick"><input type="checkbox" checked={picked.includes(item.id)} onchange={() => toggle(item.id)} aria-label={`Pick comment #${item.n}`} /></label>
       {/if}
       <span class="hl-prc-n">#{item.n}</span>
@@ -232,8 +239,20 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       </span>
       {#if item.outdated}<Chip tone="warn" title="Later commits moved the code under it">outdated</Chip>{/if}
       {#if item.handledBy}<Chip tone="ok">{HANDLED_LABELS[item.handledBy]}</Chip>{/if}
+      {#if item.addressed?.status}<Chip tone={item.addressed.status === 'addressed' ? 'ok' : 'err'} quiet={item.addressed.status !== 'addressed'} title={item.addressed.evidence || 'Marked by you'}>{ADDRESSED_LABELS[item.addressed.status]}</Chip>{/if}
       {#if item.messages.length > 1}<Chip title="Messages in the thread">{item.messages.length} messages</Chip>{/if}
       <span class="grow"></span>
+      {#if !item.resolved}
+        {#if isAddressedComment(item)}
+          <Button size="sm" quiet disabled={!!busy} title="Put this comment back in the open list" onclick={() => markAddressed(item, null)}>
+            {#if busy === `mark:${item.id}`}<Spinner size={10} />{/if}Clear the mark
+          </Button>
+        {:else}
+          <Button size="sm" quiet disabled={!!busy} title="Stop counting this comment as open" onclick={() => markAddressed(item, 'addressed')}>
+            {#if busy === `mark:${item.id}`}<Spinner size={10} />{/if}Mark as addressed
+          </Button>
+        {/if}
+      {/if}
       {#if item.kind === 'thread' && !item.resolved}
         <Button size="sm" disabled={!!busy} title="Resolve the thread on GitHub" onclick={() => resolve(item)}>
           {#if busy === `resolve:${item.id}`}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if}Resolve
@@ -282,7 +301,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
 <section class="hl-prc" aria-label="Review comments">
   <div class="hl-prc-top">
     <h3>{data ? `Review comments · PR #${data.pr.number}` : 'Review comments'}</h3>
-    {#if data}<span class="hl-prc-note small">{open.length} open · {handled.length} handled · {resolved.length} resolved{data.complete ? '' : ' · more on GitHub'}</span>{/if}
+    {#if data}<span class="hl-prc-note small">{open.length} open · {handledAll.length} handled · {resolved.length} resolved{data.complete ? '' : ' · more on GitHub'}</span>{/if}
     <span class="grow"></span>
     {#if visible.length}
       <Button size="sm" onclick={foldAll}>{allFolded ? 'Expand all' : 'Collapse all'}</Button>
@@ -326,13 +345,13 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {:else}
       <p class="hl-prc-note small">No open review comments.</p>
     {/if}
-    {#if handled.length}
+    {#if handledAll.length}
       <Button size="sm" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
-        <Icon name={showHandled ? 'chevron-down' : 'chevron-right'} size={12} />{handled.length} handled
+        <Icon name={showHandled ? 'chevron-down' : 'chevron-right'} size={12} />{handledAll.length} handled
       </Button>
       {#if showHandled}
         <ul class="hl-prc-list">
-          {#each handled as item (item.id)}{@render comment(item)}{/each}
+          {#each handledAll as item (item.id)}{@render comment(item)}{/each}
         </ul>
       {/if}
     {/if}

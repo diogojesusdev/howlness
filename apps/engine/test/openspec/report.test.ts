@@ -54,6 +54,23 @@ describe('change report', () => {
     expect(commentSummary(data, '2026-01-01T00:00:00Z')).toEqual({ open: 3, byAuthor: [{ author: 'alice', count: 2 }, { author: 'bob', count: 1 }], sinceLastCommit: 2 });
   });
 
+  it('treats a comment marked addressed as handled, not open, and never flags it', () => {
+    const mark = (status: 'addressed' | 'not-addressed') => ({ status, evidence: 'Marked by you', at: '2026-01-02T00:00:00Z', sha: null, manual: true });
+    const data = comments([
+      comment('alice', { id: 'open' }),
+      comment('alice', { id: 'addressed', addressed: mark('addressed') }),
+      comment('bob', { id: 'not-addressed', addressed: mark('not-addressed') }),
+    ]);
+    expect(openComments(data).map((item) => item.id)).toEqual(['open', 'not-addressed']);
+    expect(commentSummary(data, '2026-01-01T00:00:00Z')).toEqual({ open: 2, byAuthor: [{ author: 'alice', count: 1 }, { author: 'bob', count: 1 }], sinceLastCommit: 2 });
+    const report = build([repo({ facts: facts({ comments: data }) })]);
+    expect(report.repos[0]!.comments?.open).toBe(2);
+    expect(report.repos[0]!.flags.map((flag) => flag.text)).toEqual(['2 open comments: 1 from alice, 1 from bob']);
+    const addressedOnly = comments([comment('alice', { addressed: mark('addressed') })]);
+    expect(openComments(addressedOnly)).toEqual([]);
+    expect(build([repo({ facts: facts({ comments: addressedOnly }) })]).repos[0]!.flags).toEqual([]);
+  });
+
   it('counts a bot comment like any other open comment, so the report agrees with the comments panel', () => {
     const data = comments([comment('ci-bot', { bot: true }), comment('alice'), comment('me'), comment('bot-done', { bot: true, handledBy: 'resolved' })]);
     expect(openComments(data).map((item) => item.author)).toEqual(['ci-bot', 'alice']);

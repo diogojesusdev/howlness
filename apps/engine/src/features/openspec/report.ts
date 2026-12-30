@@ -12,6 +12,7 @@ import type {
   TargetRepo,
 } from '@howlness/protocol';
 import { stateKind } from './stages.js';
+import { isOpenComment } from '../../prCommentRules.js';
 
 /**
  * The status of a change as data: for each code repo only what needs the user's attention (failing CI, comments
@@ -50,9 +51,9 @@ const list = (names: string[]): string => (names.length > NAMES_SHOWN
 
 export const worstTone = (flags: ReportFlag[]): ReportTone => flags.reduce<ReportTone>((tone, flag) => (TONE_ORDER[flag.tone] < TONE_ORDER[tone] ? flag.tone : tone), 'ok');
 
-/** Open comments of other people: not handled, not the signed-in user's own. A bot's comment counts, as it does in the comments panel. */
+/** Open comments of other people: not handled, not marked addressed, not the signed-in user's own. A bot's comment counts, as it does in the comments panel. */
 export function openComments(comments: PrComments): PrComments['items'] {
-  return comments.items.filter((item) => !item.handledBy && (!comments.viewer || item.author.toLowerCase() !== comments.viewer.toLowerCase()));
+  return comments.items.filter((item) => isOpenComment(item) && (!comments.viewer || item.author.toLowerCase() !== comments.viewer.toLowerCase()));
 }
 
 export function commentSummary(comments: PrComments, lastCommitAt: string | null): NonNullable<ReportRepo['comments']> {

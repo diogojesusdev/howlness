@@ -1,4 +1,4 @@
-import type { ChangeGitColumn, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
+import type { AddressedStatus, ChangeGitColumn, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
 import type { IconName } from './icons';
 import { codeRepoName, repoBaseName, shortRepoNames } from './openspec/repoGroups';
 
@@ -199,9 +199,15 @@ export function userLabel(login: string | null | undefined, name?: string | null
   return displayName(name) || strip(login) || 'someone';
 }
 
+/** A comment marked addressed is handled too, so it sorts with the handled ones. */
+export const isAddressedComment = (item: Pick<PrCommentItem, 'addressed'>): boolean => item.addressed?.status === 'addressed';
+
+export const isOpenComment = (item: Pick<PrCommentItem, 'handledBy' | 'addressed'>): boolean => !item.handledBy && !isAddressedComment(item);
+
 /** Open first (oldest first), then handled ones. */
 export function sortComments(items: PrCommentItem[]): PrCommentItem[] {
-  return [...items].sort((a, b) => Number(!!a.handledBy) - Number(!!b.handledBy) || a.n - b.n);
+  const closed = (item: PrCommentItem) => Number(!!item.handledBy || isAddressedComment(item));
+  return [...items].sort((a, b) => closed(a) - closed(b) || a.n - b.n);
 }
 
 export const HANDLED_LABELS: Record<NonNullable<PrCommentItem['handledBy']>, string> = {
@@ -209,6 +215,11 @@ export const HANDLED_LABELS: Record<NonNullable<PrCommentItem['handledBy']>, str
   dismissed: 'Dismissed',
   'author-reply': 'you replied',
   own: 'your comment',
+};
+
+export const ADDRESSED_LABELS: Record<AddressedStatus, string> = {
+  addressed: 'Addressed',
+  'not-addressed': 'Not addressed',
 };
 
 const clip = (text: string, max: number) => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PullRequest } from '@howlness/protocol';
 import { fetchPrComments, prCommentItems, sessionPr, triagePrompt, type GqlPullRequest } from '../src/source-control.js';
+import { commentMark, isAddressedComment, isOpenComment, withCommentMarks } from '../src/prCommentRules.js';
 
 const user = (login: string) => ({ login, __typename: 'User' });
 const bot = (login: string) => ({ login, __typename: 'Bot' });
@@ -98,6 +99,20 @@ describe('pull request comments', () => {
     truncated.reviewThreads!.nodes![0]!.comments!.totalCount = 150;
     const partial = await fetchPrComments(async <T>() => ({ repository: { pullRequest: truncated } }) as T, 'acme/widgets', 5);
     expect(partial?.complete).toBe(false);
+  });
+
+  it('applies an addressed mark by REST comment id or GraphQL id, and treats addressed as handled', () => {
+    const mark = (status: 'addressed' | 'not-addressed') => ({ status, evidence: 'Marked by you', at: '2026-01-01T00:00:00Z', sha: null, manual: true });
+    const items = prCommentItems(pullRequest());
+    expect(items.filter(isOpenComment).map((item) => item.id)).toEqual(['T_open', 'g1']);
+    const marked = withCommentMarks(items, { '101': mark('addressed'), g1: mark('not-addressed') });
+    expect(marked.find((item) => item.id === 'T_open')?.addressed?.status).toBe('addressed');
+    expect(marked.find((item) => item.id === 'g1')?.addressed?.status).toBe('not-addressed');
+    expect(marked.filter(isAddressedComment).map((item) => item.id)).toEqual(['T_open']);
+    expect(marked.filter(isOpenComment).map((item) => item.id)).toEqual(['g1']);
+    expect(commentMark({ '101': mark('addressed') }, { id: 'T_open', commentId: 101 })?.status).toBe('addressed');
+    expect(commentMark({ T_x: mark('addressed') }, { id: 'T_x', commentId: null })?.status).toBe('addressed');
+    expect(commentMark({ '101': mark('not-addressed'), T_open: mark('addressed') }, { id: 'T_open', commentId: 101 })?.status).toBe('not-addressed');
   });
 
   it('returns null when the pull request does not exist', async () => {

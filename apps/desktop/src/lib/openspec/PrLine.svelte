@@ -1,6 +1,6 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
-import type { ChangePrCommentsEntry, PullRequest } from '@howlness/protocol';
+import type { AddressedStatus, ChangePrCommentsEntry, PrCommentItem, PullRequest } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import FailingChecks from '../components/FailingChecks.svelte';
 import type { ChangePrs } from './codeState.svelte';
@@ -27,6 +27,7 @@ const attention = $derived(prAttention(pr, entry));
 const countOpensTriage = $derived(countTriages && !!entry && !prs.busy);
 const allItems = $derived(entry?.comments?.items ?? []);
 const code = $derived(entry ? (file: string, from: number, to: number) => prs.code(entry.name, file, from, to) : null);
+const mark = (item: PrCommentItem, status: AddressedStatus | null) => (entry ? prs.markAddressed(entry, item, status) : Promise.resolve(false));
 </script>
 
 {#if attention}
@@ -59,8 +60,8 @@ const code = $derived(entry ? (file: string, from: number, to: number) => prs.co
       </Button>
     {/if}
   </div>
-  {#if showAll}<PrCommentsModal {label} items={allItems} loadCode={code} onClose={() => (showAll = false)} />{/if}
+  {#if showAll}<PrCommentsModal {label} items={allItems} loadCode={code} onMark={mark} onClose={() => (showAll = false)} />{/if}
   {#if showTriage && entry}
-    <PrCommentsModal {label} items={allItems} loadCode={code} triage={{ busy: prs.busy === entry.name, onRun: (ids) => void prs.triage(entry, ids).then((started) => { if (started) showTriage = false; }) }} onClose={() => (showTriage = false)} />
+    <PrCommentsModal {label} items={allItems} loadCode={code} onMark={mark} triage={{ busy: prs.busy === entry.name, onRun: (ids) => void prs.triage(entry, ids).then((started) => { if (started) showTriage = false; }) }} onClose={() => (showTriage = false)} />
   {/if}
 {/if}

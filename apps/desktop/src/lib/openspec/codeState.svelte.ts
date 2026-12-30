@@ -1,9 +1,9 @@
-import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
+import type { AddressedStatus, ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow, PrCommentItem } from '@howlness/protocol';
 import { keepFresh } from './refresh.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { clusterLink, envAction, envSession, fetchEnv, fetchManifest, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveManifest, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
+import { clusterLink, envAction, envSession, fetchEnv, fetchManifest, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, markPrCommentAddressed, saveManifest, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
 import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookGateNeeded, runbookSubject } from './repoRunbook';
 import { regenerateLinkPrompt } from './linkAction';
 
@@ -465,6 +465,20 @@ export class ChangePrs {
   code(name: string, file: string, from: number, to: number): Promise<PrCodeWindow> {
     if (!this.#change) return Promise.reject(new Error('No change is open'));
     return fetchPrCode(this.#scopeId, this.#change, name, file, from, to);
+  }
+
+  /** Marks one review comment addressed, or clears the mark; true once the comments have been read again. */
+  async markAddressed(entry: ChangePrCommentsEntry, item: PrCommentItem, status: AddressedStatus | null): Promise<boolean> {
+    const change = this.#change;
+    if (!change || !entry.dir) return false;
+    try {
+      await markPrCommentAddressed(this.#scopeId, `dir:${entry.dir}`, item, status);
+      await this.load();
+      return true;
+    } catch (failure) {
+      store.toast('error', message(failure));
+      return false;
+    }
   }
 
   /** The read-only `pr-comment-triage` session of one pull request (the picked comments, else the open ones), tagged with the change. True once it started. */
