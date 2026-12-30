@@ -2035,7 +2035,7 @@ export interface ModelInfo {
 }
 
 /** Where a skill or agent definition comes from. */
-export type AssetOrigin = 'builtin' | 'user' | 'project' | 'copilot';
+export type AssetOrigin = 'builtin' | 'user' | 'project' | 'copilot' | 'plugin';
 
 /** The three kinds of resource the Configure tab manages. */
 export type ResourceKind = 'skill' | 'agent' | 'mcp';
@@ -2492,8 +2492,8 @@ export interface AssetInstallResult {
   replaced: boolean;
 }
 
-/** MCP servers configured by the user or by the folder, in GitHub's `mcpServers` shape. */
-export type McpOrigin = 'user' | 'project' | 'copilot';
+/** MCP servers configured by the user, the folder, Copilot's file or an installed Copilot plugin. */
+export type McpOrigin = 'user' | 'project' | 'copilot' | 'plugin';
 export type McpTransport = 'stdio' | 'http';
 export type McpExposure = 'direct' | 'deferred' | 'codemode' | 'hidden';
 
@@ -2533,7 +2533,7 @@ export interface McpServerInfo {
   source: string;
   /** Effective enabled state: a project entry is only enabled after it is trusted. */
   enabled: boolean;
-  /** User entries are always trusted; a project entry is trusted explicitly. */
+  /** User entries are always trusted; a project or plugin entry is trusted explicitly. */
   trusted: boolean;
   transport: McpTransport;
   /** `npx -y @modelcontextprotocol/server-filesystem .` or the URL. */
@@ -2548,6 +2548,10 @@ export interface McpServerInfo {
   disabled?: boolean;
   /** Set when a howlness preset installed it: the preset's id. Listed under Howlness. */
   preset?: string;
+  /** The installed Copilot plugin that declares it, when it comes from one. Listed under `Plugin · <plugin>`. */
+  plugin?: string;
+  /** The plugin ships it switched off (`disabled: true`); howlness can still switch it on explicitly. */
+  definedOff?: boolean;
   /** A Copilot entry or a preset the user changed: whether it can be reverted or an edit restored. */
   edit?: ResourceEditState;
 }

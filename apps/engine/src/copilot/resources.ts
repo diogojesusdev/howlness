@@ -16,8 +16,8 @@ export function copilotAgentDir(): string {
   return path.join(copilotHome(), 'agents');
 }
 
-/** The agent folders of installed Copilot plugins (`installed-plugins/<marketplace>/<plugin>/agents`), one per plugin. */
-export function copilotPluginAgentDirs(): Array<{ plugin: string; dir: string }> {
+/** The folders of installed Copilot plugins (`installed-plugins/<marketplace>/<plugin>`), one per plugin. */
+export function copilotPluginRoots(): Array<{ plugin: string; dir: string }> {
   const root = path.join(copilotHome(), 'installed-plugins');
   const out: Array<{ plugin: string; dir: string }> = [];
   const subdirs = (dir: string): string[] => {
@@ -29,15 +29,20 @@ export function copilotPluginAgentDirs(): Array<{ plugin: string; dir: string }>
         } catch {
           return false;
         }
-      });
+      }).sort();
     } catch {
       return [];
     }
   };
   for (const market of subdirs(root)) {
-    for (const plugin of subdirs(path.join(root, market))) out.push({ plugin, dir: path.join(root, market, plugin, 'agents') });
+    for (const plugin of subdirs(path.join(root, market))) out.push({ plugin, dir: path.join(root, market, plugin) });
   }
   return out;
+}
+
+/** The agent folders of installed Copilot plugins (`installed-plugins/<marketplace>/<plugin>/agents`), one per plugin. */
+export function copilotPluginAgentDirs(): Array<{ plugin: string; dir: string }> {
+  return copilotPluginRoots().map(({ plugin, dir }) => ({ plugin, dir: path.join(dir, 'agents') }));
 }
 
 export function copilotMcpFile(): string {

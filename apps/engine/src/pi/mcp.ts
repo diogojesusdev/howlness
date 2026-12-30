@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { McpTestResult } from '@howlness/protocol';
 import type { ExtensionFactory, LoadedMcpConfig, McpServerEntry } from '@earendil-works/pi-coding-agent';
-import { expandMcpEnv, getMcpServer, sessionMcpConfig } from '../mcp.js';
+import { expandMcpEnv, expandedMcpServerConfig, getMcpServer, sessionMcpConfig } from '../mcp.js';
 import { paths, VERSION } from '../paths.js';
 
 /**
@@ -22,7 +22,7 @@ export async function mcpExtensionFactories(cwd: string, requested: string[] = [
           servers: loaded.servers.map((server) => ({
             name: server.name,
             source: server.source,
-            scope: server.scope === 'user' ? 'global' : 'project',
+            scope: server.scope === 'user' || server.scope === 'plugin' ? 'global' : 'project',
             config: server.config,
           })) as McpServerEntry[],
           errors: loaded.errors,
@@ -49,10 +49,10 @@ function expandedMap(value: Record<string, string> | undefined): Record<string, 
  */
 export async function probeMcpServer(cwd: string, name: string): Promise<McpTestResult> {
   const server = getMcpServer(cwd, name);
-  if (server.origin === 'project' && !server.trusted) {
-    return { ok: false, tools: [], error: 'Enable this server for the folder before testing it.' };
+  if ((server.origin === 'project' || server.origin === 'plugin') && !server.trusted) {
+    return { ok: false, tools: [], error: server.origin === 'plugin' ? 'Trust this plugin server before testing it.' : 'Enable this server for the folder before testing it.' };
   }
-  const config = server.config;
+  const config = expandedMcpServerConfig(cwd, name);
   let pi: typeof import('@earendil-works/pi-mcp');
   try {
     pi = await import('@earendil-works/pi-mcp');

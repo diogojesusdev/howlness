@@ -23,6 +23,8 @@ interface StateFile {
   enabledOptIn?: string[];
   /** Skills (`<origin>:<id>`) whose instructions a session keeps verbatim across compactions once it has read them. */
   persistentSkills?: string[];
+  /** Plugin MCP servers (`plugin:<id>`) the user explicitly switched on, even when the plugin ships them off. */
+  enabledPlugins?: string[];
   disabled: Record<ResourceKind, string[]>;
 }
 
@@ -44,6 +46,7 @@ function load(): StateFile {
   state.seeded = raw.seeded === true;
   if (Array.isArray(raw.enabledOptIn)) state.enabledOptIn = raw.enabledOptIn.filter((entry): entry is string => typeof entry === 'string');
   if (Array.isArray(raw.persistentSkills)) state.persistentSkills = raw.persistentSkills.filter((entry): entry is string => typeof entry === 'string');
+  if (Array.isArray(raw.enabledPlugins)) state.enabledPlugins = raw.enabledPlugins.filter((entry): entry is string => typeof entry === 'string');
   for (const kind of ['skill', 'agent', 'mcp'] as const) {
     const list = raw.disabled?.[kind];
     if (Array.isArray(list)) state.disabled[kind] = list.filter((entry): entry is string => typeof entry === 'string');
@@ -109,21 +112,39 @@ export function setDisabled(kind: ResourceKind, origin: AssetOrigin, ids: string
     return changed;
   }
   const current = new Set(state.disabled[kind]);
+  const enabledPlugins = new Set(state.enabledPlugins ?? []);
   const changed: string[] = [];
   for (const id of ids) {
     const entry = key(origin, id);
+    let changedOne = false;
     if (disabled && !current.has(entry)) {
       current.add(entry);
-      changed.push(id);
+      changedOne = true;
     } else if (!disabled && current.delete(entry)) {
-      changed.push(id);
+      changedOne = true;
     }
+    if (kind === 'mcp' && origin === 'plugin') {
+      if (disabled) {
+        if (enabledPlugins.delete(entry)) changedOne = true;
+      } else if (!enabledPlugins.has(entry)) {
+        enabledPlugins.add(entry);
+        changedOne = true;
+      }
+    }
+    if (changedOne) changed.push(id);
   }
   if (changed.length) {
     state.disabled[kind] = [...current].sort();
+    if (kind === 'mcp' && origin === 'plugin') state.enabledPlugins = [...enabledPlugins].sort();
     save(state);
   }
   return changed;
+}
+
+/** Whether the user explicitly switched a plugin MCP server on (needed when the plugin ships it disabled). */
+export function isPluginMcpOn(origin: AssetOrigin, id: string): boolean {
+  if (origin !== 'plugin') return false;
+  return (load().enabledPlugins ?? []).includes(key(origin, id));
 }
 
 /** Whether Configure marks this skill persistent: a session that reads it keeps its instructions across compactions. */
@@ -149,6 +170,20 @@ export function setSkillPersistent(origin: AssetOrigin, ids: string[], persisten
 
 /** Drop a resource's entry when it is removed, so a new one with that name starts enabled. */
 export function forget(kind: ResourceKind, origin: AssetOrigin, id: string): void {
-  setDisabled(kind, origin, [id], false);
+  if (kind === 'mcp' && origin === 'plugin') {
+    const state = load();
+    const entry = key(origin, id);
+    const disabled = state.disabled[kind].filter((value) => value !== entry);
+    const enabledPlugins = state.enabledPlugins ?? [];
+    const remaining = enabledPlugins.filter((value) => value !== entry);
+    if (disabled.length !== state.disabled[kind].length || remaining.length !== enabledPlugins.length) {
+      state.disabled[kind] = disabled;
+      if (remaining.length) state.enabledPlugins = remaining;
+      else delete state.enabledPlugins;
+      save(state);
+    }
+  } else {
+    setDisabled(kind, origin, [id], false);
+  }
   if (kind === 'skill') setSkillPersistent(origin, [id], false);
 }

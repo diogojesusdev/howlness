@@ -63,6 +63,10 @@ export function resourceOrigin(resource: ResourceOriginInput): string | null {
     const plugin = pluginName(resource.path, resource.group);
     return plugin ? `Copilot plugin · ${plugin}` : 'Copilot';
   }
+  if (origin === 'plugin') {
+    const plugin = pluginName(resource.source ?? resource.path, resource.group);
+    return plugin ? `Copilot plugin · ${plugin}` : 'Copilot plugin';
+  }
   return null;
 }
 

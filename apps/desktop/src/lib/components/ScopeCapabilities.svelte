@@ -95,7 +95,7 @@ $effect(() => {
 });
 
 /** The same source tabs the app-wide settings show, in the same order and words, so a row is recognisable in both places. */
-const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row.origin, howlness: row.howlness });
+const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row.origin, howlness: row.howlness, group: row.group });
 const cliSource = (row: CopilotCliResource): SourceTab => sourceOf({ origin: 'copilot', group: row.group });
 const originLabel = (row: ScopeCapabilityRow) => ownSource(row).label;
 
@@ -105,7 +105,7 @@ const changesHere = (row: ScopeCapabilityRow): boolean => !!row.override || !!ro
 /** What the filter keeps, in every tab and section: the counts and the open list both read these. */
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
-  const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
+  const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot' && row.origin !== 'plugin') : list);
   const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : id === 'hooks' ? caps.hooks : [];
   return all.filter((row) => (!changedOnly || changesHere(row)) && matches(query, row.id, row.label, row.description, originLabel(row), row.kind));
 }

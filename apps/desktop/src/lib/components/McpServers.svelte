@@ -64,8 +64,9 @@ type Row =
   | { kind: 'server'; key: string; server: McpServerInfo; origin: string; howlness: boolean; group?: string }
   | { kind: 'cli'; key: string; row: CopilotCliResource; origin: string; group: string };
 const rows = $derived<Row[]>([
-  ...servers.map((server): Row => ({ kind: 'server', key: `s:${server.name}`, server, origin: server.origin, howlness: Boolean(server.preset) })),
-  ...(cliRows ?? []).filter((row) => !servers.some((server) => server.name === row.name))
+  ...servers.filter((server) => !(server.origin === 'plugin' && (cliRows ?? []).some((row) => row.name === server.name)))
+    .map((server): Row => ({ kind: 'server', key: `s:${server.name}`, server, origin: server.origin, group: server.plugin ? `Plugin · ${server.plugin}` : undefined, howlness: Boolean(server.preset) })),
+  ...(cliRows ?? []).filter((row) => !servers.some((server) => server.name === row.name && server.origin !== 'plugin'))
     .map((row): Row => ({ kind: 'cli', key: `c:${row.group}:${row.name}`, row, origin: 'copilot', group: row.group })),
 ]);
 const rowMatches = (row: Row): boolean => row.kind === 'server'
@@ -81,7 +82,10 @@ const notes: Record<string, string> = {
   project: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.',
   'copilot:personal': 'Read in place from mcp-config.json in your Copilot folder. Edits change that file; Revert to original puts the entry back.',
 };
-const noteOf = (id: string): string => notes[id] ?? (cliRows ? 'Listed by the Copilot CLI: switch it here; its definition is read only.' : '');
+const pluginNote = cliRows
+  ? 'Listed by the Copilot CLI from an installed plugin: switch it here; its definition is read only.'
+  : 'Read from an installed Copilot plugin. Switch it here; its definition stays with the plugin.';
+const noteOf = (id: string): string => notes[id] ?? (id.startsWith('copilot:Plugin') ? pluginNote : cliRows ? 'Listed by the Copilot CLI: switch it here; its definition is read only.' : '');
 const subtabs = $derived.by(() => {
   const tabs: Array<SourceTab & { count: number }> = sourceTabs(rows, visible);
   if (presetsLeft.length) {
@@ -251,7 +255,7 @@ function edit(server: McpServerInfo): void {
   creating = false;
   name = server.name;
   // A Copilot entry is edited in its own file (the engine finds it by name).
-  target = server.origin === 'copilot' ? 'user' : server.origin;
+  target = server.origin === 'project' ? 'project' : 'user';
   transport = server.transport;
   command = server.config.command ?? '';
   workdir = server.config.cwd ?? '';
@@ -333,7 +337,7 @@ async function toggle(server: McpServerInfo): Promise<void> {
 async function trust(server: McpServerInfo): Promise<void> {
   try {
     await api.post(`/api/mcp/${encodeURIComponent(server.name)}/trust`, { cwd });
-    store.toast('info', `${server.name} is trusted in the current session workspace`);
+    store.toast('info', server.origin === 'plugin' ? `${server.name} is trusted` : `${server.name} is trusted in the current session workspace`);
     await onChanged();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -600,26 +604,29 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         {@const server = entry.server}
         <ResourceItem name={server.name} desc={server.summary} mono selected={editing?.name === server.name} off={server.disabled}
           title={`${server.summary}\n${server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · ${server.exposure}`}
-          onopen={() => edit(server)}>
+          onopen={server.origin === 'plugin' ? undefined : () => edit(server)}>
           {#snippet badges()}
             <span class="ri-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
             {#if server.edit?.edited}<span class="ri-badge edited" title="Changed from its original. Open it to revert.">edited</span>{/if}
             {#if server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">not trusted</span>{/if}
             {#if server.disabled && server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">off</span>{/if}
+            {#if server.origin === 'plugin' && server.definedOff}<span class="ri-badge">ships off</span>{/if}
             {#if server.onRequest}<span class="ri-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
           {/snippet}
           {#snippet actions()}
-            <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }}>
+            {#if server.origin !== 'plugin'}
+              <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }}>
               {#if server.preset}
                 {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
                 {#if preset}
                   <MenuItem action="undo" title={preset.unavailable ?? undefined} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>Reset to the preset</MenuItem>
                 {/if}
               {/if}
-              <MenuItem action="delete" onclick={() => removeServer(server)}>Delete…</MenuItem>
-            </ResourceActions>
+                <MenuItem action="delete" onclick={() => removeServer(server)}>Delete…</MenuItem>
+              </ResourceActions>
+            {/if}
             {#if server.origin !== 'user' && !server.trusted}
-              <Button size="sm" icon="shield-check" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>Trust</Button>
+              <Button size="sm" icon="shield-check" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : server.origin === 'plugin' ? 'Trust this plugin configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>Trust</Button>
             {:else}
               <Switch checked={server.enabled} label={server.name} title={server.enabled ? 'On: sessions can use it' : 'Off: it is not started'} onchange={() => toggle(server)} />
             {/if}

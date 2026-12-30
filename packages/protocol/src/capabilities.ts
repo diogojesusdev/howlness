@@ -131,10 +131,12 @@ export interface ScopeCapabilityRow {
   /** What this workspace stores, or null when it inherits. */
   override: ScopeCapabilityValue | null;
   effective: ScopeCapabilityValue;
-  /** A project MCP server runs only once it is trusted: an override alone never starts it. */
+  /** A project or plugin MCP server runs only once it is trusted: an override alone never starts it. */
   trusted?: boolean;
   /** A user copy of a howlness resource, or a server installed from a howlness preset: listed under Howlness. */
   howlness?: boolean;
+  /** The group Configure shows this row under (a Copilot CLI plugin's `Plugin · <plugin>`), when it differs from origin. */
+  group?: string;
   /** A name to show when it differs from the id: a hook's name. */
   label?: string;
   description?: string;

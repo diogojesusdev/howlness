@@ -151,11 +151,11 @@ export function capabilitySnapshot(
       }),
     ],
     mcp: [
-      ...listMcpServers(cwd, scope).filter((server) => !cli || server.origin !== 'copilot').map((server) => {
+      ...listMcpServers(cwd, scope).filter((server) => !cli || (server.origin !== 'copilot' && server.origin !== 'plugin')).map((server) => {
         const overridden = scopeOverrideValue('mcp', server.origin, server.name, scope) !== null;
         return {
           name: server.name,
-          origin: server.origin,
+          origin: server.plugin ? `Plugin · ${server.plugin}` : server.origin,
           enabled: server.enabled,
           overridden,
           transport: server.transport,
@@ -397,11 +397,12 @@ export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'
     }),
     agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description, ...(agent.overridesBuiltin ? { howlness: true } : {}) })),
     mcp: listMcpServers(cwd).map((server) => row('mcp', server.origin, server.name, scopeId, {
-      // A project server runs only once it is trusted; an override alone starts nothing.
+      // A project or plugin server runs only once it is trusted; an override alone starts nothing.
       trusted: server.trusted,
+      ...(server.plugin ? { group: `Plugin · ${server.plugin}` } : {}),
       ...(server.preset ? { howlness: true } : {}),
       description: server.transport === 'stdio' ? server.summary : `${server.transport} ${server.summary}`,
-    })),
+    }, !server.disabled)),
     hooks: hookSource()
       // An OpenSpec hook means nothing in a workspace without OpenSpec, so that workspace does not list it.
       .filter((hook) => hook.tag !== 'openspec' || findRoot(cwd))

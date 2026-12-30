@@ -80,6 +80,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0053](0053-enter-steers-the-running-turn.md) | Enter sends a message into the running turn; Ctrl+Enter queues it for after | Accepted | 2026-12-27 |
 | [0108](0108-no-cap-on-sessions-started-or-messaged.md) | No cap on how many sessions an agent starts or messages | Accepted |
 | [0061](0061-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |
+| [0114](0114-plugin-mcp-origin.md) | Installed Copilot plugin MCP servers are a first-class origin, switched and trusted in howlness and usable on every backend | Accepted | 2026-12-30 |
 | [0062](0062-multi-repo-workspace.md) | A multi-repo workspace groups repos whose sessions know about and coordinate with each other | Accepted | 2026-12-28 |
 | [0078](0078-pr-checks-are-the-latest-run-of-each-job.md) | A pull request's checks are the latest run of each job, not every row GitHub lists | Accepted | 2026-12-29 |
 | [0079](0079-delegations-send-the-files-they-point-at.md) | A delegation sends the files it points at (`⟦att:N⟧`), only those, within the same workspace | Accepted | 2026-12-29 |

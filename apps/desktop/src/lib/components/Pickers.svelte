@@ -111,7 +111,7 @@ const presetItems = $derived.by(() => {
 });
 
 const listedSkills = $derived.by(() => {
-  const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, builtin: 3 };
+  const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, plugin: 2, builtin: 3 };
   return sourceSkills
     .filter((skill) => !skill.disabled)
     .sort((a, b) => (rank[a.origin] - rank[b.origin]) || a.name.localeCompare(b.name));
@@ -132,7 +132,7 @@ const skillsNote = $derived.by(() => {
 });
 
 function originLabel(origin?: AssetOrigin): string {
-  return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : origin === 'copilot' ? 'copilot cli' : 'howlness';
+  return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : origin === 'copilot' ? 'copilot cli' : origin === 'plugin' ? 'copilot plugin' : 'howlness';
 }
 
 const thinkingLevels = $derived(effortLevels(store.pickerModels, store.picks.model));

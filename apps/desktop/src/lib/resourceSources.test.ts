@@ -5,6 +5,8 @@ describe('sourceTabs', () => {
   it('puts howlness first, with its edited copies, and every resource in exactly one tab', () => {
     const items = [
       { name: 'plugin-skill', origin: 'copilot', group: 'Plugin · token-core' },
+      { name: 'plugin-mcp', origin: 'plugin', group: 'Plugin · pv-facilitator' },
+      { name: 'plugin-named', origin: 'plugin', group: 'token-core' },
       { name: 'mine', origin: 'user' },
       { name: 'built-in', origin: 'copilot', group: 'Copilot built in' },
       { name: 'repo', origin: 'project' },
@@ -13,8 +15,10 @@ describe('sourceTabs', () => {
       { name: 'shipped-edited', origin: 'user', overridesBuiltin: true },
     ];
     const tabs = sourceTabs(items, items);
-    expect(tabs.map((tab) => tab.label)).toEqual(['Howlness', 'Your library', 'Workspace', 'Copilot Personal', 'Plugin · token-core', 'Copilot built in']);
+    expect(tabs.map((tab) => tab.label)).toEqual(['Howlness', 'Your library', 'Workspace', 'Copilot Personal', 'Plugin · pv-facilitator', 'Plugin · token-core', 'Copilot built in']);
     expect(tabs[0]!.count).toBe(2);
+    expect(sourceOf({ origin: 'plugin', group: 'plugin-name' })).toEqual({ id: 'copilot:Plugin · plugin-name', label: 'Plugin · plugin-name', rank: 4 });
+    expect(sourceOf({ origin: 'plugin' })).toEqual({ id: 'copilot:Plugin', label: 'Plugin', rank: 4 });
     expect(tabs.reduce((sum, tab) => sum + tab.count, 0)).toBe(items.length);
     expect(sourceOf({ origin: 'user', howlness: true }).id).toBe('howlness');
   });

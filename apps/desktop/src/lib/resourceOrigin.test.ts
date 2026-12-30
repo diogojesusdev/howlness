@@ -28,6 +28,9 @@ describe('resourceOrigin', () => {
     expect(resourceOrigin({ kind: 'mcp', origin: 'user', source: 'C:\\Users\\me\\.howlness\\customize\\mcp.json' })).toBe('Your library');
     expect(resourceOrigin({ kind: 'mcp', origin: 'project', source: '.mcp.json' })).toBe('Workspace');
     expect(resourceOrigin({ kind: 'mcp', origin: 'copilot', group: 'Plugin · token-core' })).toBe('Copilot plugin · token-core');
+    expect(resourceOrigin({ kind: 'mcp', origin: 'plugin', source: 'C:\\Users\\me\\.copilot\\installed-plugins\\market\\token-core\\.mcp.json' })).toBe('Copilot plugin · token-core');
+    expect(resourceOrigin({ kind: 'mcp', origin: 'plugin', group: 'Plugin · token-core' })).toBe('Copilot plugin · token-core');
+    expect(resourceOrigin({ kind: 'mcp', origin: 'plugin' })).toBe('Copilot plugin');
     expect(resourceOrigin({ kind: 'mcp', origin: 'copilot', group: 'Personal (~/.copilot)' })).toBe('Copilot');
     expect(resourceOrigin({ kind: 'cli', origin: 'builtin' })).toBe('Howlness');
     expect(resourceOrigin({ kind: 'cli' })).toBeNull();

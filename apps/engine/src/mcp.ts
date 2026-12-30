@@ -12,10 +12,10 @@ import type {
 } from '@howlness/protocol';
 import { AssetError } from './assets.js';
 import { scopeOverrideValue } from './capability-scope.js';
-import { copilotMcpFile } from './copilot/resources.js';
+import { copilotMcpFile, copilotPluginRoots } from './copilot/resources.js';
 import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
-import { forget, isDisabled, setDisabled } from './resource-state.js';
+import { forget, isDisabled, isPluginMcpOn, setDisabled } from './resource-state.js';
 import { readJson, writeJson } from './store.js';
 import { discardedOf, forgetEdits, originalOf, overrideReverted, overrideSaved, rememberOriginal, takeDiscarded } from './resource-edits.js';
 
@@ -27,6 +27,10 @@ interface RawEntry {
   origin: McpOrigin;
   source: string;
   config: McpServerConfig;
+  /** The installed Copilot plugin that declares it, when origin is `plugin`. */
+  plugin?: string;
+  /** That plugin's folder, for `${COPILOT_PLUGIN_ROOT}` and its aliases. */
+  pluginRoot?: string;
 }
 
 interface Loaded {
@@ -214,23 +218,63 @@ function readConfigFile(file: string): { servers: Map<string, McpServerConfig>; 
   return { servers, errors };
 }
 
+/** The MCP file an installed plugin declares in its plugin.json, or its `.mcp.json` fallback. */
+function pluginMcpFile(root: string, errors: string[]): string | null {
+  const manifest = path.join(root, 'plugin.json');
+  let pointer: unknown;
+  if (fs.existsSync(manifest)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(manifest, 'utf8')) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        errors.push(`${manifest}: expected a JSON object`);
+        return null;
+      }
+      pointer = (parsed as Record<string, unknown>).mcpServers;
+    } catch (error) {
+      errors.push(`${manifest}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+  if (typeof pointer === 'string' && pointer.trim()) {
+    const file = path.resolve(root, pointer.trim());
+    if (!fs.existsSync(file)) {
+      errors.push(`${manifest}: mcpServers points to ${pointer.trim()}, which does not exist`);
+      return null;
+    }
+    return file;
+  }
+  const fallback = path.join(root, '.mcp.json');
+  return pointer === undefined && fs.existsSync(fallback) ? fallback : null;
+}
+
 function loadEntries(cwd: string): Loaded {
   const entries: RawEntry[] = [];
   const errors: string[] = [];
-  // Later files win by name: the Copilot CLI's file is the weakest, the project's the strongest.
-  const files: Array<{ file: string; origin: McpOrigin }> = [
-    { file: copilotMcpFile(), origin: 'copilot' },
-    { file: userMcpFile(), origin: 'user' },
-    ...projectMcpFiles(cwd).map((file) => ({ file, origin: 'project' as const })),
-  ];
   const byName = new Map<string, RawEntry>();
-  for (const { file, origin } of files) {
+  const addFile = (file: string, origin: McpOrigin): void => {
     const loaded = readConfigFile(file);
     errors.push(...loaded.errors);
     for (const [name, config] of loaded.servers) {
       byName.set(name, { name, origin, source: file, config });
     }
+  };
+  // Later sources win by name: Copilot's own file is the weakest, then installed plugins, then the user's file and the
+  // project's files. Within plugins the CLI's first declaration wins, so the sorted scan picks the same one.
+  addFile(copilotMcpFile(), 'copilot');
+  const pluginNames = new Set<string>();
+  for (const { plugin, dir } of copilotPluginRoots()) {
+    const file = pluginMcpFile(dir, errors);
+    if (!file) continue;
+    const loaded = readConfigFile(file);
+    errors.push(...loaded.errors);
+    for (const [name, config] of loaded.servers) {
+      if (pluginNames.has(name)) continue;
+      pluginNames.add(name);
+      byName.set(name, { name, origin: 'plugin', source: file, config, plugin, pluginRoot: dir });
+    }
   }
+  addFile(userMcpFile(), 'user');
+  for (const file of projectMcpFiles(cwd)) addFile(file, 'project');
   for (const entry of byName.values()) entries.push(entry);
   return { entries, errors };
 }
@@ -272,8 +316,10 @@ function isTrusted(entry: RawEntry): boolean {
 function infoFor(entry: RawEntry, scopeId?: string | null): McpServerInfo {
   const trusted = isTrusted(entry);
   const config = entry.config;
+  const explicitPluginOn = entry.origin === 'plugin' && isPluginMcpOn('plugin', entry.name);
+  const definedOff = entry.origin === 'plugin' && config.enabled === false;
   // Configure's answer is the server's own file plus the app-wide switch; this workspace may override either way.
-  const inheritedOn = config.enabled !== false && !isDisabled('mcp', entry.origin, entry.name);
+  const inheritedOn = (config.enabled !== false || explicitPluginOn) && !isDisabled('mcp', entry.origin, entry.name);
   const override = scopeOverrideValue('mcp', entry.origin, entry.name, scopeId);
   const on = override ? override === 'on' : inheritedOn;
   const switchedOff = !on;
@@ -297,6 +343,10 @@ function infoFor(entry: RawEntry, scopeId?: string | null): McpServerInfo {
     ...(config.onRequest ? { onRequest: true } : {}),
     ...(config.disabledTools?.length ? { disabledTools: config.disabledTools } : {}),
     ...(entry.origin === 'user' && PRESET_SERVERS[entry.name] ? { preset: PRESET_SERVERS[entry.name] } : {}),
+    ...(entry.origin === 'plugin' ? {
+      ...(entry.plugin ? { plugin: entry.plugin } : {}),
+      ...(definedOff ? { definedOff: true } : {}),
+    } : {}),
     ...editOf(entry),
   };
 }
@@ -366,7 +416,7 @@ export function restoreMcpServer(cwd: string, name: string): McpServerInfo {
   return getMcpServer(cwd, name);
 }
 
-const ORIGIN_ORDER: Record<McpOrigin, number> = { project: 0, user: 1, copilot: 2 };
+const ORIGIN_ORDER: Record<McpOrigin, number> = { project: 0, user: 1, plugin: 2, copilot: 3 };
 
 export function listMcpServers(cwd: string, scopeId?: string | null): McpServerInfo[] {
   const loaded = loadEntries(cwd);
@@ -420,7 +470,7 @@ export function sessionMcpConfig(cwd: string, requested: string[] = [], scopeId?
   const wanted = new Set(requested);
   const servers = loaded.entries.filter((entry) => !entry.config.onRequest || wanted.has(entry.name)).map((entry) => {
     const info = infoFor(entry, scopeId);
-    const config = info.config;
+    const config = entry.origin === 'plugin' ? expandPluginConfig(entry, info.config) : info.config;
     const tools = config.tools ?? ['*'];
     const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure);
     const disabledTools = config.disabledTools ?? [];
@@ -637,10 +687,10 @@ export function saveMcpServer(input: McpServerInput, intoLibrary = false): McpSe
 
 export function toggleMcpServer(cwd: string, name: string, enabled: boolean): McpServerInfo {
   const server = getMcpServer(cwd, name);
-  if (server.origin === 'copilot') {
-    // The Copilot CLI's file is its own: the switch lives in howlness's state, and
-    // turning a server on is the user's explicit go-ahead to run it, so trust it too.
-    setDisabled('mcp', 'copilot', [name], !enabled);
+  if (server.origin === 'copilot' || server.origin === 'plugin') {
+    // Copilot's file and an installed plugin's folder are not howlness's to rewrite: the switch lives in howlness's
+    // state, and turning a server on is the user's explicit go-ahead to run it, so trust it too.
+    setDisabled('mcp', server.origin, [name], !enabled);
     if (enabled) trustMcpServer(cwd, name);
     return getMcpServer(cwd, name);
   }
@@ -665,6 +715,9 @@ export function trustMcpServer(cwd: string, name: string): McpServerInfo {
 
 export function deleteMcpServer(cwd: string, name: string): void {
   const server = getMcpServer(cwd, name);
+  if (server.origin === 'plugin') {
+    throw new AssetError('A server from an installed Copilot plugin is managed by its plugin; switch it off here instead.');
+  }
   if (!removeServer(server.source, name)) throw new AssetError(`That MCP server is not defined in ${server.source}.`);
   const trust = readTrust();
   delete trust[trustKey(server.source, name)];
@@ -780,4 +833,56 @@ export function importMcpDetailed(input: {
 /** Expand `${VAR}` in env values and headers, like PI does. */
 export function expandMcpEnv(value: string): string {
   return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => process.env[name] ?? '');
+}
+
+function expandPluginText(value: string, lookup: (key: string) => string): string {
+  return value
+    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, key: string) => lookup(key))
+    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (_match, key: string) => lookup(key));
+}
+
+/** A plugin server's config with its folder aliases and `$VAR` environment references resolved. */
+function expandPluginConfig(entry: RawEntry, config: McpServerConfig): McpServerConfig {
+  const root = entry.pluginRoot ?? path.dirname(entry.source);
+  const roots: Record<string, string> = { COPILOT_PLUGIN_ROOT: root, PLUGIN_ROOT: root, CLAUDE_PLUGIN_ROOT: root };
+  const own = config.env ?? {};
+  const resolveEnv = (value: string, seen: Set<string> = new Set()): string => expandPluginText(value, (key) => {
+    if (own[key] !== undefined && !seen.has(key)) {
+      seen.add(key);
+      const resolved = resolveEnv(own[key], seen);
+      seen.delete(key);
+      return resolved;
+    }
+    return roots[key] ?? process.env[key] ?? '';
+  });
+  const expand = (value: string): string => expandPluginText(value, (key) => {
+    if (roots[key] !== undefined) return roots[key];
+    if (own[key] !== undefined) return resolveEnv(own[key]);
+    return process.env[key] ?? '';
+  });
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(own)) env[key] = expand(value);
+  if (config.command) {
+    for (const [key, value] of Object.entries(roots)) if (env[key] === undefined) env[key] = value;
+    return {
+      ...config,
+      command: expand(config.command),
+      args: (config.args ?? []).map(expand),
+      ...(config.cwd ? { cwd: expand(config.cwd) } : {}),
+      env,
+    };
+  }
+  return {
+    ...config,
+    ...(config.url ? { url: expand(config.url) } : {}),
+    ...(config.headers ? { headers: Object.fromEntries(Object.entries(config.headers).map(([key, value]) => [key, expand(value)])) } : {}),
+  };
+}
+
+/** The server's config with plugin placeholders resolved, for testing it without starting a session. */
+export function expandedMcpServerConfig(cwd: string, name: string): McpServerConfig {
+  const entry = loadEntries(cwd).entries.find((candidate) => candidate.name === name);
+  if (!entry) throw new AssetError(`No MCP server named "${name}" is configured here.`, 404);
+  const config = infoFor(entry).config;
+  return entry.origin === 'plugin' ? expandPluginConfig(entry, config) : config;
 }

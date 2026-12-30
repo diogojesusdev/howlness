@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
-import { saveMcpServer } from '../src/mcp.js';
+import { saveMcpServer, trustMcpServer } from '../src/mcp.js';
 import { probeMcpServer } from '../src/pi/mcp.js';
 
 let root = '';
@@ -54,6 +54,30 @@ describe('MCP probe', () => {
     expect(result.ok).toBe(true);
     expect(result.tools.map((tool) => tool.name)).toEqual(['ping']);
     expect(result.server).toEqual({ name: 'fake-mcp', version: '0.1.0' });
+  }, 30_000);
+
+  it('probes a trusted plugin server with its plugin folder expanded', async () => {
+    const previous = process.env.COPILOT_HOME;
+    try {
+      const home = path.join(root, 'copilot');
+      process.env.COPILOT_HOME = home;
+      const plugin = path.join(home, 'installed-plugins', 'market', 'fake');
+      fs.mkdirSync(path.join(plugin, 'bin'), { recursive: true });
+      fs.writeFileSync(path.join(plugin, 'bin', 'fake-mcp.mjs'), FAKE_SERVER);
+      fs.writeFileSync(path.join(plugin, '.mcp.json'), JSON.stringify({
+        mcpServers: { 'plug-fake': { command: process.execPath, args: ['${COPILOT_PLUGIN_ROOT}/bin/fake-mcp.mjs'] } },
+      }));
+      const before = await probeMcpServer(cwd, 'plug-fake');
+      expect(before.ok).toBe(false);
+      expect(before.error).toMatch(/Trust this plugin server/);
+      trustMcpServer(cwd, 'plug-fake');
+      const result = await probeMcpServer(cwd, 'plug-fake');
+      expect(result.ok).toBe(true);
+      expect(result.tools.map((tool) => tool.name)).toEqual(['ping']);
+    } finally {
+      if (previous === undefined) delete process.env.COPILOT_HOME;
+      else process.env.COPILOT_HOME = previous;
+    }
   }, 30_000);
 
   it('reports a command that does not exist instead of throwing', async () => {

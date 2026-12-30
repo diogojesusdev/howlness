@@ -11,6 +11,7 @@ import {
   getMcpServer,
   importMcpServers,
   listMcpServers,
+  mcpConfigErrors,
   normalizeMcpServer,
   saveMcpServer,
   sessionDisabledMcpTools,
@@ -36,6 +37,9 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.HOWLNESS_DATA_DIR;
+  delete process.env.HOWLNESS_PLUGIN_TEST_TOKEN;
+  delete process.env.HOWLNESS_PLUGIN_TEST_JIRA;
+  process.env.COPILOT_HOME = path.join(root, 'no-copilot-home');
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -219,6 +223,94 @@ describe('on-request MCP servers', () => {
     expect(disabledMcpToolDenial('mcp__other__pods_delete', '', servers)).toBeNull();
     expect(disabledMcpToolDenial('tool', 'pods_delete_all is a different tool', servers)).toBeNull();
     expect(disabledMcpToolDenial('mcp__kubernetes__pods_delete', '', [])).toBeNull();
+  });
+});
+
+describe('MCP servers from installed Copilot plugins', () => {
+  let home = '';
+  let pvRoot = '';
+  let coreRoot = '';
+
+  const setupPlugins = (): void => {
+    home = path.join(root, 'copilot');
+    process.env.COPILOT_HOME = home;
+    const market = path.join(home, 'installed-plugins', 'token-plugins');
+    const realPv = path.join(root, 'real-plugins', 'pv-facilitator');
+    pvRoot = path.join(market, 'pv-facilitator');
+    coreRoot = path.join(market, 'token-core');
+    write(path.join(realPv, 'plugin.json'), { name: 'pv-facilitator', mcpServers: '.mcp.json' });
+    write(path.join(realPv, '.mcp.json'), {
+      mcpServers: {
+        figma: { type: 'http', url: 'https://mcp.figma.com/mcp', headers: { Authorization: 'Bearer $HOWLNESS_PLUGIN_TEST_TOKEN' } },
+        'mcp-atlassian': { type: 'stdio', command: 'uvx', args: ['mcp-atlassian'], env: { JIRA_URL: '$HOWLNESS_PLUGIN_TEST_JIRA', JIRA_TOKEN: '${HOWLNESS_PLUGIN_TEST_TOKEN}' } },
+      },
+    });
+    fs.mkdirSync(market, { recursive: true });
+    fs.symlinkSync(realPv, pvRoot, process.platform === 'win32' ? 'junction' : 'dir');
+    write(path.join(coreRoot, 'plugin.json'), { name: 'token-core', mcpServers: './.mcp.json' });
+    write(path.join(coreRoot, '.mcp.json'), {
+      mcpServers: {
+        figma: { type: 'http', url: 'https://other.example/mcp' },
+        github: { type: 'local', command: 'node', args: ['${COPILOT_PLUGIN_ROOT}/dist/index.js'], env: { TOKEN: '$HOWLNESS_PLUGIN_TEST_TOKEN' } },
+        fetch: { command: 'fetch-mcp', disabled: true },
+      },
+    });
+    write(path.join(market, 'plain', '.mcp.json'), { mcpServers: { plain: { command: 'plain-mcp' } } });
+    write(path.join(market, 'empty', 'plugin.json'), { name: 'empty' });
+  };
+
+  it('lists plugin servers with the CLI precedence, following junctions and plugin pointers', () => {
+    setupPlugins();
+    const servers = listMcpServers(cwd);
+    const figma = servers.find((server) => server.name === 'figma')!;
+    expect(figma).toMatchObject({ origin: 'plugin', plugin: 'pv-facilitator', trusted: false, enabled: false, transport: 'http', summary: 'https://mcp.figma.com/mcp' });
+    expect(figma.source).toBe(path.join(pvRoot, '.mcp.json'));
+    expect(figma).not.toHaveProperty('definedOff');
+    expect(servers.find((server) => server.name === 'github')).toMatchObject({ origin: 'plugin', plugin: 'token-core', enabled: false, trusted: false, transport: 'stdio' });
+    expect(servers.find((server) => server.name === 'fetch')).toMatchObject({ origin: 'plugin', plugin: 'token-core', disabled: true, definedOff: true, enabled: false });
+    expect(servers.find((server) => server.name === 'plain')).toMatchObject({ origin: 'plugin', plugin: 'plain' });
+    expect(servers.some((server) => server.plugin === 'empty')).toBe(false);
+    expect(sessionMcpConfig(cwd).servers.find((server) => server.name === 'figma')?.enabled).toBe(false);
+  });
+
+  it('trusts, switches on, expands and protects plugin servers', () => {
+    setupPlugins();
+    const before = fs.readFileSync(path.join(pvRoot, '.mcp.json'), 'utf8');
+    expect(toggleMcpServer(cwd, 'figma', true)).toMatchObject({ origin: 'plugin', trusted: true, enabled: true });
+    toggleMcpServer(cwd, 'mcp-atlassian', true);
+    toggleMcpServer(cwd, 'github', true);
+    toggleMcpServer(cwd, 'fetch', true);
+    process.env.HOWLNESS_PLUGIN_TEST_TOKEN = 'tok';
+    process.env.HOWLNESS_PLUGIN_TEST_JIRA = 'https://jira.example';
+    expect(getMcpServer(cwd, 'fetch')).toMatchObject({ enabled: true, trusted: true, definedOff: true });
+
+    const session = sessionMcpConfig(cwd).servers;
+    const figma = session.find((server) => server.name === 'figma')!;
+    expect(figma).toMatchObject({ scope: 'plugin', enabled: true });
+    expect(figma.config.headers).toEqual({ Authorization: 'Bearer tok' });
+    const atlassian = session.find((server) => server.name === 'mcp-atlassian')!;
+    expect(atlassian.config.env).toMatchObject({ JIRA_URL: 'https://jira.example', JIRA_TOKEN: 'tok' });
+    const github = session.find((server) => server.name === 'github')!;
+    expect(github.config).toMatchObject({
+      command: 'node',
+      args: [`${coreRoot}/dist/index.js`],
+      env: { TOKEN: 'tok', COPILOT_PLUGIN_ROOT: coreRoot, PLUGIN_ROOT: coreRoot, CLAUDE_PLUGIN_ROOT: coreRoot },
+    });
+    expect(session.find((server) => server.name === 'fetch')?.enabled).toBe(true);
+
+    expect(toggleMcpServer(cwd, 'figma', false)).toMatchObject({ enabled: false, trusted: true });
+    expect(() => deleteMcpServer(cwd, 'figma')).toThrow(/managed by its plugin/);
+    expect(fs.readFileSync(path.join(pvRoot, '.mcp.json'), 'utf8')).toBe(before);
+  });
+
+  it('lets a user or project server win a plugin name and reports a bad plugin pointer', () => {
+    setupPlugins();
+    write(path.join(root, 'data', 'home', 'customize', 'mcp.json'), { mcpServers: { figma: { command: 'user-figma' } } });
+    expect(listMcpServers(cwd).find((server) => server.name === 'figma')?.origin).toBe('user');
+    write(path.join(cwd, '.mcp.json'), { mcpServers: { figma: { command: 'project-figma' } } });
+    expect(listMcpServers(cwd).find((server) => server.name === 'figma')?.origin).toBe('project');
+    write(path.join(coreRoot, 'plugin.json'), { name: 'token-core', mcpServers: 'missing.json' });
+    expect(mcpConfigErrors(cwd).some((error) => error.includes('missing.json'))).toBe(true);
   });
 });
 

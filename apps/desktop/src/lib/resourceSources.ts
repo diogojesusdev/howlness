@@ -27,6 +27,10 @@ export function sourceOf(item: Sourced): SourceTab {
   if (item.origin === 'builtin' || item.overridesBuiltin || item.howlness) return HOWLNESS_TAB;
   if (item.origin === 'user') return USER_TAB;
   if (item.origin === 'project') return PROJECT_TAB;
+  if (item.origin === 'plugin') {
+    const group = !item.group ? 'Plugin' : item.group.startsWith('Plugin') ? item.group : `Plugin · ${item.group}`;
+    return { id: `copilot:${group}`, label: group, rank: 4 };
+  }
   const group = item.group ?? '';
   if (group === 'Project' || group === 'Workspace') return PROJECT_TAB;
   if (group.startsWith('Plugin')) return { id: `copilot:${group}`, label: group, rank: 4 };

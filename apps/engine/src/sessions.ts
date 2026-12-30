@@ -10237,6 +10237,8 @@ function gatewayTransport(config: Record<string, unknown>): GatewayTransport | n
 export function copilotGatewayServers(cwd: string, requested: string[] = [], scopeId?: string | null): GatewayServer[] {
   try {
     return sessionMcpConfig(cwd, requested, scopeId).servers.flatMap((server) => {
+      // Installed plugin servers are loaded by the CLI itself, together with the plugin's folder context.
+      if (server.scope === 'plugin') return [];
       const config = server.config as Record<string, unknown>;
       const transport = server.enabled && config.exposure === 'deferred' ? gatewayTransport(config) : null;
       return transport ? [{ name: server.name, origin: 'howlness' as const, transport, allow: null, hidden: server.disabledTools }] : [];
@@ -10256,7 +10258,9 @@ export function copilotMcpServers(cwd: string, requested: string[] = [], scopeId
   try {
     const { servers } = sessionMcpConfig(cwd, requested, scopeId);
     const out: Array<Record<string, unknown>> = [];
-    for (const server of servers.filter((entry) => entry.enabled)) {
+    // Plugin servers are owned and launched by the Copilot CLI (its own switch and plugin context apply), so they are
+    // never repeated in the ACP session list.
+    for (const server of servers.filter((entry) => entry.enabled && entry.scope !== 'plugin')) {
       const config = server.config as Record<string, unknown>;
       // Reached through the gateway instead (ADR-0061), when the engine can connect it itself.
       if (config.exposure === 'deferred' && gatewayTransport(config)) continue;

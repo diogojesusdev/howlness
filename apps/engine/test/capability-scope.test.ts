@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CliToolSetting, CliToolStatus, Settings } from '@howlness/protocol';
 import { tempDir } from './helpers/tmp.js';
 import { invalidateAgents, listAgents } from '../src/agents.js';
-import { applyScopeCapability, provideHookCapabilities, scopeCapabilitiesView } from '../src/capabilities.js';
+import { applyScopeCapability, capabilitySnapshot, provideHookCapabilities, scopeCapabilitiesView } from '../src/capabilities.js';
 import {
   onCapabilityScopeChange,
   removeScopeCapabilities,
@@ -289,6 +289,29 @@ describe('persistent skills', () => {
     setScopeCapability(A, 'skill', 'copilot', 'cli-only', 'off');
     apply(A, 'off');
     expect(resourceOn('skill', 'copilot', 'cli-only', A)).toBe(false);
+  });
+});
+
+describe('plugin MCP servers in a workspace', () => {
+  it('groups them under their plugin, trusts on enable, and leaves the CLI list to the Copilot backend', () => {
+    const home = path.join(root, 'copilot');
+    process.env.COPILOT_HOME = home;
+    write(path.join(home, 'installed-plugins', 'market', 'token-core', '.mcp.json'), JSON.stringify({
+      mcpServers: {
+        figma: { type: 'http', url: 'https://mcp.figma.com/mcp' },
+        fetch: { command: 'fetch-mcp', disabled: true },
+      },
+    }));
+    const row = () => scopeCapabilitiesView(cwd, {}, A, []).mcp.find((entry) => entry.id === 'figma')!;
+    expect(row()).toMatchObject({ origin: 'plugin', group: 'Plugin · token-core', inherited: 'on', trusted: false, effective: 'on' });
+    expect(scopeCapabilitiesView(cwd, {}, A, []).mcp.find((entry) => entry.id === 'fetch')).toMatchObject({ inherited: 'off', effective: 'off' });
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'mcp', ids: ['figma'], value: 'on' } });
+    expect(row()).toMatchObject({ trusted: true, override: 'on', effective: 'on' });
+    const snapshot = capabilitySnapshot(cwd, {}, A, [], { available: true, skills: [], mcp: [{ name: 'figma', group: 'Plugin · token-core', enabled: true }] } as never);
+    expect(snapshot.mcp.map((entry) => entry.name)).toEqual(['figma']);
+    expect(snapshot.mcp.find((entry) => entry.name === 'figma')).toMatchObject({ origin: 'Plugin · token-core', copilotCli: true });
+    const own = capabilitySnapshot(cwd, {}, A, [], null).mcp.find((entry) => entry.name === 'figma');
+    expect(own).toMatchObject({ origin: 'Plugin · token-core', enabled: true });
   });
 });
 
