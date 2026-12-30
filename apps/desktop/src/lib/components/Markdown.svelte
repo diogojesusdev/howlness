@@ -8,14 +8,17 @@ import PromptChip from './PromptChip.svelte';
 import { fileNames } from '../fileNames.svelte';
 import { fileExists, type FileRefContext } from '../fileExists.svelte';
 import { openInternal } from '../openInternal';
-import { renderMarkdown } from '../markdown';
+import { renderMarkdown, type ImageSources } from '../markdown';
+import ImagePreview from './ImagePreview.svelte';
 import { replyTime, type ReplyTail } from '../replyTime';
 import { chatStore } from '../store.svelte';
 const store = chatStore();
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false, sharedSession }: {
+let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false, sharedSession, imageSession }: {
   text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean; agentLinks?: boolean; sharedSession?: (id: string) => void;
+  /** Whose folder a relative image path starts from, when it is not the open session's (an artifact's author). */
+  imageSession?: string | null;
 } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
@@ -30,11 +33,24 @@ const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId
 // A file reference is a link only when the file exists: the scope's file index answers at once for the files it lists,
 // and `fileExists.ensure` asks the engine about the rest and redraws the message with the answer. Anything unknown
 // stays plain code or text, so a missing file is never clickable, even for the moment before the answer arrives.
+const images = $derived.by((): ImageSources => {
+  const sessionId = imageSession ?? store.sessionId;
+  const scopeId = store.scopeId;
+  return {
+    key: `${scopeId}|${sessionId}`,
+    url: (ref) => ref.kind === 'path' ? store.api.imageFileUrl(ref.path, sessionId, scopeId)
+      : ref.kind === 'attachment' ? store.api.attachmentUrl(ref.id)
+        : scopeId ? store.api.artifactRawUrl(scopeId, ref.id) : null,
+  };
+});
+/** The picture open full screen. */
+let picture = $state<{ name: string; src: string } | null>(null);
+
 const drawn = $derived.by(() => {
   const seen = new Set<string>();
   if (sharedSession) return { html: renderMarkdown(text, { github: true, wrapTables: history }), seen };
   const exists = fileExists.lookup(fileContext, seen);
-  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history, agentLinks });
+  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history, agentLinks, images });
   return { html, seen };
 });
 let rendered = $derived(drawn.html);
@@ -181,7 +197,26 @@ function onClick(event: MouseEvent) {
     openDiagram(figure);
     return;
   }
+  const image = (event.target as HTMLElement | null)?.closest<HTMLImageElement>('img.hl-img');
+  if (image && !image.closest('a')) {
+    picture = { name: image.alt || 'image', src: image.src };
+    return;
+  }
   onLink(event);
+}
+
+/** A picture that is gone or was never there keeps its words. `error` does not bubble, hence the capture listener. */
+function watchImages(node: HTMLDivElement) {
+  const failed = (event: Event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.classList.contains('hl-img')) return;
+    const words = document.createElement('span');
+    words.className = 'hl-img-alt';
+    words.textContent = `${image.alt || 'Image'} (image not found)`;
+    image.replaceWith(words);
+  };
+  node.addEventListener('error', failed, true);
+  return { destroy: () => node.removeEventListener('error', failed, true) };
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -220,7 +255,10 @@ $effect(() => {
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class={`hl-prose ${history ? 'hl-prose-history ' : ''}${proseClass}`} bind:this={host} onclick={onClick} onkeydown={onKeyDown}>{@html rendered}</div>
+<div class={`hl-prose ${history ? 'hl-prose-history ' : ''}${proseClass}`} bind:this={host} use:watchImages onclick={onClick} onkeydown={onKeyDown}>{@html rendered}</div>
+{#if picture}
+  <ImagePreview file={picture} onClose={() => (picture = null)} />
+{/if}
 {#if viewer}
   <DiagramViewer svg={viewer.svg} code={viewer.code} onClose={() => (viewer = null)} />
 {/if}
@@ -251,6 +289,8 @@ $effect(() => {
   :global(a.hl-filecode), :global(a.hl-urlcode) { text-decoration: none; }
   :global(a.hl-filecode code), :global(a.hl-urlcode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
   :global(a.hl-filecode:hover code), :global(a.hl-urlcode:hover code) { text-decoration-style: solid; }
+  :global(.hl-prose img.hl-img) { max-height: 420px; object-fit: contain; cursor: zoom-in; }
+  :global(.hl-prose a img.hl-img) { cursor: pointer; }
   /* GitHub HTML: an image shows as its alt text, and an anchor with no link is not a link. */
   :global(.hl-prose .hl-img-alt) { color: var(--muted); }
   :global(.hl-prose a:not([href])) { color: inherit; text-decoration: none; cursor: inherit; }

@@ -123,6 +123,10 @@ export const ARTIFACT_GUIDANCE = [
   + 'tests, docs and config the project keeps stay ordinary files in the repo. Routine UI before/after and verification screenshots are not artifacts: '
   + 'show them directly in the chat (ui_screenshot) and publish one only when the user explicitly asks; reserve artifacts for standalone deliverables '
   + 'such as HTML canvases, mockups, visual concepts, reports, plans, specs and reviews.',
+  'Pictures: replies and markdown artifacts show images written as ![what it shows](link). The link is a howlness:image/<id> one that '
+  + 'ui_screenshot gave you, howlness:artifact/<id> for an image artifact, or the path of an image file on this machine (forward slashes; '
+  + 'wrap a path with spaces in <>). Web addresses do not load. Put a picture where it says more than words, such as before and after '
+  + 'of a UI change in a report; in an artifact prefer the howlness links, since a scratch file may be gone when it is read.',
   'Live HTML canvases: any .html artifact has window.howlness pre-loaded to talk both ways with sessions and the workspace — send or queue prompts '
   + '(howlness.sendPrompt(text, { mode: "queue" | "now" | "steer", sessionId? }) or <button data-howl-prompt="...">), send structured UI state (howlness.sendState(data, prompt)), '
   + 'read session chat history & plans (await howlness.getSession(id?), await howlness.getHistory(id?)), inspect or drive workspace sessions '
@@ -155,7 +159,8 @@ export const UI_GUIDANCE = 'You can drive the app in a headless browser with the
   + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
   + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
   + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it. A ui_screenshot already shows in the chat, '
-  + 'so do not also publish routine before/after or verification screenshots with publish_artifact unless the user explicitly asks.';
+  + 'so do not also publish routine before/after or verification screenshots with publish_artifact unless the user explicitly asks. '
+  + 'When your final reply is about how something looks, show the picture in it with the howlness:image link ui_screenshot returned.';
 
 
 /**

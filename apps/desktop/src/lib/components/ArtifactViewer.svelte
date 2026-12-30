@@ -365,7 +365,7 @@ function openInTab(): void {
         {/if}
         <IconButton quiet action="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
         {#if compact && scopeViewAllowed('repoArtifacts', !!store.scope(scopeId)?.internal)}
-          <IconButton quiet icon="maximize-2" label="Open in the Workspace artifacts tab" onclick={openInTab} /> onclick={openInTab} />
+          <IconButton quiet icon="maximize-2" label="Open in the Workspace artifacts tab" onclick={openInTab} />
         {/if}
         <IconButton quiet action="delete" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}
@@ -412,7 +412,7 @@ function openInTab(): void {
         {#if detail.content.trim() === ''}
           <div class="av-note">It is empty.</div>
         {:else if artifact.kind === 'markdown'}
-          <div class="av-md"><Markdown text={detail.content} /></div>
+          <div class="av-md"><Markdown text={detail.content} imageSession={artifact.sessionId} /></div>
         {:else}
           <pre class="av-text">{detail.content}</pre>
         {/if}

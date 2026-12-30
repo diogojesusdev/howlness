@@ -129,6 +129,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted (superseded in part by ADR-0077) | 2026-12-22 |
 | [0109](0109-specs-lane-in-change-graph.md) | The change graph shows the OpenSpec store's pull request as a Specs lane, always on top | Accepted | 2026-12-28 |
 | [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted (superseded in part by ADR-0077 and ADR-0098) | 2026-12-26 |
+| [0115](0115-images-in-markdown.md) | Replies and markdown artifacts show screenshots, image artifacts and local image files; web images stay blocked | Accepted | 2026-12-30 |
 | [0077](0077-openspec-workspaces-start-simple.md) | An OpenSpec workspace opens on one question, then on All changes, with one next step per change | Accepted (superseded in part by ADR-0082 and ADR-0098) | 2026-12-29 |
 | [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted (superseded in part by ADR-0098) | 2026-12-29 |
 | [0098](0098-no-all-changes-tab.md) | The side panel has no All changes tab; an OpenSpec workspace opens on OpenSpec Overview | Accepted | 2026-12-29 |

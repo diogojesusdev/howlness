@@ -570,6 +570,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
   shows as a tab. OpenSpec validate is under More: the change
   carries its result as a badge that opens it (ADR-0077).
+- **A picture in markdown opens full screen on click** (ADR-0115), is at most 420px tall in text, and one that cannot load keeps its words.
 - **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,
   Session artifacts what the open session published.
 - **The side panel appears only when it has something to show.** A folder workspace has no side panel (and no collapsed

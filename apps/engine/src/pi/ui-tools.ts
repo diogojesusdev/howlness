@@ -15,6 +15,8 @@ export interface UiToolContext {
   scopeId: string;
   cwd: string;
   scopeLabel: string;
+  /** Keeps a screenshot and returns the id markdown can show it by (ADR-0115). */
+  keepImage?: (bytes: Buffer) => string | null;
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
@@ -260,7 +262,9 @@ export function createUiTools(ctx: UiToolContext): ToolDefinition<any>[] {
           });
           const caption = typeof params.label === 'string' && params.label.trim() ? ` ${params.label.trim()}` : '';
           const what = params.ref ? `element ${params.ref}` : params.full_page ? 'the full page' : 'the viewport';
-          return imageAndText(shot.bytes, `Screenshot of ${what} at ${summarizePage(shot.info)}.${caption ? ` ${caption}.` : ''}`);
+          const id = ctx.keepImage?.(shot.bytes);
+          const link = id ? ` To show it in a reply or a markdown artifact, write ![what it shows](howlness:image/${id}).` : '';
+          return imageAndText(shot.bytes, `Screenshot of ${what} at ${summarizePage(shot.info)}.${caption ? ` ${caption}.` : ''}${link}`);
         } catch (error) {
           return text(errorText(error), true);
         }

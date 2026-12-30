@@ -11,7 +11,8 @@ import { chatStore } from '../store.svelte';
 const store = chatStore();
 import Icon from './Icon.svelte';
 
-let { file, onClose }: { file: AttachmentRef | null; onClose: () => void } = $props();
+/** An attachment, or a picture already addressed by `src` (one shown in markdown). */
+let { file, onClose }: { file: AttachmentRef | { name: string; src: string } | null; onClose: () => void } = $props();
 
 let closeButton = $state<HTMLButtonElement | undefined>();
 
@@ -49,6 +50,6 @@ $effect(() => {
       title="Close (Esc)" aria-label="Close preview" onclick={onClose}>
       <Icon name="x" size={16} stroke={2} />
     </button>
-    <img class="img-overlay-picture" src={store.api.attachmentUrl(file.id)} alt={file.name} draggable="false" />
+    <img class="img-overlay-picture" src={'src' in file ? file.src : store.api.attachmentUrl(file.id)} alt={file.name} draggable="false" />
   </div>
 {/if}

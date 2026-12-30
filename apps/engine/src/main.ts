@@ -36,6 +36,7 @@ import { TerminalManager, terminalSupported } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
+import { findImageFile, imageHeaders } from './image-files.js';
 import { buildCanvasSdkScript, injectCanvasSdk } from './canvas-sdk.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
@@ -1106,6 +1107,20 @@ async function main(): Promise<void> {
       const input = jsonBody<{ ids?: unknown }>(body);
       if (!Array.isArray(input.ids) || input.ids.some((id) => typeof id !== 'string')) throw new HttpError(400, 'ids must be a list of artifact ids');
       return artifacts.removeMany(params.id!, input.ids as string[]);
+    })
+
+    // A picture markdown points at by path (ADR-0115): relative to the session's folder, then the scope's.
+    .get('/api/images', ({ url, res }) => {
+      const sessionId = url.searchParams.get('session') ?? '';
+      const found = findImageFile(url.searchParams.get('path') ?? '', [
+        sessionId ? sessions.cwdOf(sessionId) : null,
+        scopes.get(url.searchParams.get('scope') ?? '')?.path,
+      ]);
+      if (!found) throw new HttpError(404, 'image not found');
+      const bytes = fs.readFileSync(found.file);
+      res.writeHead(200, { ...imageHeaders(found.mime), 'content-length': bytes.length });
+      res.end(bytes);
+      return undefined;
     })
 
     // sessions

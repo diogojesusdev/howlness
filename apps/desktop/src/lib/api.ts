@@ -168,6 +168,16 @@ export class ApiClient {
     return data as AttachmentRef;
   }
 
+  artifactRawUrl(scopeId: string, artifactId: string): string {
+    return `${this.base}/api/scopes/${scopeId}/artifacts/${artifactId}/raw?token=${encodeURIComponent(this.token)}`;
+  }
+
+  /** A picture on this machine that markdown names by path. */
+  imageFileUrl(path: string, sessionId: string | null, scopeId: string | null): string {
+    const query = new URLSearchParams({ path, session: sessionId ?? '', scope: scopeId ?? '', token: this.token });
+    return `${this.base}/api/images?${query}`;
+  }
+
   attachmentUrl(id: string): string {
     return `${this.base}/api/attachments/${id}/raw?token=${encodeURIComponent(this.token)}`;
   }

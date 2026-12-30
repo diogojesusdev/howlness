@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { fusionTier, modelBelongsTo, modelThinking } from '@howlness/protocol';
 import fs from 'node:fs';
 import type { HeadlessTurns } from './headless.js';
@@ -5209,6 +5210,11 @@ export class SessionHost {
   }
 
   /** A text file of the session's working folder, for the `howl-code` widget. */
+  /** The session's working folder, or null when there is no such session. */
+  cwdOf(sessionId: string): string | null {
+    return this.#records.get(sessionId)?.cwd ?? null;
+  }
+
   readSessionFile(sessionId: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
@@ -7766,6 +7772,9 @@ export class SessionHost {
     };
   }
 
+  /** Images already kept, by the hash of their bytes. */
+  #storedImages = new Map<string, ToolImage>();
+
   /** Screenshots (and any other image tool result) become attachments the chat can show. */
   #captureImages(content: unknown): ToolImage[] {
     return this.#storeImages(imageBlocks(content));
@@ -7779,9 +7788,18 @@ export class SessionHost {
       try {
         const bytes = Buffer.from(block.data, 'base64');
         if (!bytes.length || bytes.length > 20 * 1024 * 1024) continue;
+        // A screenshot is stored when it is taken (its result names the link) and seen again in the tool result.
+        const digest = createHash('sha256').update(bytes).digest('hex');
+        const kept = this.#storedImages.get(digest);
+        if (kept) {
+          images.push(kept);
+          continue;
+        }
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const ref = this.#attachments.add({ name: `screenshot-${stamp}${ext}`, mime, bytes });
-        images.push({ id: ref.id, name: ref.name });
+        const stored = { id: ref.id, name: ref.name };
+        this.#storedImages.set(digest, stored);
+        images.push(stored);
       } catch {
         // an attachment that cannot be stored must not fail the tool call
       }
@@ -10096,6 +10114,7 @@ export class SessionHost {
       scopeId: record.scopeId,
       cwd: record.cwd,
       scopeLabel: scope?.label ?? sessionLabel(record),
+      keepImage: (bytes) => this.#storeImages([{ data: bytes.toString('base64'), mimeType: 'image/png' }])[0]?.id ?? null,
     });
   }
 

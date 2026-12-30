@@ -16,6 +16,30 @@ let fileExistsLookup: FileExistsLookup | null = null;
 /** Whether the render in progress is an agent reply: external links then carry the link indicator and their URL on hover. */
 let agentLinksMode = false;
 
+/** What an image in markdown points at (ADR-0115). */
+export type ImageRef = { kind: 'attachment' | 'artifact'; id: string } | { kind: 'path'; path: string };
+
+/** The URL builder of a render; `key` tells two sessions or scopes apart in the cache. */
+export interface ImageSources {
+  key: string;
+  url: (ref: ImageRef) => string | null;
+}
+
+let imageSources: ImageSources | null = null;
+
+/** Null for what is not ours to load: a web address (the page's CSP blocks it) or an unknown scheme. */
+export function imageRefOf(href: string): ImageRef | null {
+  const own = /^howlness:(image|artifact)\/([\w-]+)$/.exec(href);
+  if (own) return { kind: own[1] === 'image' ? 'attachment' : 'artifact', id: own[2]! };
+  // A drive letter is a path, any other `scheme:` is not; a network path would sign in to its host.
+  if (/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(href) || /^[\\/]{2}/.test(href) || href.startsWith('#')) return null;
+  try {
+    return { kind: 'path', path: decodeURIComponent(href) };
+  } catch {
+    return { kind: 'path', path: href };
+  }
+}
+
 /** A file path becomes a link only when the lookup confirms it exists; with no lookup (a bare render) as before. */
 function fileKnown(path: string): boolean {
   return !fileExistsLookup || fileExistsLookup.has(path);
@@ -93,6 +117,17 @@ function createMarked(highlight: boolean, github = false): Marked {
         const agent = agentLinksMode && (/^https?:\/\//i.test(safeHref) || safeHref.startsWith('mailto:'));
         return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${agent ? ` class="hl-alink" data-tip="${escapeAttr(safeHref)}"` : ''}${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
       },
+      image({ href, title, text }: { href: string; title?: string | null; text: string }) {
+        const alt = escapeAttr(text);
+        const tip = title ? ` title="${escapeAttr(title)}"` : '';
+        if (/^data:image\//i.test(href)) return `<img src="${escapeAttr(href)}" alt="${alt}"${tip}>`;
+        // A web picture cannot load here: its words stay, as a link to it.
+        if (/^https?:\/\//i.test(href)) return `<a href="${escapeAttr(href)}" target="_blank" rel="noreferrer noopener"${tip}>${escapeHtml(text || href)}</a>`;
+        const ref = imageRefOf(href);
+        const src = ref && imageSources?.url(ref);
+        if (!src) return `<span class="hl-img-alt">${escapeHtml(text || href)}</span>`;
+        return `<img class="hl-img" src="${escapeAttr(src)}" alt="${alt}"${tip}>`;
+      },
       html({ text }: { text: string }) {
         return github ? githubHtml(text) : escapeHtml(text);
       },
@@ -164,7 +199,7 @@ const CACHED_HTML_LIMIT = 16_000;
  */
 export function renderMarkdown(
   text: string,
-  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup; wrapTables?: boolean; agentLinks?: boolean } = {},
+  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup; wrapTables?: boolean; agentLinks?: boolean; images?: ImageSources } = {},
 ): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
@@ -173,13 +208,14 @@ export function renderMarkdown(
   // file names, which decide whether an inline code is a link and where it points, the existence answers, which
   // decide whether a file reference is a link at all, the wrap mode, which decides whether a table gets its scroller,
   // and the agent-links option, which decides whether an external link carries the indicator and its URL tip.
-  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}${options.agentLinks ? ':agent' : ''}\u0000${options.wrapTables ? 'wrap' : ''}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}${options.agentLinks ? ':agent' : ''}\u0000${options.wrapTables ? 'wrap' : ''}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${options.images?.key ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
   fileNameResolver = options.fileNames?.resolve ?? null;
   fileExistsLookup = options.fileExists ?? null;
   agentLinksMode = options.agentLinks === true;
+  imageSources = options.images ?? null;
   let html: string;
   try {
     html = linkifyText(parser.parse(text) as string, chipContext);
@@ -191,6 +227,7 @@ export function renderMarkdown(
   fileNameResolver = null;
   fileExistsLookup = null;
   agentLinksMode = false;
+  imageSources = null;
   const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,
