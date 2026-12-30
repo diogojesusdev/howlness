@@ -284,7 +284,7 @@ export function mapModels(
 /** Reasoning efforts the CLI advertises for the current model (empty when it has none). */
 export function effortsFromConfig(configOptions: CopilotConfigOption[]): string[] {
   const option = configOptions.find((candidate) => candidate.id === 'reasoning_effort');
-  const values = (option?.options ?? []).map((choice) => choice.value).filter(Boolean);
+  const values = (option?.options ?? []).map((choice) => thinkingFromEffort(choice.value) ?? choice.value).filter(Boolean);
   return values.length ? values : [];
 }
 

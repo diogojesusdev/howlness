@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   contextSizesFromConfig,
   effortFromThinking,
+  effortsFromConfig,
   elicitationContent,
   extractText,
   mapElicitation,
@@ -116,6 +117,12 @@ describe('Copilot ACP wire mapping', () => {
     expect(effortFromThinking('off')).toBe('none');
     expect(effortFromThinking('high')).toBe('high');
     expect(effortFromThinking('bogus')).toBeNull();
+  });
+
+  it('exposes Copilot effort choices using app thinking levels', () => {
+    const options = [{ id: 'reasoning_effort', options: [{ value: 'none' }, { value: 'high' }] }];
+    expect(effortsFromConfig(options)).toEqual(['off', 'high']);
+    expect(mapModels({ availableModels: [{ modelId: 'test' }] }, options).models[0]?.thinkingLevels).toEqual(['off', 'high']);
   });
 
   it('renders an elicitation form as a question card and answers within its schema', () => {
