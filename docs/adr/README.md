@@ -134,7 +134,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Superseded by ADR-0103 | 2026-12-28 |
 | [0103](0103-per-backend-today-spend-and-rate.md) | Today's spend, hourly rate and Copilot quota show for the active backend only, on a per-backend daily ledger | Accepted | 2026-12-30 |
 | [0091](0091-quotes-in-one-strip-with-notes.md) | Every quote, from any surface, goes to one strip above the composer with its own optional note; a message can be quotes and notes only | Accepted | 2026-12-29 |
-| [0105](0105-chat-follow-stops-only-on-click-or-significant-scroll.md) | Chat follow stops only on a click in the session or a significant upward scroll (96 px), not on layout shifts or nudges | Accepted | 2026-12-30 |
+| [0110](0110-chat-follow-stops-only-on-click-or-significant-scroll.md) | Chat follow stops only on a click in the session or a significant upward scroll (96 px), not on layout shifts or nudges | Accepted | 2026-12-30 |
 
 ### Distribution & release
 

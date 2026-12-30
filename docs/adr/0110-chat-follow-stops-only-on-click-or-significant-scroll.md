@@ -1,4 +1,4 @@
-# ADR-0105: Chat follow stops only on a click in the session or a significant upward scroll
+# ADR-0110: Chat follow stops only on a click in the session or a significant upward scroll
 
 - **Status:** Accepted
 - **Date:** 2026-12-30
