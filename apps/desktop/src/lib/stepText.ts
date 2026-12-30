@@ -51,7 +51,11 @@ const ICONS: Record<StepKind, IconName> = {
   read: 'file-text', search: 'search', list: 'folder', edit: 'pencil', write: 'pencil', delete: 'trash', move: 'pencil', run: 'terminal',
   web: 'globe', browser: 'globe', delegate: 'git-fork', plan: 'circle-check', mcp: 'plug', other: 'wrench',
 };
-export const stepIcon = (item: ToolItem): IconName => ICONS[stepKind(item)];
+export const stepIcon = (item: ToolItem): IconName => {
+  const name = bareName(item.name);
+  if (name === 'skill' || (name === 'tool' && /^using skill:\s*\S/i.test(item.title))) return 'skill';
+  return ICONS[stepKind(item)];
+};
 
 // ---------- commands ----------
 

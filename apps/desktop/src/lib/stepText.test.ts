@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { commandPhrase, filesOf, lineChange, stepOutcome, stepPhrase, stepsSummary, type ToolItem } from './stepText';
+import { commandPhrase, filesOf, lineChange, stepIcon, stepOutcome, stepPhrase, stepsSummary, type ToolItem } from './stepText';
 
 const ROOT = 'C:\\code\\shop';
 let n = 0;
 const tool = (name: string, args: unknown, extra: Partial<ToolItem> = {}): ToolItem => ({ kind: 'tool', id: `t${(n += 1)}`, at: '', callId: 'c', name, title: name, args, ok: true, resultText: 'ok', ...extra });
 const PATCH = `*** Begin Patch\n*** Update File: ${ROOT}\\src\\cart.mjs\n@@\n export function total(items) {\n-  return 1;\n+  return 2;\n+  // done\n }\n*** End Patch\n`;
+
+describe('stepIcon', () => {
+  it('distinguishes skill calls without changing other tool icons', () => {
+    expect(stepIcon(tool('tool', {}, { title: 'Using skill: openspec-workflow' }))).toBe('skill');
+    expect(stepIcon(tool('skill', { skill: 'openspec-workflow' }))).toBe('skill');
+    expect(stepIcon(tool('tool', {}, { title: 'Using skillful search' }))).toBe('wrench');
+    expect(stepIcon(tool('mcp__howlness__pin_skill', { name: 'openspec-workflow' }))).toBe('wrench');
+    expect(stepIcon(tool('bash', { command: 'echo hello' }))).toBe('terminal');
+  });
+});
 
 describe('stepPhrase', () => {
   it('shows the description an agent gave with a command, on either backend', () => {

@@ -18,6 +18,7 @@ import {
   Ban,
   Bell,
   Blocks,
+  BookOpen,
   Bot,
   Brain,
   Check,
@@ -153,6 +154,8 @@ export const ICONS = {
   /** What waits for the user (the top bar's Needs you). */
   bell: Bell,
   blocks: Blocks,
+  /** A skill loaded in the session log. */
+  skill: BookOpen,
   bot: Bot,
   check: Check,
   'chevron-down': ChevronDown,
