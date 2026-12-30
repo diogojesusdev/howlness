@@ -506,6 +506,8 @@ interface LiveSession {
   canSuggest: boolean;
   nextStepsChecked?: boolean;
   nextStepsRetried?: boolean;
+  /** The reply row the next-step check kept as the turn's answer (see `isCompleteAnswer`); a quiet final then keeps it. */
+  standingReplyId?: string;
   /** A visible, non-quiet answer was published in this turn (`#hasVisibleAnswer`). */
   answerPublished?: boolean;
   statusReports?: Map<string, ChangeReport>;
@@ -744,17 +746,32 @@ const cleanTitle = (text: string): string => String(text ?? '')
   .trim();
 
 /**
- * Tools that only label, annotate or record state: a reply written before one of them is still the turn's answer
- * (the chat classifies the same tools in apps/desktop/src/lib/processGroups.ts). After a real tool call a reply is
- * commentary, so a later reply is not a repeat of it.
+ * Tools that only label, annotate or record state, or look up another tool (the Copilot CLI's `tool_search_tool`, the
+ * engine's `mcp_find_tools`): a reply written before one of them is still the turn's answer (the chat classifies the
+ * same tools in apps/desktop/src/lib/processGroups.ts). After a real tool call a reply is commentary, so a later
+ * reply is not a repeat of it.
  */
 const BOOKKEEPING_TOOLS = new Set([
   'suggest_next_steps', 'report_outcome', 'set_session_emoji', 'rename_session', 'todo_write', 'todo_tick', 'set_goal',
   'record_decision', 'record_correction', 'glossary_set',
   'memory_save', 'memory_update', 'memory_delete', 'user_memory_save', 'user_memory_update',
+  'tool_search_tool', 'mcp_find_tools', 'report_intent',
 ]);
 
 const isBookkeepingTool = (name: string): boolean => BOOKKEEPING_TOOLS.has(ownMcpToolName(name) ?? name.trim());
+
+/**
+ * Whether text written before the next-step check is the turn's finished answer rather than a short note: a
+ * `howl-` block, a LANDED / NOT LANDED first line, a long text, or several paragraphs or list items.
+ */
+export function isCompleteAnswer(text: string): boolean {
+  const value = text.trim();
+  if (!value || isQuietReply(value)) return false;
+  if (/^(NOT )?LANDED\b/.test(value) || /^```howl-/m.test(value)) return true;
+  if (value.length < 200) return false;
+  if (value.length >= 600) return true;
+  return value.split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/).filter((part) => part.trim()).length >= 3;
+}
 
 /**
  * Whether a reply repeats the one already published in this turn: the same text, or a close rewrite of it (a fixed
@@ -3583,6 +3600,7 @@ export class SessionHost {
     }
     live.pendingReply = undefined;
     live.lastReply = undefined;
+    live.standingReplyId = undefined;
     live.finalReplyId = undefined;
     live.lastText = '';
     live.nextStepsChecked = false;
@@ -5273,6 +5291,7 @@ export class SessionHost {
     live.thinkingText = '';
     live.pendingReply = undefined;
     live.lastReply = undefined;
+    live.standingReplyId = undefined;
     live.finalReplyId = undefined;
     live.hookSettling = false;
     live.nextStepsChecked = false;
@@ -5746,7 +5765,10 @@ export class SessionHost {
    */
   #toolStarted(live: LiveSession, name: string): void {
     live.turn?.toolStart();
-    if (!isBookkeepingTool(name)) live.lastReply = undefined;
+    if (!isBookkeepingTool(name)) {
+      live.lastReply = undefined;
+      live.standingReplyId = undefined;
+    }
     const work = live.turnWork;
     if (!work || PLAN_TOOLS.has(name) || PLAN_TOOLS.has(ownMcpToolName(name) ?? '')) return;
     if (name === 'suggest_next_steps' || ownMcpToolName(name) === 'suggest_next_steps') {
@@ -6684,8 +6706,16 @@ export class SessionHost {
       this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage, ...(durationMs !== undefined ? { durationMs } : {}) });
       return;
     }
+    const standing = final && quietFinal && live.standingReplyId && live.lastReply?.id === live.standingReplyId ? live.lastReply : undefined;
     const finishAck = final && live.nextStepsRetried && quietFinal;
     const hold = this.#hasOutputHooks(live) || (this.#requiresNextSteps(live) && (!live.nextStepsChecked || live.nextStepsRetried));
+    if (standing) {
+      // The check kept the answer written before it: the NO_REPLY that follows adds no row and the answer stays last.
+      live.lastText = standing.text;
+      live.finalReplyId = standing.id;
+      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage, ...(durationMs !== undefined ? { durationMs } : {}) });
+      return;
+    }
     if (finishAck || (final && text.trim() && hold)) {
       if (finishAck) live.lastText = live.pendingReply?.text ?? '';
       else {
@@ -9150,15 +9180,21 @@ export class SessionHost {
       suggestNextSteps: (steps: NextStep[]) => {
         const live = this.#live.get(record.id);
         let replyOwed = false;
+        let replyStands = false;
         if (live?.running) {
-          replyOwed = !live.nextStepsRetried && this.#mustAnswer(live);
-          // Text written before the first check is narration, not the answer: some models then read the tool result as
+          const owes = !live.nextStepsRetried && this.#mustAnswer(live);
+          // A finished answer written since the last real tool call (lookups and bookkeeping do not count) is kept: the
+          // result says so, and the quiet final that follows leaves it as the turn's reply.
+          replyStands = owes && !!live.lastReply && isCompleteAnswer(live.lastReply.text);
+          replyOwed = owes && !replyStands;
+          if (replyStands) live.standingReplyId = live.lastReply?.id;
+          // Other text written before the first check is narration, not the answer: some models then read the tool result as
           // "already answered" and finish on NO_REPLY. A quiet final after this point must still ask for the answer.
-          if (!live.nextStepsChecked && !live.nextStepsRetried) live.answerPublished = false;
+          else if (!live.nextStepsChecked && !live.nextStepsRetried) live.answerPublished = false;
           live.nextStepsChecked = true;
         }
         if (steps.length) this.#showNextSteps(record.id, steps);
-        return { replyOwed };
+        return { replyOwed, replyStands };
       },
       linkSessions: (sessionIds: string[], note?: string) => {
         this.#timeline.append(record.id, {

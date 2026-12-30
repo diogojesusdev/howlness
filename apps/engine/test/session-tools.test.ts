@@ -289,6 +289,9 @@ describe('session tools', () => {
       // A host that does not report it (older hosts, tests) keeps the plain result.
       const plain = outputOf(await findTool(createCustomTools({ ...makeHost(), suggestNextSteps: () => undefined }), 'suggest_next_steps').execute('c', { steps: [] }));
       expect(plain).toBe('Next-step check complete. No buttons were shown.');
+      const stands = outputOf(await findTool(createCustomTools({ ...makeHost(), suggestNextSteps: () => ({ replyOwed: false, replyStands: true }) }), 'suggest_next_steps').execute('c', { steps: [] }));
+      expect(stands).toContain('Your reply above stands');
+      expect(stands).not.toContain('write your complete final reply');
     });
 
     it('accepts an explicit empty decision but not missing or invalid steps', async () => {

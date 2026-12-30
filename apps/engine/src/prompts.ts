@@ -10,7 +10,8 @@ export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest
   + 'Offer a button only for a step they did not ask for ("Next: run code review" becomes one button) or for a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"). '
   + 'Call with {"steps":[]} when you will carry out the next step yourself or there is nothing useful to offer. '
   + 'Write your full answer as usual, question included: the call does not replace it. Write the answer after the call, as the last thing in the turn; '
-  + 'a short note before the call is not the answer, and the call result never means the answer is already shown.';
+  + 'a short note before the call is not the answer, and the call result never means the answer is already shown unless it says your reply stands. '
+  + 'If the tool is deferred, search for it first. If you already wrote the whole answer, call it anyway: when it says your reply stands, do not write it again, answer NO_REPLY.';
 
 export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but you have not completed the next-step check. '
   + 'Make a real suggest_next_steps tool call now based on the answer and what actually happened. '

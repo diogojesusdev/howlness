@@ -110,7 +110,14 @@ async function rig() {
   const nextSteps = async () => {
     const callId = `call_next_${Math.random().toString(36).slice(2, 6)}`;
     emit({ type: 'tool.start', callId, name: 'mcp__howlness__suggest_next_steps', title: 'suggest_next_steps', args: { steps: [] } });
-    await host.copilotMcpTools(id).call('suggest_next_steps', { steps: [] });
+    const result = await host.copilotMcpTools(id).call('suggest_next_steps', { steps: [] });
+    emit({ type: 'tool.end', callId, ok: true, resultText: 'ok' });
+    return JSON.stringify(result);
+  };
+  /** The CLI's own lookup of a deferred tool: not work, so the reply before it stays the turn's answer. */
+  const lookup = () => {
+    const callId = `call_find_${Math.random().toString(36).slice(2, 6)}`;
+    emit({ type: 'tool.start', callId, name: 'tool_search_tool', title: 'tool_search_tool', args: { pattern: 'suggest_next_steps' } });
     emit({ type: 'tool.end', callId, ok: true, resultText: 'ok' });
   };
   /** A real tool the agent ran, in the CLI's event shape. */
@@ -119,7 +126,7 @@ async function rig() {
     emit({ type: 'tool.start', callId, name, title: name, args: {} });
     emit({ type: 'tool.end', callId, ok: true, resultText: 'ok' });
   };
-  return { host, id, timeline, publishedEvents, replies, endings, say, reply, nextSteps, realTool };
+  return { host, id, timeline, publishedEvents, replies, endings, say, reply, nextSteps, realTool, lookup };
 }
 
 describe('a reply written twice in one turn', () => {
@@ -189,4 +196,66 @@ describe('a reply written twice in one turn', () => {
     });
     expect(r.replies().map((item) => item.text)).toEqual([ANSWER, ANSWER]);
   }, 30_000);
+
+  it('keeps one answer row when the CLI looks the tool up between the reply and the call', async () => {
+    const r = await rig();
+    await r.say('Do ADRs help?', async () => {
+      r.reply(TYPO, false);
+      r.lookup();
+      await r.nextSteps();
+      r.reply(ANSWER, true);
+    });
+    expect(r.replies().map((item) => item.text)).toEqual([ANSWER]);
+  }, 30_000);
+});
+
+describe('a finished answer written before suggest_next_steps', () => {
+  const FULL = 'LANDED\n\n- The pin now shows on plugin skills.\n- Nothing else changed.\n\n```howl-details\ntitle: Technical details\n---\n- Checked with unit tests.\n```';
+
+  it('stands: the call says so, the quiet final adds no row and nothing is asked again', async () => {
+    const r = await rig();
+    let result = '';
+    await r.say('Land it.', async () => {
+      r.reply(FULL, false);
+      r.lookup();
+      result = await r.nextSteps();
+      r.reply('NO_REPLY', true);
+    });
+    expect(result).toContain('Your reply above stands');
+    expect(r.replies().map((item) => item.text)).toEqual([FULL]);
+    expect(r.timeline.list(r.id).filter((item) => item.kind === 'user').map((item) => item.from)).not.toContain('internal');
+    expect(r.host.records().find((record) => record.id === r.id)?.lastResult).toContain('LANDED');
+  }, 30_000);
+
+  it('is still owed after a short note or after real work', async () => {
+    const r = await rig();
+    let note = '';
+    let afterWork = '';
+    await r.say('Do it.', async () => {
+      r.reply('Checking the notes now.', false);
+      note = await r.nextSteps();
+      r.reply(FULL, true);
+    });
+    await r.say('Again.', async () => {
+      r.reply(FULL, false);
+      r.realTool();
+      afterWork = await r.nextSteps();
+      r.reply(FULL, true);
+    });
+    expect(note).toContain('write your complete final reply');
+    expect(afterWork).toContain('write your complete final reply');
+  }, 30_000);
+});
+
+describe('isCompleteAnswer', () => {
+  it('tells a finished answer from a short note', async () => {
+    const { isCompleteAnswer } = await import('../src/sessions.js');
+    expect(isCompleteAnswer('Now I will run the tests.')).toBe(false);
+    expect(isCompleteAnswer('NO_REPLY')).toBe(false);
+    expect(isCompleteAnswer('LANDED')).toBe(true);
+    expect(isCompleteAnswer('Done.\n\n```howl-details\ntitle: x\n---\n- y\n```')).toBe(true);
+    expect(isCompleteAnswer(ANSWER)).toBe(false);
+    expect(isCompleteAnswer(`${ANSWER}\n\n${ANSWER}\n\n${ANSWER}`)).toBe(true);
+    expect(isCompleteAnswer(`First paragraph of the answer, long enough to count. ${'x'.repeat(160)}\n\nSecond paragraph.\n\nThird paragraph.`)).toBe(true);
+  });
 });

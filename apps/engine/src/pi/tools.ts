@@ -283,6 +283,12 @@ const NEXT_STEPS_PIN_TIMEOUT_MS = 5000;
 /** Added to the `suggest_next_steps` result while the turn still owes its reply, so the model does not take the call as the answer. */
 const REPLY_STILL_OWED = ' This call is not your reply, and text written before it does not count as one: write your complete final reply to the user now. NO_REPLY is not an answer.';
 
+/** Added instead when the answer was already written before the call: the user has it, so it must not be written again. */
+const REPLY_STANDS = ' Your reply above stands and the user has it; do not write it again. End the turn: answer exactly NO_REPLY.';
+
+const replyNote = (outcome: { replyOwed: boolean; replyStands?: boolean } | void): string =>
+  outcome?.replyStands ? REPLY_STANDS : outcome?.replyOwed ? REPLY_STILL_OWED : '';
+
 const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('timed out')), ms);
   timer.unref?.();
@@ -397,7 +403,7 @@ export interface ToolHost extends ToolHostExtensions {
   /** Answers a question a session this one started asked it; the text is this tool's result. */
   answerQuestion?(input: { sessionId: string; answer: string }): Promise<string> | string;
   /** `replyOwed`: the turn still has to write its final reply to the user (not a retry turn that already sent it). */
-  suggestNextSteps(steps: NextStep[]): { replyOwed: boolean } | void;
+  suggestNextSteps(steps: NextStep[]): { replyOwed: boolean; replyStands?: boolean } | void;
   /** Only a sub-agent has it: records how its task went, for the card its spawner shows. */
   reportOutcome?(input: { status: SubagentOutcome; reason: string }): void;
   /** Whether a session of this scope exists (checks `open_session` / `send_message` proposals). */
@@ -743,7 +749,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       async execute(_callId: string, params: any) {
         if (Array.isArray(params?.steps) && params.steps.length === 0) {
           const outcome = host.suggestNextSteps([]);
-          return text(`Next-step check complete. No buttons were shown.${outcome?.replyOwed ? REPLY_STILL_OWED : ''}`);
+          return text(`Next-step check complete. No buttons were shown.${replyNote(outcome)}`);
         }
         const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true, lead: host.sessions?.coordinator === true, canRequest: host.capabilities?.canRequest !== false });
         const { errors } = normalized;
@@ -754,7 +760,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         const outcome = host.suggestNextSteps(steps);
         const added = pinned.length ? ` The app added ${pinned.map((step) => `"${step.label}"`).join(', ')} first, from the change's state.` : '';
         const buttons = `${steps.length} next step${steps.length === 1 ? '' : 's'} saved as buttons for the end of your reply.`;
-        return text(`${buttons}${added}${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}${outcome?.replyOwed ? REPLY_STILL_OWED : ''}`);
+        return text(`${buttons}${added}${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}${replyNote(outcome)}`);
       },
     },
     {
