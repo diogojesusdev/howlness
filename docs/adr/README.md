@@ -153,6 +153,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0072](0072-approvals-see-copilot-files-and-change-worktrees.md) | Approvals see every file a call names, patches included, and trust the worktrees made for a change | Accepted | 2026-12-28 |
 | [0075](0075-agents-know-the-approval-rules-beforehand.md) | Agents are told the approval rules beforehand, and a card says what will happen | Accepted (superseded in part by ADR-0098) | 2026-12-29 |
 | [0095](0095-auto-skips-project-checks-and-explains-blocks.md) | Auto runs the project's own checks unasked, does not judge an allowed call twice, and a block names its rule and a safer way | Accepted | 2026-12-29 |
+| [0111](0111-sessions-tracker-in-ctrl-p.md) | A background Sessions Tracker groups active sessions across workspaces at the top of Ctrl P | Accepted | 2026-12-30 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |

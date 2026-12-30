@@ -29,6 +29,12 @@ When you get a UI correction from the user that is not covered here, add it as a
   for code, paths, branches, commands, ids and aligned numbers. Sizes are the `--type-*` tokens, never px (ADR-0030).
 - **Use the theme tokens** in `lib/theme/tokens.css` (`--text`, `--muted`, `--faint`, `--surface*`, `--border*`, `--radius*`,
   `--ok`/`--warn`/`--error`/`--info`, `--accent`). No raw hex colours, no new shades.
+- **Ctrl P opens on what you are working on.** With the search box empty the palette's top block is the Sessions Tracker:
+  each goal of the last four hours of activity (or still working or waiting on you), expanded, with its subgroups and
+  sessions, in place of the Sessions group; Do, Workspaces, Go to and Settings stay below. Enter or click on a goal row
+  folds it; only a session row opens a session. Typing hides the block and searches everything as before, with goal
+  descriptions as extra search words for their sessions. With the tracker switched off or before its first grouping,
+  the palette looks as it did before (ADR-0111).
 
 ## 2. Quiet at rest
 
