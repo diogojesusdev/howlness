@@ -221,7 +221,7 @@ the thing being read get emphasis.
   not).
 - **The top bar's figures describe the active backend only.** Under the app name, today's spend (`$X today`) and its
   average hourly rate (`$Y/hour`, over the day elapsed so far with one hour as the shortest window) follow the active
-  backend and hide when it has spent nothing today; in a narrow bar the rate goes before the cost. The Copilot plan's
+  backend and give way to the word "Cost" when it has spent nothing today; in a narrow bar the rate goes before the cost. The Copilot plan's
   `(N% used)` shows only while Copilot is the active backend. The exact figures are in the tooltips (ADR-0103).
 - **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (
   counts) before anything wraps or clips. Popovers and menus stay inside the window.
@@ -326,6 +326,10 @@ the thing being read get emphasis.
   but the rail lists it in the Change Master's change group, pinned with its other non-stage tasks, and not as a loose
   row of the sibling workspace's list. Clicking it opens it in its own repo's workspace; sub-agents and older untagged
   tasks of that Change Master follow the same rule. A task outside the multi-repo workspace never attaches.
+- **A cost is a way in.** The session's cost opens its breakdown beside the chat, the workspace's its Cost view and today's cost the
+  Cost page. What each cost was paid for keeps one set of colours and names everywhere (`lib/costs/parts.ts`), and the split is called an estimate.
+- **One quiet hint at most.** A cost hint is one line above the message box, only about something the user controls, with the button that
+  does it. It can be closed for good and turned off in Settings (ADR-0115).
 - **Figures and rare actions wait for the pointer.** A workspace's and a Master's cost, the ⋯ menu, rename and the
   Archived trash show on hover or keyboard focus; the + stays. The `openspec` tag gives way to its icon then, and in a
   narrow rail.

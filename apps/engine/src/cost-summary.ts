@@ -57,9 +57,9 @@ class Cells {
   readonly #turns = new Set<string>();
   cost = 0;
 
-  add(call: CallLine, bar: number, turnMs: number | undefined): void {
+  add(call: CallLine, bar: number, turnMs: number | undefined, failed = false): void {
     let cell = this.#cells.get(bar);
-    if (!cell) this.#cells.set(bar, cell = { bar, cost: 0, turns: 0, calls: 0, context: 0, ms: 0, timed: 0, parts: COST_PARTS.map(() => 0) });
+    if (!cell) this.#cells.set(bar, cell = { bar, cost: 0, turns: 0, calls: 0, context: 0, ms: 0, timed: 0, failed: 0, parts: COST_PARTS.map(() => 0) });
     const cost = dollarsOf(call.b, call.c);
     this.cost += cost;
     cell.cost += cost;
@@ -70,6 +70,7 @@ class Cells {
     if (call.own || this.#turns.has(call.r)) return;
     this.#turns.add(call.r);
     cell.turns += 1;
+    if (failed) cell.failed += 1;
     if (turnMs !== undefined) {
       cell.ms += turnMs;
       cell.timed += 1;
@@ -132,13 +133,14 @@ export function summarize(ledger: UsageLedger, names: CostNames, query: SummaryQ
     const bar = barAt(bars, call.t);
     if (bar < 0) continue;
     const turn = ledger.turns.get(call.r);
+    const failed = !!turn && turn.end !== 'done';
     const put = (group: CostGroup, id: string, name: string) => {
       let row = groups[group].get(id);
       if (!row) groups[group].set(id, row = { name, cells: new Cells() });
-      row.cells.add(call, bar, turn?.ms);
+      row.cells.add(call, bar, turn?.ms, failed);
       return row;
     };
-    total.add(call, bar, turn?.ms);
+    total.add(call, bar, turn?.ms, failed);
     const session = shown(call);
     // howlness's own calls that belong to no session have a row of their own among the kinds of work.
     if (call.s) {
@@ -155,7 +157,7 @@ export function summarize(ledger: UsageLedger, names: CostNames, query: SummaryQ
       put('contexts', contextOf(call), contextOf(call));
       put('smart', call.plain ? 'off' : 'on', call.plain ? 'Smart compact off' : 'Smart compact on');
     } else own.add(call, bar, undefined);
-    if (turn && turn.end !== 'done') wasted.add(call, bar, turn.ms);
+    if (failed) wasted.add(call, bar, turn.ms, true);
   }
 
   const marksOfTurn = new Map<string, number>();
@@ -243,11 +245,13 @@ export function sessionCost(ledger: UsageLedger, facts: SessionFacts): SessionCo
     const last = list[list.length - 1]!;
     const turn: SessionTurnCost = {
       id, n: index + 1, at, prompt: '', itemId: null, cost: 0, calls: list.length, subagents: 0, own: 0,
+      contextStart: main[0] ? promptOf(main[0]) : 0,
       context: Math.max(0, ...main.map(promptOf)),
       ms: record?.ms ?? (last.t > at ? last.t - at : null),
       end: record?.end ?? null,
       models: [...new Set(main.map(setupOf))],
       parts: COST_PARTS.map(() => 0),
+      tools: TOOL_GROUPS.map(() => 0),
       cold: index > 0 && !!main[0] && main[0].u[2] === 0 && promptOf(main[0]) >= COLD_CONTEXT,
       compacted: facts.compactions.some((time) => time >= at && time < next),
     };
@@ -268,7 +272,11 @@ export function sessionCost(ledger: UsageLedger, facts: SessionFacts): SessionCo
         parts[part]! += value;
       });
       const results = call.g?.reduce((sum, value) => sum + value, 0) ?? 0;
-      if (results > 0) call.g!.forEach((value, group) => { tools[group]! += (value / results) * split[0]!; });
+      if (results > 0) call.g!.forEach((value, group) => {
+        const share = (value / results) * split[0]!;
+        tools[group]! += share;
+        turn.tools[group]! += share;
+      });
     }
     total += turn.cost;
     return turn;
@@ -372,15 +380,16 @@ const named = (values: number[], names: readonly string[]): Record<string, numbe
 
 /** A row's figures over all its bars, small enough to hand to a model. */
 function figures(cells: CostCell[]): Record<string, unknown> {
-  const sum = { cost: 0, turns: 0, calls: 0, context: 0, ms: 0, timed: 0, parts: COST_PARTS.map(() => 0) };
+  const sum = { cost: 0, turns: 0, calls: 0, context: 0, ms: 0, timed: 0, failed: 0, parts: COST_PARTS.map(() => 0) };
   for (const cell of cells) {
-    for (const key of ['cost', 'turns', 'calls', 'context', 'ms', 'timed'] as const) sum[key] += cell[key];
+    for (const key of ['cost', 'turns', 'calls', 'context', 'ms', 'timed', 'failed'] as const) sum[key] += cell[key];
     cell.parts.forEach((value, index) => { sum.parts[index]! += value; });
   }
   return {
     cost_usd: cents(sum.cost), turns: sum.turns, model_calls: sum.calls,
     cost_per_turn_usd: sum.turns ? cents(sum.cost / sum.turns) : null,
     average_context_tokens: sum.calls ? Math.round(sum.context / sum.calls) : null,
+    failed_or_stopped_turns: sum.failed,
     average_turn_seconds: sum.timed ? Math.round(sum.ms / sum.timed / 1000) : null,
     paid_for_usd: named(sum.parts, COST_PARTS),
   };

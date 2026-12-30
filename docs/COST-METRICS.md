@@ -1,7 +1,7 @@
 # Cost metrics: plan
 
 Show where money goes in a session, a workspace and the whole app, so users can spend less and howlness itself can be
-made cheaper. Agreed with the user on 2026-12-30. **Recording and summaries (steps 1 and 2) are built; the views follow.** Pictures: [the designs](COST-METRICS-DESIGNS.md).
+made cheaper. Agreed with the user on 2026-12-30. **All eight steps are built.** Pictures: [the designs](COST-METRICS-DESIGNS.md).
 
 ## 1. Decisions
 

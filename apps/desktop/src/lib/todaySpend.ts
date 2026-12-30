@@ -1,7 +1,7 @@
 import type { BackendId, ReviewCost, SpendByBackend } from '@howlness/protocol';
 import { fmtSpent, fmtUsd, fmtUsdCents, totalUsd } from './format';
 
-const BACKEND_LABELS: Record<BackendId, string> = {
+export const BACKEND_LABELS: Record<BackendId, string> = {
   openrouter: 'OpenRouter',
   deepseek: 'DeepSeek',
   copilot: 'Copilot',

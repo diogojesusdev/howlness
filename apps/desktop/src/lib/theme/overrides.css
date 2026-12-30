@@ -69,6 +69,9 @@ body { overflow: hidden; }
 /* What it runs on is information, not part of the wordmark. */
 .hl-brand .hl-conn { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); text-transform: none; }
 .hl-brand .hl-today-spend { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); letter-spacing: normal; text-transform: none; }
+button.hl-today-spend { padding: 0; border: 0; background: none; cursor: pointer; }
+.hl-brand button.hl-today-spend:hover, .hl-brand button.hl-today-spend.on { color: var(--primary); }
+button.hl-today-spend:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 .hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--type-hint); }
 .hl-tabs { display: flex; gap: 2px; }
 /* The bar is one line tall whatever fonts the machine has: nothing in it wraps. */

@@ -119,8 +119,12 @@ Props: `open` (bindable), `align` (`start` \| `end`), `prefer` (`down` \| `up`: 
 </Popover>
 ```
 
+## StackBar, TimeChart
+`StackBar` is one bar cut into `parts` (`{ value, label, color }`), `share` long (0 to 1) next to the others of its list; it needs `format`, `label` and a legend near it.
+`TimeChart` draws `bars` (`{ value, axis, before? }`) and lets the user pick a span: `selected`, `onselect`, `onzoom` (Enter), `describe(first, last)` for the tip, `highlight` for one row's share of each bar, `peak` and `start` for a word on the highest bar and on where the data begins. The keys are in `timeChart.ts`.
+
 ## Input, Textarea, Field
-`Input` takes `type` (`text` \| `search` \| `password` \| `number` \| `url`), `class`, and passes everything else (placeholder, oninput, onkeydown, min/max…) to the element; typed like a native input. `Textarea` is the same for `<textarea>`, plus `autosize` (with `minRows` 3, `maxRows` 20): the height follows the text, capped at `maxRows` or 40% of the window, then it scrolls. `Field` takes `label` (or a `caption` snippet for rich text), `hint`, `variant` (`default` \| `os`).
+`Input` takes `type` (`text` \| `search` \| `password` \| `number` \| `url` \| `date`), `class`, and passes everything else (placeholder, oninput, onkeydown, min/max…) to the element; typed like a native input. `Textarea` is the same for `<textarea>`, plus `autosize` (with `minRows` 3, `maxRows` 20): the height follows the text, capped at `maxRows` or 40% of the window, then it scrolls. `Field` takes `label` (or a `caption` snippet for rich text), `hint`, `variant` (`default` \| `os`).
 ```svelte
 <Field label="Folder path">
   <Input bind:value={path} placeholder="Full path" />

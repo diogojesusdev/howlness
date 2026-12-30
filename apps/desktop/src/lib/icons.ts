@@ -6,6 +6,8 @@
  */
 import {
   Lightbulb,
+  ThumbsUp,
+  ThumbsDown,
   Activity,
   Archive,
   ArchiveRestore,
@@ -23,6 +25,7 @@ import {
   Brain,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   CircleAlert,
@@ -159,6 +162,7 @@ export const ICONS = {
   bot: Bot,
   check: Check,
   'chevron-down': ChevronDown,
+  'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
   'chevron-up': ChevronUp,
   'circle-alert': CircleAlert,
@@ -203,6 +207,10 @@ export const ICONS = {
   decision: Split,
   /** What the agent was thinking. */
   reasoning: Lightbulb,
+  /** A suggestion the user may take or leave. */
+  hint: Lightbulb,
+  'thumbs-up': ThumbsUp,
+  'thumbs-down': ThumbsDown,
   'git-merge': GitMerge,
   'git-pull-request': GitPullRequest,
   'git-pull-request-closed': GitPullRequestClosed,

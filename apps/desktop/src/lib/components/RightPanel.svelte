@@ -2,7 +2,7 @@
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default; ADR-0098), Session artifacts (when this session has something for it:
- * its own artifacts or one opened here from a link), Sub-agents (every sub-agent of this session, to follow, stop and write
+ * its own artifacts or one opened here from a link), Cost breakdown (once the user asked for it), Sub-agents (every sub-agent of this session, to follow, stop and write
  * to; ADR-0085) and Running (its background commands, ADR-0054) are
  * the tabs of it, so one body shows at a time and a collapsed
  * panel is one strip instead of one strip per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the
@@ -29,6 +29,7 @@ import SideDock from '../ui/SideDock.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import RunningWork from './RunningWork.svelte';
+import SessionCostPanel from './costs/SessionCostPanel.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import SideChat from './SideChat.svelte';
 import SubagentsPanel from './SubagentsPanel.svelte';
@@ -85,7 +86,7 @@ let revealWork = $state<{ key: string } | null>(null);
 let revealAgent = $state<{ key: string } | null>(null);
 /** The side chat of the open session: a discardable conversation beside it (ADR-0058). */
 const sideChat = $derived(sessionId ? store.sideSessions[sessionId] ?? null : null);
-const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, side: !!sideChat, subagents: agents.length > 0, running: work.length > 0 }));
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, cost: !!sessionId && !!store.costPanels[sessionId], side: !!sideChat, subagents: agents.length > 0, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
 const unseen = $derived(unseenCount(list, seen));
 
@@ -153,6 +154,14 @@ $effect(() => {
   show('side');
 });
 
+/** The session's cost was clicked: show its breakdown, opened. */
+$effect(() => {
+  const wanted = store.pendingCost;
+  if (!wanted || wanted !== store.sessionId) return;
+  store.pendingCost = null;
+  show('cost');
+});
+
 /** A notification in the chat asked to see the command it is about. */
 $effect(() => {
   const wanted = store.pendingWork;
@@ -202,6 +211,9 @@ function seenNow(artifact: RepoArtifact): void {
 {#snippet maximize()}
   <IconButton quiet icon="maximize-2" label="Open the Workspace artifacts tab (everything this workspace's sessions published)" onclick={() => (store.scopeView = 'repoArtifacts')} />
 {/snippet}
+{#snippet closeCost()}
+  <IconButton quiet action="close" label="Close the cost breakdown" onclick={() => { if (store.sessionId) store.toggleCostPanel(store.sessionId, true); }} />
+{/snippet}
 <!-- Collapsed, one strip says what the whole panel has for the user: what is new, what runs and which sub-agent asks. -->
 {#snippet edge()}
   <span class="rp-edge">
@@ -217,6 +229,8 @@ function seenNow(artifact: RepoArtifact): void {
 {#snippet body(tabId: string)}
   {#if tabId === 'graph'}
     <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
+  {:else if tabId === 'cost'}
+    {#if store.sessionId}{#key store.sessionId}<SessionCostPanel sessionId={store.sessionId} visible={open && active === 'cost'} />{/key}{/if}
   {:else if tabId === 'side'}
     {#if store.sessionId}{#key store.sessionId}<SideChat parentId={store.sessionId} />{/key}{/if}
   {:else if tabId === 'subagents'}
@@ -234,6 +248,7 @@ function seenNow(artifact: RepoArtifact): void {
       tabs={[
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
+        ...(tabs.includes('cost') ? [{ id: 'cost', title: 'Cost breakdown', icon: 'coins' as const, actions: closeCost }] : []),
         ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),
         ...(tabs.includes('subagents') ? [{ id: 'subagents', title: 'Sub-agents', icon: 'git-fork' as const, badge: agentsNeed > 0
           ? { text: String(agentsNeed), title: `${agentsNeed} sub-agent${agentsNeed === 1 ? '' : 's'} wait for your answer`, tone: 'warn' }

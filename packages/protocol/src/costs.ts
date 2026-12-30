@@ -31,6 +31,8 @@ export interface CostCell {
   /** The length of the turns that were timed, and how many those are. */
   ms: number;
   timed: number;
+  /** Turns that failed or were stopped. */
+  failed: number;
   /** One figure per `COST_PARTS` entry, estimated. */
   parts: number[];
 }
@@ -97,12 +99,15 @@ export interface SessionTurnCost {
   /** The part of the cost spent by sub-agents, and by howlness itself. */
   subagents: number;
   own: number;
-  /** The largest context of the session's own calls. */
+  /** The context of the session's own first call, and the largest one. */
+  contextStart: number;
   context: number;
   ms: number | null;
   end: 'done' | 'error' | 'aborted' | null;
   models: string[];
   parts: number[];
+  /** What tool results filled its context, one figure per `TOOL_GROUPS` entry, in dollars. */
+  tools: number[];
   /** The prompt cache had expired, so the whole context was paid for in full. */
   cold: boolean;
   /** The context was compacted or started fresh after this turn. */

@@ -8,7 +8,7 @@ import type { Tab } from './store.svelte';
  * the page; My notes and Memory are keyed by the scope id and work as they do anywhere (Memory is what its sessions
  * are shown when they open, so the user must be able to read and prune it).
  */
-const NO_WORKSPACE_VIEWS: ReadonlySet<Tab> = new Set<Tab>(['sessions', 'notes', 'memory']);
+const NO_WORKSPACE_VIEWS: ReadonlySet<Tab> = new Set<Tab>(['sessions', 'notes', 'memory', 'cost']);
 
 /** Whether a scope view exists for the scope: every view does for a real workspace, a few for "No workspace". */
 export const scopeViewAllowed = (view: Tab, internal: boolean): boolean => !internal || NO_WORKSPACE_VIEWS.has(view);

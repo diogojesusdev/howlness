@@ -19,6 +19,7 @@ export type CanvasTab =
   | 'repoArtifacts'
   | 'notes'
   | 'memory'
+  | 'cost'
   | 'capabilities'
   | 'settings'
   | 'reviews'
@@ -103,6 +104,7 @@ const VALID_TABS = new Set<CanvasTab>([
   'repoArtifacts',
   'notes',
   'memory',
+  'cost',
   'capabilities',
   'settings',
   'reviews',

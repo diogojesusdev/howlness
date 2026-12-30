@@ -3,11 +3,11 @@ import type { SessionSummary } from '@howlness/protocol';
 import { noWorkspaceSessions, scopeViewAllowed, scopeViewFor, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from './noWorkspace';
 import type { Tab } from './store.svelte';
 
-const ALL_VIEWS: Tab[] = ['sessions', 'source', 'artifacts', 'terminal', 'repoArtifacts', 'notes', 'memory', 'capabilities', 'settings', 'retro', 'validate'];
+const ALL_VIEWS: Tab[] = ['sessions', 'source', 'artifacts', 'terminal', 'repoArtifacts', 'notes', 'memory', 'cost', 'capabilities', 'settings', 'retro', 'validate'];
 
 describe('scope views of No workspace', () => {
-  it('offers only sessions, notes and memory', () => {
-    expect(ALL_VIEWS.filter((view) => scopeViewAllowed(view, true))).toEqual(['sessions', 'notes', 'memory']);
+  it('offers only sessions, notes, memory and cost', () => {
+    expect(ALL_VIEWS.filter((view) => scopeViewAllowed(view, true))).toEqual(['sessions', 'notes', 'memory', 'cost']);
   });
 
   it('leaves every view of a real workspace alone', () => {

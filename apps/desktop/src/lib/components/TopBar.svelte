@@ -3,6 +3,7 @@ import { keyHint } from '../platform';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
+import { costs } from '../costs/costs.svelte';
 import Icon from './Icon.svelte';
 import type { BackendId } from '@howlness/protocol';
 import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
@@ -75,8 +76,10 @@ const copilotWarning = $derived(!copilot?.installed
             <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title} role="img" aria-label={quota.title}><span>({quota.percent}%<span class="hl-top-word">&nbsp;used</span>)</span></span>
           {/if}
           {#if todaySpend}
-            <span class="hl-today-spend" data-tip={todaySpend.title} role="img" aria-label={todaySpend.ariaLabel}
-            >{todaySpend.today}<span class="hl-top-word hl-top-rate">&nbsp;· {todaySpend.rate}</span></span>
+            <button type="button" class="hl-today-spend" class:on={store.tab === 'cost'} data-tip={`${todaySpend.title}\nClick for the Cost page`} aria-label={`${todaySpend.ariaLabel} Open the Cost page`}
+              onclick={() => costs.open()}>{todaySpend.today}<span class="hl-top-word hl-top-rate">&nbsp;· {todaySpend.rate}</span></button>
+          {:else}
+            <button type="button" class="hl-today-spend" class:on={store.tab === 'cost'} data-tip="Nothing spent today. Click for the Cost page" onclick={() => costs.open()}>Cost</button>
           {/if}
         </span>
       </span>

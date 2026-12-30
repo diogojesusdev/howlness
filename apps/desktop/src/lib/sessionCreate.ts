@@ -1,4 +1,4 @@
-import type { ApprovalMode, AttachmentRef, ContextTier, SentQuote, SessionMode } from '@howlness/protocol';
+import type { ApprovalMode, AttachmentRef, ContextTier, CostReview, SentQuote, SessionMode } from '@howlness/protocol';
 
 /** The composer picks a new session inherits from the session it was composed beside (`store.picks`). */
 export interface SessionCreatePicks {
@@ -34,6 +34,7 @@ export interface SessionCreateInput {
   sessionId: string;
   draftChange: { change: string; stage: string | null; subject?: string | null } | null;
   draftMcp: string[] | null;
+  draftCostReview?: CostReview | null;
   /** false for a session a Next Steps button starts: the engine defaults, never the viewed session's picks. */
   inheritPicks: boolean;
   launchedBy?: string | null;
@@ -59,6 +60,7 @@ export function sessionCreateBody(input: SessionCreateInput): Record<string, unk
       approvals: picks.approvals,
       ...(input.draftChange ? { openspec: input.draftChange } : {}),
       ...(input.draftMcp?.length ? { mcp: input.draftMcp } : {}),
+      ...(input.draftCostReview ? { costReview: input.draftCostReview } : {}),
     }
     : {
       ...(payload.presetId ? { presetId: payload.presetId } : {}),

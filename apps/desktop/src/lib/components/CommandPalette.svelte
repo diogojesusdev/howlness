@@ -15,6 +15,7 @@ import { isHookSession } from '../railSessions';
 import { APP_SETTINGS, workspaceSettings } from '../settingsNav';
 import { overlays } from '../overlays.svelte';
 import { store } from '../store.svelte';
+import { costs } from '../costs/costs.svelte';
 import { scopeViewAllowed } from '../noWorkspace';
 
 interface GoalView {
@@ -73,12 +74,14 @@ const items = $derived.by((): PaletteItem[] => {
     if (!entry.internal) out.push({ id: `w:${entry.id}`, group: 'Workspaces', label: entry.label, detail: entry.path?.split(/[\\/]/).slice(-3, -1).join('/') || undefined, words: entry.path ?? undefined, icon: entry.kind === 'repo' ? 'worktree' : 'folder', run: () => { store.tab = 'workspace'; void store.selectScope(entry.id); } });
   }
   out.push({ id: 'g:reviews', group: 'Go to', label: 'PR reviews', icon: 'git-pull-request', words: 'pull requests', run: () => { store.tab = 'reviews'; } });
+  out.push({ id: 'g:cost', group: 'Go to', label: 'Cost', detail: 'Every workspace', icon: 'coins', words: 'spend usage money credits compare', run: () => costs.open() });
+  out.push({ id: 'g:internals', group: 'Go to', label: 'howlness internals', detail: 'Cost', icon: 'coins', words: 'prompt size tokens tool definitions', run: () => costs.open('internals') });
   if (here) {
     const views: Array<[Parameters<typeof store.pickScopeView>[0], string, PaletteItem['icon']]> = [
       ['sessions', 'Sessions', 'messages'], ['source', 'Source control', 'git-branch'], ['artifacts', here.openspec ? 'OpenSpec artifacts' : 'Files', 'files'],
       ['repoArtifacts', 'Workspace artifacts', 'artifact'], ...(store.terminalAvailable ? [['terminal', 'Terminal', 'terminal'] as const] : []) as never[],
       ...(here.openspec ? [['validate', 'OpenSpec validate', 'list-checks'] as const] : []) as never[],
-      ['notes', 'My notes', 'square-pen'], ['memory', 'Memory: this workspace', 'memory'],
+      ['cost', 'Cost: this workspace', 'coins'], ['notes', 'My notes', 'square-pen'], ['memory', 'Memory: this workspace', 'memory'],
     ];
     for (const [id, label, icon] of views) {
       if (!scopeViewAllowed(id, !!here.internal)) continue;

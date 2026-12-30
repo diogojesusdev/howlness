@@ -82,6 +82,7 @@ import type {
   TimelineItem,
   MessageQuote,
   SentQuote,
+  CostReview,
 } from '@howlness/protocol';
 import { messageQuote } from '@howlness/protocol';
 import { withQuote, type QuoteExtra } from './quoteDraft';
@@ -121,7 +122,7 @@ const isHookRun = (session: Parameters<typeof isHookSession>[0] | null | undefin
 const NO_SESSIONS: SessionSummary[] = [];
 
 /** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `retro` and `validate` are the extra tabs of an OpenSpec folder (the change's Retro, and the workspace's `openspec validate` and `doctor` report). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'settings' | 'reviews' | 'retro' | 'validate';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'cost' | 'capabilities' | 'settings' | 'reviews' | 'retro' | 'validate';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;
@@ -199,7 +200,7 @@ export class Store {
   stateRetrying = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
+  tab = $state<'workspace' | 'reviews' | 'cost' | 'settings'>('workspace');
   /** The section the app's Settings page shows. */
   settingsSection = $state<SettingsPageId>('models');
   /** Opens the app's Settings page on one of its sections. */
@@ -453,6 +454,18 @@ export class Store {
   sideSessions = $state<Record<string, SessionSummary>>({});
   /** Set when a side chat was just started: the side panel opens on it, then clears this. */
   pendingSide = $state<string | null>(null);
+  /** Sessions whose Cost breakdown tab the user opened; the tab goes away when they close it (ADR-0049). */
+  costPanels = $state<Record<string, true>>({});
+  /** The session whose Cost breakdown the side panel should show now. */
+  pendingCost = $state<string | null>(null);
+  /** The session cost in the chat header: opens the breakdown, or closes it when it is the tab on screen. */
+  toggleCostPanel(id: string, showing = false): void {
+    if (showing) delete this.costPanels[id];
+    else {
+      this.costPanels[id] = true;
+      this.pendingCost = id;
+    }
+  }
   /** On a side chat's own store: the store of the session it was started from, which holds the chat and starts a new one. */
   sideHost: Store | null = null;
   #sideStores = new Map<string, { id: string; store: Store; ready: Promise<Store> }>();
@@ -1967,6 +1980,8 @@ export class Store {
   draftChange: { change: string; stage: string | null; subject?: string | null } | null = null;
   /** On-request MCP servers the draft session asks for (the K8s runbook draft needs `kubernetes`); cleared with the draft. */
   draftMcp: string[] | null = null;
+  /** What the draft session may read about costs, when a cost review button opened it; cleared with the draft. */
+  draftCostReview: CostReview | null = null;
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
@@ -1975,6 +1990,7 @@ export class Store {
     this.stageDraft = null;
     this.draftChange = null;
     this.draftMcp = null;
+    this.draftCostReview = null;
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
@@ -2306,6 +2322,7 @@ export class Store {
       session = await this.api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, sessionCreateBody({
         payload, picks: this.picks, backend: this.backend, quotes, sessionId,
         draftChange: inheritPicks ? this.draftChange : null, draftMcp: inheritPicks ? this.draftMcp : null,
+        draftCostReview: inheritPicks ? this.draftCostReview : null,
         inheritPicks, launchedBy: options.launchedBy ?? null,
       }));
     } catch (error) {
@@ -2322,6 +2339,7 @@ export class Store {
       if (inheritPicks) {
         this.draftChange = null;
         this.draftMcp = null;
+        this.draftCostReview = null;
         this.draft = null;
       }
       await this.selectSession(session.id, since);

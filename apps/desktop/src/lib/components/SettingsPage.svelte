@@ -702,6 +702,11 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
     <Segmented label="Text size" value={view.textSize} onchange={(next) => view.setTextSize(next)} options={TEXT_SIZES.map(({ value, label }) => ({ value, label }))} />
     <small class="ws-faint">Text, buttons and fields follow at once. Kept on this computer.</small>
   </Card>
+  <Card as="section" aria-label="Cost hints" icon="coins" title="Cost hints">
+    <Switch checked={settings?.costHints !== false} label="Cost hints" text="Show a hint when a session gets expensive and you can do something about it" busy={saving === 'costHints'}
+      onchange={(next) => void patch({ costHints: next }, 'costHints')} />
+    <small class="ws-faint">At most one per session, above the message box. Working them out costs nothing.</small>
+  </Card>
   <Card as="section" aria-label="VS Code" icon="open-vscode" title="VS Code">
     <Field label="Path to VS Code (empty finds it)">
       <Input placeholder={isMac ? '/Applications/Visual Studio Code.app' : 'C:\\Program Files\\Microsoft VS Code\\Code.exe'} value={settings?.vscodePath ?? ''}

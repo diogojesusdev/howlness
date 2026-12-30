@@ -248,6 +248,18 @@ describe('summaries', () => {
     expect(sessionCost(ledger, facts({ clearedAt: at(11) })).total).toBeCloseTo(0.3, 10);
   });
 
+  it('counts failed turns per row, and says how a turn\'s context grew', () => {
+    const ledger = ledgerOf(
+      call({ u: [1000, 10, 0, 0, 0] }), call({ t: at(10, 13), u: [5000, 10, 0, 0, 0] }), call({ t: at(20), r: 'r2' }),
+      { k: 'turn', t: at(20), s: 's1', r: 'r2', ms: 5, end: 'aborted' },
+    );
+    const row = summarize(ledger, names(), december).groups.models[0]!;
+    expect(row.cells.reduce((sum, cell) => sum + cell.failed, 0)).toBe(1);
+    expect(row.cells.reduce((sum, cell) => sum + cell.turns, 0)).toBe(2);
+    expect(sessionCost(ledger, facts()).turns[0]).toMatchObject({ contextStart: 1000, context: 5000 });
+    expect(sessionCost(ledger, facts()).turns[0]!.tools).toHaveLength(7);
+  });
+
   it('says when the period before was not recorded in full', () => {
     const ledger = ledgerOf(call(), call({ t: at(20), r: 'r2' }));
     expect(summarize(ledger, names(), { ...december, from: at(15, 0), to: at(22, 0) }).before).toMatchObject({ complete: false });

@@ -23,6 +23,7 @@ import { fmtClock, fmtTokens, fmtUsd, shortModel, totalUsd } from '../format';
 import { replyTail } from '../replyTime';
 import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
+import CostHintLine from './costs/CostHintLine.svelte';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
 import { toChapters, type Chapter } from '../chapters';
 import { planBeforeUsers } from '../planState';
@@ -1428,6 +1429,30 @@ const compactBlocked = $derived(
   : running ? 'Available when the agent finishes this turn.'
   : null);
 
+/** The last reply of each finished turn: the one a thumbs up or down is about. */
+const finalReplies = $derived.by(() => {
+  const ids = new Set<string>();
+  let last: string | null = null;
+  for (const item of store.timeline) {
+    if (item.kind === 'assistant') last = item.id;
+    else if (item.kind === 'user') {
+      if (last) ids.add(last);
+      last = null;
+    }
+  }
+  if (last && !running) ids.add(last);
+  return ids;
+});
+
+async function rate(itemId: string, value: 1 | -1 | 0) {
+  if (!session) return;
+  try {
+    await store.api.post(`/api/sessions/${session.id}/rating`, { itemId, value });
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
 async function compactNow() {
   if (!session || compactBlocked || compacting) return;
   const id = session.id;
@@ -1799,7 +1824,8 @@ const kindLabel = $derived(session && !lead && !stage
               <Chip quiet class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>
             {/if}
           {/if}
-          {#if totalUsd(session.costUsd, session.credits) > 0}<Chip quiet class="hl-cost" title="Estimated spend of this session">{fmtUsd(totalUsd(session.costUsd, session.credits))}</Chip>{/if}
+          {#if totalUsd(session.costUsd, session.credits) > 0}<button type="button" class="hl-chip hl-chip-quiet hl-cost hl-cost-button" data-tip="What this session spent. Click for the breakdown, turn by turn" aria-expanded={!!store.costPanels[session.id]}
+              onclick={() => store.toggleCostPanel(session.id, !!store.costPanels[session.id])}>{fmtUsd(totalUsd(session.costUsd, session.credits))}</button>{/if}
           <UsageChip {session} />
         </div>
         <div class="hz-head-actions">
@@ -2069,6 +2095,12 @@ const kindLabel = $derived(session && !lead && !stage
               <IconButton bare icon="info" label={detailsOpen ? 'Hide what this reply ran with and cost' : 'What this reply ran with, and what it cost'}
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
+              {#if finalReplies.has(item.id)}
+                <IconButton bare icon="thumbs-up" label={item.rating === 1 ? 'Take back your thumbs up' : 'Good reply (the Cost page compares setups by this)'} class="hl-msg-quote"
+                  pressed={item.rating === 1} active={item.rating === 1} onclick={() => rate(item.id, item.rating === 1 ? 0 : 1)} />
+                <IconButton bare icon="thumbs-down" label={item.rating === -1 ? 'Take back your thumbs down' : 'Bad reply (the Cost page compares setups by this)'} class="hl-msg-quote"
+                  pressed={item.rating === -1} active={item.rating === -1} onclick={() => rate(item.id, item.rating === -1 ? 0 : -1)} />
+              {/if}
               {#if item.original}
                 <IconButton bare icon="eye" label={originalsOpen[item.id] ? 'Show the rewritten answer' : `An agentic hook (${(item.rewrittenBy ?? []).join(', ')}) rewrote this answer: show what the agent wrote`}
                   class="hl-msg-quote" pressed={!!originalsOpen[item.id]}
@@ -2419,7 +2451,7 @@ const kindLabel = $derived(session && !lead && !stage
       {#if !draft && session && scope?.openspec && store.chatLoad === 'ready' && visibleTimeline.length === 0 && !liveText && !(lead && !clearedAt)}
         <SuggestedPrompts {session} onSend={(text) => send(text, [])} />
       {/if}
-      {#if draft}<StageDraftMarker />{/if}
+      {#if draft}<StageDraftMarker />{:else if session && !store.side}<CostHintLine sessionId={session.id} {running} oncompact={() => void compactNow()} />{/if}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer bind:this={composerBox} busy={running && !draft} canInterrupt={session?.backend === 'copilot'} {canSteer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
@@ -2584,10 +2616,9 @@ const kindLabel = $derived(session && !lead && !stage
   @container chat-head (max-width: 640px) { .hl-return-context { display: none; } .hl-return-context.hl-back-context { display: inline-flex; } }
   @container chat-head (max-width: 400px) { .hl-return-context.hl-back-context { display: none; } }
   @container chat-head (max-width: 600px) {
-    .hl-head-chips > :global(.hl-cost) { display: none; }
     .hl-kind-stack > .ws-key { display: none; }
   }
-  @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
+  @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch), .hl-head-chips > .hl-cost { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: var(--type-hint); letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-stage-heading { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2749,6 +2780,8 @@ const kindLabel = $derived(session && !lead && !stage
   /* An open panel keeps the row it hangs off visible, however the pointer wanders. */
   .hl-msg-actions.panel-open { opacity: 1; }
   .hl-struck { text-decoration: line-through; }
+  .hl-cost-button { cursor: pointer; }
+  .hl-cost-button:hover, .hl-cost-button[aria-expanded='true'] { color: var(--text); background: var(--fill); }
   .hl-stopped { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: var(--type-control); color: var(--muted); }
   .hl-chat-updating { position: absolute; z-index: var(--layer-raised); top: 8px; left: 50%; transform: translateX(-50%);  padding: 2px 10px; border: 1px solid var(--border); background: var(--surface-panel); font-size: var(--type-hint); color: var(--muted); pointer-events: none; }
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }

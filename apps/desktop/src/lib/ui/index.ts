@@ -27,6 +27,8 @@ export { default as Switch } from './Switch.svelte';
 export { default as Segmented } from './Segmented.svelte';
 export { default as SearchField } from './SearchField.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
+export { default as StackBar } from './StackBar.svelte';
+export { default as TimeChart } from './TimeChart.svelte';
 export { default as Loading } from './Loading.svelte';
 export { default as ConfirmHost } from './ConfirmHost.svelte';
 export { confirmAction, confirmDiscard } from './confirm.svelte';

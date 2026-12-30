@@ -88,6 +88,9 @@ import Button from './lib/ui/Button.svelte';
           <Lazy load={screens.reviews} props={{}} />
         </div>
       {/if}
+      {#if store.tab === 'cost'}
+        <Lazy load={screens.cost} props={{}} />
+      {/if}
       {#if store.tab === 'settings'}
         <Lazy load={screens.settings} props={{}} />
       {/if}

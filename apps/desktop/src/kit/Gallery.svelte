@@ -6,7 +6,7 @@
  */
 import {
   Button, Card, Chip, Choice, CollapseToggle, ConfirmHost, Dialog, EmptyState, Field, Icon, IconButton, Input, LineList, LineRow, Loading,
-  MenuButton, MenuItem, Popover, SearchField, Segmented, Select, SideDock, Switch, Tab, TabDockPanel, Textarea, confirmAction, confirmDiscard,
+  MenuButton, MenuItem, Popover, SearchField, Segmented, Select, SideDock, StackBar, Switch, Tab, TabDockPanel, Textarea, TimeChart, confirmAction, confirmDiscard,
 } from '../lib/ui';
 import { ACTIONS, type ActionName } from '../lib/actions';
 import Tooltip from '../lib/components/Tooltip.svelte';
@@ -24,6 +24,8 @@ let panelOpen = $state(true);
 let folded = $state(false);
 let dialog = $state<'form' | 'viewer' | null>(null);
 let answer = $state('');
+let span = $state<readonly [number, number] | null>(null);
+const chart = [3, 5, 2, 0, 8, 6, 4].map((value, index) => ({ value, before: 4, axis: String(index + 1) }));
 const actions = Object.keys(ACTIONS) as ActionName[];
 const options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two', hint: 'with a hint' }];
 </script>
@@ -61,6 +63,12 @@ const options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two', h
     <SearchField bind:value={query} noun="skills" shown={query ? 3 : undefined} total={31} />
     <Field label="Name" hint="What it is for"><Input bind:value={text} placeholder="A value" /></Field>
     <Field label="Notes"><Textarea bind:value={text} minRows={2} /></Field>
+  </Card>
+
+  <Card title="Charts" as="section">
+    <p>Bars over time, with a span picked by a click, a drag or the arrow keys; and one bar cut into what it is made of.</p>
+    <TimeChart bars={chart} selected={span} onselect={(next) => (span = next)} format={(value) => String(value)} label="Example" peak="the busiest day" describe={(first, last) => [`Day ${first + 1} to ${last + 1}`]} />
+    <StackBar label="Example" format={(value) => String(value)} parts={[{ value: 5, label: 'One', color: 'var(--primary)' }, { value: 3, label: 'Two', color: 'var(--stage-env)' }, { value: 1, label: 'Three', color: 'var(--muted)' }]} />
   </Card>
 
   <Card title="Questions" as="section">

@@ -42,6 +42,13 @@ describe('the session create body', () => {
     expect(sessionCreateBody({ ...base, backend: 'copilot', payload: { prompt: 'hi' } }).model).toBeNull();
   });
 
+  it('carries what a cost review may read, only for the draft that was opened for it', () => {
+    const draftCostReview = { level: 'workspace' as const, backend: 'openrouter' as const, scopeId: 'w', from: 1, to: 2 };
+    expect(sessionCreateBody({ ...base, draftCostReview, payload: { prompt: 'hi' } }).costReview).toEqual(draftCostReview);
+    expect(sessionCreateBody({ ...base, payload: { prompt: 'hi' } }).costReview).toBeUndefined();
+    expect(sessionCreateBody({ ...base, draftCostReview, inheritPicks: false, payload: { prompt: 'hi' } }).costReview).toBeUndefined();
+  });
+
   it('starts a Next Steps session launched by its proposer with none of the workspace-master picks', () => {
     const body = sessionCreateBody({
       ...base, inheritPicks: false, launchedBy: 'wm-1',

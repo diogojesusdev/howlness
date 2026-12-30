@@ -387,6 +387,7 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   // The change carries the result as a badge; this is the full report behind it.
   if (scope?.openspec) add({ id: 'validate', label: 'OpenSpec validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
+  add({ id: 'cost', label: 'Cost', icon: 'coins', description: 'What this workspace spent, when and on what', badges: [] });
   add({ id: 'notes', label: 'My notes', description: 'Your own notes; sessions only see what you quote', icon: 'square-pen', badges: [] });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
   add({
@@ -529,7 +530,7 @@ $effect(() => {
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
     </span>
     <span class="hz-right">
-      {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
+      {#if spent > 0}<Button quiet size="sm" class="hz-credits" title="What this workspace's sessions spent. Click to see when and on what" onclick={() => store.pickScopeView('cost')}>{fmtUsd(spent)}</Button>{/if}
       <span class="hz-open">
         {#if scope?.path && !internal}
           <IconButton quiet size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
@@ -589,6 +590,8 @@ $effect(() => {
       <Lazy load={screens.notes} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'memory'}
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
+    {:else if tab === 'cost'}
+      <Lazy load={screens.workspaceCost} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'settings'}
       <Lazy load={screens.workspaceSettings} props={{ scopeId: scope?.id ?? '', onavailable: (available: boolean) => (updateAvailable = available) }} />
     {:else}

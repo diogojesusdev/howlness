@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'graph' | 'artifacts' | 'side' | 'subagents' | 'running';
+export type PanelTab = 'openspec' | 'graph' | 'artifacts' | 'cost' | 'side' | 'subagents' | 'running';
 
 /** Which tabs a workspace and its open session give the panel. */
 export interface PanelLayout {
@@ -16,6 +16,8 @@ export interface PanelLayout {
   openspec: boolean;
   /** This session has something for the artifacts tab: its own artifacts, or one opened here from a link (ADR-0049). */
   artifacts: boolean;
+  /** The user opened this session's Cost breakdown (it is there on request only, ADR-0115). */
+  cost?: boolean;
   /** This session has a side chat, a discardable conversation beside it (ADR-0058). */
   side?: boolean;
   /** This session started, or Copilot ran in it, at least one sub-agent (ADR-0085). */
@@ -36,6 +38,7 @@ export interface PanelLayout {
 export function panelTabs(layout: PanelLayout): PanelTab[] {
   const tabs: PanelTab[] = layout.openspec ? ['graph'] : [];
   if (layout.artifacts) tabs.push('artifacts');
+  if (layout.cost) tabs.push('cost');
   if (layout.side) tabs.push('side');
   if (layout.subagents) tabs.push('subagents');
   if (layout.running) tabs.push('running');
@@ -76,7 +79,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'artifacts' || value === 'side' || value === 'subagents' || value === 'running';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'artifacts' || value === 'cost' || value === 'side' || value === 'subagents' || value === 'running';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {
