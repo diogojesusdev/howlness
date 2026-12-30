@@ -128,6 +128,8 @@ export const paths = {
   reviewCostBank: () => path.join(dataDir(), 'reviews', 'cost.json'),
   ledger: () => path.join(dataDir(), 'ledger.json'),
   dailySpend: () => path.join(dataDir(), 'daily-spend.json'),
+  /** One line per model call and turn: numbers, ids and tool kinds only, never text (docs/COST-METRICS.md). */
+  usageLedger: () => path.join(dataDir(), 'usage'),
   logs: () => path.join(dataDir(), 'logs'),
   presets: () => path.join(dataDir(), 'presets.json'),
   scratch: () => path.join(dataDir(), 'scratch'),

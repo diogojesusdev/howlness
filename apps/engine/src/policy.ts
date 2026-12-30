@@ -105,6 +105,8 @@ const INTERNAL_TOOLS = new Set([
   'list_sessions',
   // Other sessions: reading them, waiting for them and changing their model/effort/mode only touch howlness's own state.
   'read_session',
+  // Only a cost review session has it: cost figures, no content.
+  'read_costs',
   'read_session_artifacts',
   'wait_for_session',
   // Only the background commands of the session itself; starting one is gated as bash.

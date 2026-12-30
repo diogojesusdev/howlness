@@ -419,6 +419,8 @@ export interface ToolHost extends ToolHostExtensions {
   runChecks?(input: unknown, signal?: AbortSignal): Promise<string>;
   /** Read a checks run's state, and its complete report once it has settled. */
   checkRunStatus?(runId: string): string;
+  /** Only a cost review session has it: the cost figures of its workspace or the whole app (docs/COST-METRICS.md). */
+  readCosts?(input: { view: 'summary' | 'session' | 'internals'; sessionId?: string; from?: string; to?: string; limit?: number }): string;
   /** Commands that go on running while the agent works (background.ts). */
   background?: BackgroundBridge;
   /** Other sessions of this scope: every session may coordinate them. */
@@ -1927,6 +1929,35 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     tools.push(...interSessionTools(bridge, coordinator));
   }
 
+  if (host.readCosts) {
+    const readCosts = host.readCosts.bind(host);
+    tools.push({
+      name: 'read_costs',
+      label: 'Read costs',
+      description:
+        'Read what sessions cost, in dollars. view: summary (default: totals, sessions, kinds of work, models, context limits and Smart compact, '
+        + 'each with cost per turn, average context and what was paid for), session (one session turn by turn; needs session_id) or internals (the size '
+        + 'and cost of howlness\'s own instructions, tool definitions and model calls). from and to are ISO dates; without them the period the user picked is read. Read-only.',
+      promptSnippet: 'read_costs: what sessions cost and why, for this cost review.',
+      parameters: schema({
+        view: { type: 'string', enum: ['summary', 'session', 'internals'], description: 'What to read (default summary).' },
+        session_id: { type: 'string', description: 'session: the id from the summary.' },
+        from: { type: 'string', description: 'Start of the period, an ISO date or date-time.' },
+        to: { type: 'string', description: 'End of the period, not included.' },
+        limit: { type: 'number', description: 'Rows per list (default 20, at most 100).' },
+      }, []),
+      async execute(_callId: string, params: any) {
+        try {
+          return text(readCosts({
+            view: params.view === 'session' || params.view === 'internals' ? params.view : 'summary',
+            sessionId: sessionIdOf(params.session_id), from: params.from, to: params.to, limit: params.limit,
+          }));
+        } catch (error) {
+          return text(`Not read: ${error instanceof Error ? error.message : String(error)}.`);
+        }
+      },
+    });
+  }
   return tools;
 }
 

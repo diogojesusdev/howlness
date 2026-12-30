@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { PiUsage } from '../cost-recorder.js';
 import path from 'node:path';
 import type { ModelInfo } from '@howlness/protocol';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
@@ -206,7 +207,8 @@ export class ModelHost {
   async completeText(
     model: unknown,
     input: { system: string; prompt: string; signal?: AbortSignal; reasoning?: string | null },
-  ): Promise<{ text: string; costUsd: number }> {
+  ): Promise<{ text: string; costUsd: number; usage?: PiUsage; ms: number }> {
+    const startedAt = Date.now();
     if (!this.runtime) throw new Error('The model runtime is not ready.');
     // An effort only reaches a model that reasons; `off` (or none) leaves the provider's default.
     const reasons = (model as { reasoning?: boolean } | null)?.reasoning === true;
@@ -224,7 +226,7 @@ export class ModelHost {
       .join('')
       .trim();
     if (!text) throw new Error('The model answered with no text.');
-    return { text, costUsd: answer.usage?.cost?.total ?? 0 };
+    return { text, costUsd: answer.usage?.cost?.total ?? 0, usage: answer.usage as PiUsage | undefined, ms: Date.now() - startedAt };
   }
 
   defaultModelReference(models: ModelInfo[]): string | null {

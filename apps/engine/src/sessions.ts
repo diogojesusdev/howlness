@@ -70,10 +70,15 @@ import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
-import { paths, shortId, uuid } from './paths.js';
+import { paths, shortId, uuid, VERSION } from './paths.js';
+import { CostRecorder, type PiUsage } from './cost-recorder.js';
+import { costHint, internals, sessionCost, sessionForAgent, summarize, summaryForAgent, type CostNames, type SessionFacts, type SummaryQuery } from './cost-summary.js';
+import { creditsToDollars } from './usage-ledger.js';
+import { tokensOfText, type ContextSize } from './cost-split.js';
+import { measureExtension } from './pi/measure.js';
 import { DailySpendLedger } from './daily-spend.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
-import { ANSWER_RETRY, contextHeader, copilotToolNames, harnessBlock, harnessSections, nextStepsGuidance, nextStepsRetry, personaChangeNote, type RepoContext } from './prompts.js';
+import { ANSWER_RETRY, contextHeader, copilotToolNames, harnessBlock, harnessParts, nextStepsGuidance, nextStepsRetry, personaChangeNote, type HarnessPart, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { memberRepo, membersOf, readInstructions, workspaceBlock, workspaceOf } from './multi-repo.js';
 import { nowIso, readJson, writeJson } from './store.js';
@@ -189,7 +194,7 @@ import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import { searchTools, visibleTools, type GatewayServer, type GatewayTransport } from './copilot/lazy-mcp.js';
 import type { CopilotSession } from './copilot/session.js';
 import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
-import type { HookInfo, HookRunSummary, HookTriggerId, SentQuote, SubagentOutcome } from '@howlness/protocol';
+import type { CostHint, CostInternals, CostReview, CostSummary, SessionCost, HookInfo, HookRunSummary, HookTriggerId, SentQuote, SubagentOutcome } from '@howlness/protocol';
 import {
   effortFromThinking,
   thinkingFromEffort,
@@ -346,6 +351,12 @@ export interface SessionRecord {
   approvals?: ApprovalMode | null;
   /** Smart compact (ADR-0096): unset means on; only an explicit false turns the automatic fresh context off. */
   smartCompact?: boolean;
+  /** When the user deleted this session's history: its cost starts again from there (ADR-0051). */
+  costsSince?: string | null;
+  /** The cost hint this session has shown (at most one), and whether the user is done with it. */
+  costHint?: (CostHint & { done?: boolean }) | null;
+  /** A session that reviews costs may read the cost figures of its workspace or the whole app. */
+  costReview?: CostReview | null;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
   depth: number;
@@ -452,6 +463,11 @@ interface LiveSession {
   /** The mode in force: the one this session was opened (or last switched) with. `record.mode` is the one picked. */
   mode: SessionMode;
   runId: string | null;
+  /** The turn whose cost is being recorded, until its clock stops. */
+  costRun?: string | null;
+  /** PI: what the call in flight carries (pi/measure.ts). */
+  contextSize?: ContextSize;
+  startMeasured?: boolean;
   running: boolean;
   /** A run is being prepared (before `running` is set): a second start must queue, not race it. */
   starting: boolean;
@@ -730,6 +746,8 @@ const COPILOT_MCP_TOOLS = new Set([
   ...BACKGROUND_TOOLS,
   // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
   'mcp_find_tools', 'mcp_call_tool',
+  // Only present in a session that reviews costs.
+  'read_costs',
 ]);
 
 const GATEWAY_TOOLS = new Set(['mcp_find_tools', 'mcp_call_tool']);
@@ -1059,6 +1077,8 @@ export class SessionHost {
   readonly #indexFile = paths.sessionIndex();
   readonly #sessionsDir = paths.sessionsDir();
   readonly #dailySpend = new DailySpendLedger();
+  /** Every model call, for the cost views (docs/COST-METRICS.md). */
+  readonly #costs = new CostRecorder({ session: (id) => this.#records.get(id) ?? null, version: VERSION });
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -1240,6 +1260,7 @@ export class SessionHost {
     if (isPiBackend(target.backend)) {
       const answer = await this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
       if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
+      this.#costs.own('tracker', null, { backend: target.backend, model: target.ref, usage: answer.usage, ms: answer.ms, system, prompt });
       return { text: answer.text };
     }
     const scopes = this.#scopes.list();
@@ -1273,6 +1294,120 @@ export class SessionHost {
       signal.removeEventListener('abort', onAbort);
       void this.#closeLive(child.record.id).then(() => this.remove(child.record.id)).catch(() => undefined);
     }
+  }
+
+  // ---------- costs (docs/COST-METRICS.md) ----------
+
+  readonly #costNames: CostNames = {
+    session: (id) => {
+      const record = this.#records.get(id);
+      return record ? { title: sessionLabel(record), clearedAt: record.costsSince ? Date.parse(record.costsSince) : null } : null;
+    },
+    workspace: (id) => (id ? this.#scopes.get(id)?.label ?? null : null),
+  };
+
+  costs(query: SummaryQuery): CostSummary {
+    return summarize(this.#costs.ledger, this.#costNames, query);
+  }
+
+  costInternals(backend: BackendId, from: number, to: number): CostInternals {
+    return internals(this.#costs.ledger, { backend, from, to, version: VERSION });
+  }
+
+  sessionCosts(sessionId: string): SessionCost {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    this.#refreshCredits(record);
+    return sessionCost(this.#costs.ledger, this.#costFacts(record));
+  }
+
+  #costFacts(record: SessionRecord): SessionFacts {
+    const items = this.#timeline.list(record.id);
+    let known = 0;
+    for (const item of this.#records.values()) {
+      if (item.id !== record.id && this.#costs.owner(item).session !== record.id) continue;
+      known += item.costUsd + creditsToDollars(item.credits ?? 0);
+    }
+    return {
+      id: record.id,
+      backend: record.backend ?? 'openrouter',
+      known,
+      clearedAt: record.costsSince ? Date.parse(record.costsSince) : null,
+      prompts: items.flatMap((item) => (item.kind === 'user' ? [{ id: item.id, at: Date.parse(item.at), text: (item.text || 'Attachment').replace(/\s+/g, ' ').slice(0, 160) }] : [])),
+      compactions: items.flatMap((item) => (item.kind === 'compaction' ? [Date.parse(item.at)] : [])),
+      smartCompact: record.smartCompact !== false,
+      limit: (record.backend === 'copilot' ? record.contextTier : record.contextLimit) ?? null,
+      context: record.contextTokens ?? 0,
+      window: record.contextWindow ?? null,
+    };
+  }
+
+  /** The one cost hint of a session, or null. Showing it uses it up: a session never gets a second one. */
+  costHint(sessionId: string): CostHint | null {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (this.#settings.get().costHints === false || record.parentId || record.hookRun || record.sideOf || record.costReview) return null;
+    if (this.#live.get(sessionId)?.running || record.state === 'running') return null;
+    if (record.costHint) {
+      const { done, ...hint } = record.costHint;
+      return done ? null : hint;
+    }
+    if (!record.lastTurnEndedAt) return null;
+    const facts = this.#costFacts(record);
+    const expires = (record.backend === 'copilot' ? readSessionCache(record.copilotSessionId)?.expiresAt : null)
+      ?? Date.parse(record.lastTurnEndedAt) + cacheLifetime(record.model);
+    const { turns } = sessionCost(this.#costs.ledger, facts);
+    const hint = costHint(turns, facts, turns[turns.length - 1] ?? null, Date.now() >= expires);
+    if (hint) {
+      record.costHint = hint;
+      this.#save();
+    }
+    return hint;
+  }
+
+  dismissCostHint(sessionId: string): void {
+    const record = this.#records.get(sessionId);
+    if (!record?.costHint) return;
+    record.costHint = { ...record.costHint, done: true };
+    this.#save();
+  }
+
+  /** The user's mark on an answer; the same mark again takes it back. */
+  rateReply(sessionId: string, itemId: string, value: unknown): TimelineItem {
+    const item = this.#timeline.list(sessionId).find((entry) => entry.id === itemId);
+    if (!this.#records.has(sessionId) || item?.kind !== 'assistant') throw fail('that reply is not in this session', 404);
+    if (value !== 1 && value !== -1 && value !== 0) throw fail('the mark must be 1, -1 or 0', 400);
+    const { rating: _old, ...rest } = item;
+    const marked: TimelineItem = value === 0 ? rest : { ...rest, rating: value };
+    this.#timeline.replace(sessionId, marked);
+    this.#costs.mark(sessionId, itemId, value);
+    this.#hub.publish({ type: 'timeline.item', sessionId, item: marked });
+    return marked;
+  }
+
+  /** read_costs: only what the review was started for. */
+  #readCosts(review: CostReview, input: { view: string; sessionId?: string; from?: string; to?: string; limit?: number }): string {
+    const time = (value: string | undefined, fallback: number): number => {
+      if (value === undefined) return fallback;
+      const at = Date.parse(value);
+      if (!Number.isFinite(at)) throw new Error(`"${value}" is not a date`);
+      return at;
+    };
+    const from = time(input.from, review.from);
+    const to = time(input.to, review.to);
+    if (from >= to) throw new Error('from must be before to');
+    const limit = Number.isFinite(input.limit) ? Math.max(1, Math.min(100, Math.floor(input.limit!))) : 20;
+    if (input.view === 'internals') return JSON.stringify(this.costInternals(review.backend, from, to));
+    if (input.view === 'session') {
+      const record = input.sessionId ? this.#records.get(input.sessionId) : null;
+      if (!record || (review.level === 'workspace' && record.scopeId !== review.scopeId)) throw new Error('there is no such session in this review');
+      return JSON.stringify(sessionForAgent(this.sessionCosts(record.id), limit));
+    }
+    const days = (to - from) / 86_400_000;
+    return JSON.stringify(summaryForAgent(this.costs({
+      backend: review.backend, workspace: review.level === 'workspace' ? review.scopeId : null, from, to,
+      bucket: days <= 2 ? 'hour' : days <= 62 ? 'day' : 'month',
+    }), limit));
   }
 
   #scheduleDailySpendRollover(): void {
@@ -2016,6 +2151,7 @@ export class SessionHost {
       const model = withContextLimit(this.#models.find(target.ref), Math.max(8_000, hook.contextLimit));
       const answer = await this.#models.completeText(model, { system, prompt, signal });
       if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
+      this.#costs.own('hook', event.session ? this.#records.get(event.session.id) ?? null : null, { backend: target.backend, model: target.ref, usage: answer.usage, ms: answer.ms, system, prompt });
       return { text: answer.text, costUsd: answer.costUsd, model: target.ref, contextWindow: (model as { contextWindow?: number }).contextWindow };
     }
     const parent = event.session ? this.#records.get(event.session.id) ?? null : null;
@@ -2221,6 +2357,7 @@ export class SessionHost {
     if (isPiBackend(target.backend)) {
       const answer = await this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
       if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
+      this.#costs.own('auto-approval', record, { backend: target.backend, model: target.ref, usage: answer.usage, ms: answer.ms, system, prompt });
       return answer;
     }
     const scope = this.#scopes.get(record.scopeId) ?? null;
@@ -2331,6 +2468,7 @@ export class SessionHost {
 
   /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
   #refreshCredits(record: SessionRecord): void {
+    this.#costs.copilot(record);
     if (record.backend !== 'copilot' || !record.copilotSessionId) return;
     const credits = readSessionCredits(record.copilotSessionId);
     if (credits == null) return;
@@ -2667,6 +2805,8 @@ export class SessionHost {
     wait?: boolean;
     /** A hidden run of an agentic hook (see `#runHookModel`). */
     hookRun?: SessionRecord['hookRun'];
+    /** The costs this session was started to review. */
+    costReview?: CostReview | null;
     /** An imported session keeps its own model picks instead of making them the last used on this backend. */
     remember?: boolean;
     /** A side chat (ADR-0058): the session it is asked beside. */
@@ -2831,6 +2971,7 @@ export class SessionHost {
       contextTokens: 0,
       compactions: 0,
       ...(input.hookRun ? { hookRun: input.hookRun } : {}),
+      ...(input.costReview ? { costReview: input.costReview } : {}),
       ...(input.sideOf ? { sideOf: input.sideOf } : {}),
     };
     this.#records.set(record.id, record);
@@ -3295,6 +3436,23 @@ export class SessionHost {
       ...(retryBase > 0 ? { retry: { baseDelayMs: retryBase } } : {}),
     } as never);
 
+    const parts = harnessParts({
+      backend: 'pi',
+      presetPrompt: preset.systemPromptAppend,
+      emoji: emojiAllowed,
+      rename: renameAllowed && !leadRole(record),
+      ask: askAllowed,
+      plan: planAllowed,
+      nextSteps: finishCheck,
+      ui: uiTools.length > 0,
+      notes: notesAllowed,
+      artifacts: artifactsAllowed,
+      lead: !!leadRole(record),
+      solo: !leadRole(record),
+      untrusted: true,
+      capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), cardsAllowed && (!preset.tools?.length || preset.tools.includes('request_capability'))),
+      contributed: this.#contributedPrompt(record),
+    });
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
       agentDir,
@@ -3306,23 +3464,7 @@ export class SessionHost {
         if (off.size === 0) return base;
         return { ...base, skills: base.skills.filter((skill) => !off.has(path.resolve(skill.filePath))) };
       },
-      appendSystemPrompt: harnessSections({
-        backend: 'pi',
-        presetPrompt: preset.systemPromptAppend,
-        emoji: emojiAllowed,
-        rename: renameAllowed && !leadRole(record),
-        ask: askAllowed,
-        plan: planAllowed,
-        nextSteps: finishCheck,
-        ui: uiTools.length > 0,
-        notes: notesAllowed,
-        artifacts: artifactsAllowed,
-        lead: !!leadRole(record),
-        solo: !leadRole(record),
-        untrusted: true,
-        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), cardsAllowed && (!preset.tools?.length || preset.tools.includes('request_capability'))),
-        contributed: this.#contributedPrompt(record),
-      }),
+      appendSystemPrompt: parts.map((part) => part.text),
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
@@ -3384,6 +3526,20 @@ export class SessionHost {
             if (liveRef.current) liveRef.current.trimSpare = tokens;
           },
         }),
+        measureExtension({
+          measured: (size, sent) => {
+            const live = liveRef.current;
+            if (!live) return;
+            live.contextSize = size;
+            if (live.startMeasured) return;
+            live.startMeasured = true;
+            const instructions = instructionSizes(parts);
+            const own = Object.values(instructions).reduce((sum, value) => sum + value, 0);
+            const system = Math.max(0, tokensOfText(sent.system) - own);
+            const repo = Math.min(system, repoInstructionTokens(record.cwd));
+            this.#costs.start(record, { instructions, definitions: sent.definitions, system: { 'Repo instructions': repo, 'PI system prompt and skills': system - repo } });
+          },
+        }),
         ...(await mcpExtensionFactories(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId)),
         ...(this.#headless ? [(pi: ExtensionAPI) => {
           pi.on('before_agent_start', (event) => ({
@@ -3405,7 +3561,8 @@ export class SessionHost {
     const { describedBash } = await import('./pi/described-bash.js');
     let customTools = [...createCustomTools(host), ...uiTools, describedBash(record.cwd, createBashToolDefinition)];
     if (record.sideOf) customTools = customTools.filter((tool) => !SIDE_CHAT_BLOCKED.has(tool.name));
-    const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
+    const presetTools = presetToolList(preset, finishCheck, !!record.parentId);
+    const configuredTools = presetTools && record.costReview ? [...presetTools, 'read_costs'] : presetTools;
     let allowedTools = configuredTools;
     if (!cardsAllowed) {
       allowedTools = configuredTools?.filter((name) => !ASK_CARD_TOOLS.has(name));
@@ -4063,6 +4220,7 @@ export class SessionHost {
     record.worktree = old.worktree ?? null;
     record.continuedFrom = old.id;
     record.costUsd += written.costUsd;
+    if (written.call) this.#costs.own('summary', record, written.call);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
@@ -4092,7 +4250,7 @@ export class SessionHost {
   async #writeHandoffSummary(
     source: HandoffSource,
     targetModel: string | null,
-  ): Promise<{ summary: string; by: string | null; costUsd: number; error: string | null }> {
+  ): Promise<{ summary: string; by: string | null; costUsd: number; error: string | null; call?: Parameters<CostRecorder['own']>[2] }> {
     const assembled = { summary: fallbackSummary(source), by: null, costUsd: 0 };
     if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
     if (!this.#models.runtime) return { ...assembled, error: null };
@@ -4120,7 +4278,7 @@ export class SessionHost {
         signal: controller.signal,
       });
       if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, backendOfModel(ref));
-      return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null };
+      return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null, call: { backend: backendOfModel(ref), model: ref, usage: answer.usage, ms: answer.ms, system: HANDOFF_SYSTEM, prompt: handoffMaterial(source) } };
     } catch (error) {
       const provider = backendOfModel(ref) === 'deepseek' ? 'deepseek' : 'openrouter';
       const reason = controller.signal.aborted
@@ -4260,6 +4418,7 @@ export class SessionHost {
     // The old runtime is closed rather than kept: this id is about to run somewhere else.
     await this.#closeLive(sessionId);
     // What the old backend reported and can never report again is folded into the totals that stay with the session.
+    this.#costs.closeCopilot(record);
     this.#refreshCredits(record);
     if (oldBackend === 'copilot') record.copilotCreditsBefore = record.credits ?? 0;
 
@@ -4682,6 +4841,7 @@ export class SessionHost {
       live.unsubscribe();
       if (live.copilot) await this.#copilot.closeSession(live.copilot.id).catch(() => undefined);
     }
+    this.#costs.closeCopilot(record);
     this.#refreshCredits(record);
     record.copilotCreditsBefore = record.credits ?? 0;
     record.copilotSessionId = null;
@@ -5391,7 +5551,7 @@ export class SessionHost {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
       // The engine's MCP endpoint serves howlness's own tools (see copilotMcpTools); without it the CLI has none of them.
       const mcp = this.#engineUrl() !== null;
-      const sections = harnessSections({
+      const parts = harnessParts({
         backend: 'copilot',
         presetPrompt: this.#presetFor(record).systemPromptAppend,
         artifacts: mcp,
@@ -5406,6 +5566,12 @@ export class SessionHost {
         untrusted: true,
         capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record), askCardsAllowed(record.mode)) : undefined,
         contributed: this.#contributedPrompt(record),
+      });
+      const sections = parts.map((part) => part.text);
+      this.#costs.copilotStart(record.id, {
+        instructions: instructionSizes(parts),
+        ownTools: mcp ? tokensOfText(JSON.stringify(this.copilotMcpTools(record.id).tools())) : 0,
+        repo: repoInstructionTokens(record.cwd),
       });
       if (mcp && this.copilotMcpTools(record.id).tools().some((tool) => tool.name === 'start_command')) {
         sections.push('Commands that keep running (a dev server, a watcher) or take more than about a minute: use howlness\'s start_command, '
@@ -5520,6 +5686,10 @@ export class SessionHost {
     const record = live.record;
     live.running = true;
     live.runId = shortId('run');
+    live.costRun = live.runId;
+    // A hint is about the turn before: writing on is an answer to it too.
+    if (record.costHint) record.costHint = { ...record.costHint, done: true };
+    this.#costs.runStarted(record.id, live.runId);
     live.lastText = '';
     live.carriedReply = undefined;
     live.thinkingText = '';
@@ -5667,6 +5837,8 @@ export class SessionHost {
     live.turn = null;
     if (!clock) return null;
     const turn = clock.end(end, error);
+    if (live.costRun) this.#costs.runEnded(live.record, live.costRun, end, turn.durationMs, live.finalReplyId);
+    live.costRun = null;
     live.meta.turns = pushTurn(live.meta.turns, turn);
     this.#saveMeta(live.record, live.meta);
     return turn;
@@ -6442,6 +6614,7 @@ export class SessionHost {
     const old = live.copilot!;
     const oldId = record.copilotSessionId ?? null;
     // What the old conversation spent is folded into the session's total, which the new one's log starts again from zero.
+    this.#costs.copilot(record);
     this.#refreshCredits(record);
     const creditsBefore = record.credits ?? 0;
     const liveRef: { current: LiveSession | null } = { current: null };
@@ -7038,7 +7211,7 @@ export class SessionHost {
           }
           return;
         }
-        const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown; durationMs?: unknown };
+        const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: PiUsage; stopReason?: unknown; errorMessage?: unknown; durationMs?: unknown };
         const steerId = message.role === 'user' ? midTaskId(textOfContent(message.content)) : null;
         if (steerId && live.steered.has(steerId)) {
           // As with the inbox: PI persists the message directly after notifying its listeners.
@@ -7078,7 +7251,7 @@ export class SessionHost {
             ? Math.round(message.durationMs)
             : undefined;
           if (!quiet) this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure, durationMs);
-          this.#usage(live, message.usage);
+          this.#usage(live, message.usage, durationMs);
         }
         return;
       }
@@ -7417,6 +7590,7 @@ export class SessionHost {
    */
   #copilotCallUsage(live: LiveSession): RequestUsage | undefined {
     const record = live.record;
+    this.#costs.copilot(record);
     const calls = readSessionCalls(record.copilotSessionId);
     let served: RequestUsage['served'] | null = null;
     if (calls) {
@@ -7807,13 +7981,15 @@ export class SessionHost {
     return images;
   }
 
-  #usage(live: LiveSession, usage: UsageLike | undefined): void {    if (!usage) return;
+  #usage(live: LiveSession, usage: PiUsage | undefined, ms?: number): void {
+    if (!usage) return;
     const record = live.record;
+    this.#costs.pi(record, usage, { ms, context: live.contextSize });
     const input = Number(usage.input ?? 0);
     const output = Number(usage.output ?? 0);
     const cacheRead = Number(usage.cacheRead ?? 0);
     const cacheWrite = Number(usage.cacheWrite ?? 0);
-    const costUsd = Number((usage.cost as { total?: number } | undefined)?.total ?? 0);
+    const costUsd = Number(usage.cost?.total ?? 0);
     record.costUsd = Number((record.costUsd + costUsd).toFixed(6));
     record.tokens += input + output + cacheRead;
     record.inputTokens = (record.inputTokens ?? 0) + input;
@@ -8695,6 +8871,7 @@ export class SessionHost {
       await this.remove(run.id);
     }
     await this.#dropBackground(sessionId);
+    this.#costs.closeCopilot(record);
     this.#notifyRemoved(record, 'deleted');
     if (!record.archivedAt && !record.sideOf) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
@@ -8740,6 +8917,7 @@ export class SessionHost {
     }
     // Told while the totals and the Copilot conversation are still there: a feature module keeps the old spend if it counts it.
     await this.#dropBackground(sessionId);
+    this.#costs.closeCopilot(record);
     this.#notifyRemoved(record, 'cleared');
     // Drop the live runtime and its backend conversation, so the next message opens a new one on this same record.
     const live = this.#live.get(sessionId);
@@ -8798,6 +8976,8 @@ export class SessionHost {
     record.copilotRewound = false;
     record.contextTokens = 0;
     record.compactions = 0;
+    record.costsSince = nowIso();
+    record.costHint = null;
     record.costUsd = 0;
     record.credits = null;
     record.copilotCreditsBefore = undefined;
@@ -9475,6 +9655,7 @@ export class SessionHost {
       return delivery;
     };
     return {
+      ...(record.costReview ? { readCosts: (input) => this.#readCosts(record.costReview!, input) } : {}),
       ...this.#contributedTools(record),
       askParent: (() => {
         const parentId = record.parentId ?? record.launchedBy;
@@ -10320,20 +10501,20 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-interface UsageLike {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  totalTokens?: number;
-  cost?: { total?: number; input?: number; output?: number };
-}
+const instructionSizes = (parts: HarnessPart[]): Record<string, number> => {
+  const sizes: Record<string, number> = {};
+  for (const part of parts) sizes[part.name] = (sizes[part.name] ?? 0) + tokensOfText(part.text);
+  return sizes;
+};
+
+/** The repository's instruction files as the agent gets them. */
+const repoInstructionTokens = (cwd: string): number => tokensOfText(instructionFiles(cwd));
 
 /**
  * One PI model call's cost and tokens, as the provider reported them. A figure it did not send stays absent rather
  * than becoming a zero the thread would read as "this request was free".
  */
-function requestUsage(usage: UsageLike | undefined): RequestUsage | undefined {
+function requestUsage(usage: PiUsage | undefined): RequestUsage | undefined {
   if (!usage) return undefined;
   const cost = Number(usage.cost?.total);
   const input = Number(usage.input);

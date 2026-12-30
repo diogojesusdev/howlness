@@ -68,7 +68,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0096](0096-smart-compact-resets-only-when-it-pays.md) | Smart compact resets a context by its growth and the real cache expiry, trims old tool output inside PI turns, and carries decisions and working notes over; no summary call | Accepted | 2026-12-29 |
 | [0097](0097-skills-once-per-context-and-restored-after-it.md) | A skill is given once per model context; persistent and recently read skills come back word for word after a compaction or fresh context, also mid-turn | Accepted (CLI-only sentence superseded by ADR-0100) | 2026-12-29 |
 | [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
-| [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
+| [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Superseded in part by ADR-0115 | 2026-12-26 |
+| [0115](0115-record-every-model-call.md) | Record every model call in a ledger; workspace and app costs keep deleted sessions; only a cost review session reads it | Accepted | 2026-12-30 |
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
 | [0092](0092-copilot-fusion.md) | Default to Copilot Fusion High and pool ACP servers by tier | Accepted | 2026-12-29 |
 | [0093](0093-status-snapshots.md) | Chat status cards preserve the change report read for the reply | Accepted | 2026-12-29 |

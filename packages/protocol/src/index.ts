@@ -2933,6 +2933,8 @@ export type TimelineItem =
       durationMs?: number;
       /** Milliseconds the whole turn took, from the prompt starting to be processed to this turn's final reply. On the turn's final assistant item only. */
       turnMs?: number;
+      /** The user marked this answer as good (1) or bad (-1). */
+      rating?: 1 | -1;
       /** An agentic hook rewrote this answer: 	ext is what the user sees, this is what the agent wrote. */
       original?: string;
       /** The hooks that rewrote it, by name. */
@@ -3460,6 +3462,8 @@ export interface Settings {
   sessionTracker?: Partial<Record<BackendId, BackendSessionTracker>>;
   /** What the auto-approval classifier decided so far. Written by the engine, never by the Settings page. */
   autoApproveStats?: AutoApproveStats;
+  /** The quiet cost hint above the message box (docs/COST-METRICS.md). On unless false. */
+  costHints?: boolean;
 }
 
 /** One backend's auto-approval classifier: `auto` (or nothing) is the backend's fastest good model. */
@@ -4101,3 +4105,4 @@ export * from './orchestrationPatterns.js';
 export * from './checks.js';
 
 export type { DesktopHeadlessBridge, DesktopHeadlessProgress, HeadlessSendOptions } from './headless-desktop.js';
+export * from './costs.js';

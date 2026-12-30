@@ -7,6 +7,8 @@ import type { Scope } from '@howlness/protocol';
 import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest, SkillPersistentRequest } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind, messageQuote, quotePreview, readQuotes } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
+import { costPeriod, readCostReview } from './cost-query.js';
+import type { CostReview } from '@howlness/protocol';
 import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, DEV_BUILD, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
@@ -402,6 +404,28 @@ async function main(): Promise<void> {
       // A picker only offers what the backend allows; the whitelist editor needs the whole catalogue to tick in.
       if (url.searchParams.get('all') === '1') return { models: catalog };
       return { models: allowedCatalog(settings.get(), wanted, catalog) };
+    })
+    .get('/api/costs', ({ url }) => {
+      const query = costPeriod(url, settings.get().backend);
+      const workspace = url.searchParams.get('workspace');
+      if (workspace && !scopes.get(workspace)) throw new HttpError(404, 'scope not found');
+      const bucket = url.searchParams.get('bucket');
+      if (bucket !== 'hour' && bucket !== 'day' && bucket !== 'month') throw new HttpError(400, 'bucket must be hour, day or month');
+      return sessions.costs({ ...query, workspace, bucket });
+    })
+    .get('/api/costs/internals', ({ url }) => {
+      const { backend, from, to } = costPeriod(url, settings.get().backend);
+      return sessions.costInternals(backend, from, to);
+    })
+    .get('/api/sessions/:id/costs', ({ params }) => sessions.sessionCosts(params.id!))
+    .get('/api/sessions/:id/cost-hint', ({ params }) => ({ hint: sessions.costHint(params.id!) }))
+    .delete('/api/sessions/:id/cost-hint', ({ params }) => {
+      sessions.dismissCostHint(params.id!);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/rating', ({ params, body }) => {
+      const input = jsonBody<{ itemId?: string; value?: unknown }>(body);
+      return { item: sessions.rateReply(params.id!, String(input.itemId ?? ''), input.value) };
     })
     .get('/api/copilot/status', async () => copilot.status(true))
     // `scopeId` asks for one workspace's answer (its overrides on top of Configure); the Configure page leaves it out.
@@ -846,6 +870,8 @@ async function main(): Promise<void> {
         openspec?: { change?: string; stage?: string | null; subject?: string | null } | null;
         /** The session that proposed this one (a Next Steps button): it nests under that session as its launcher. */
         launchedBy?: unknown;
+        /** A cost review: what the session may read with `read_costs`. */
+        costReview?: Partial<CostReview> | null;
       }>(body);
       const quotes = readQuotes(input.quotes);
       if (!quotes) throw new HttpError(400, 'invalid quotes');
@@ -884,6 +910,7 @@ async function main(): Promise<void> {
         quotes,
         mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
         approvals: input.approvals ?? null,
+        ...(input.costReview ? { costReview: readCostReview(input.costReview, scope.id, settings.get().backend) } : {}),
         worktree: input.worktree === true,
         ...(scope.openspec && typeof input.openspec?.change === 'string' && input.openspec.change
           ? { openspec: { change: input.openspec.change, stage: typeof input.openspec.stage === 'string' ? input.openspec.stage : null, ...(typeof input.openspec.subject === 'string' ? { subject: input.openspec.subject } : {}) } }

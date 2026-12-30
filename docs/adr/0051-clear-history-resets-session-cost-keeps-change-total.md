@@ -1,6 +1,6 @@
 # ADR-0051: Delete history resets a session's own cost; an OpenSpec change keeps its total
 
-- **Status:** Accepted
+- **Status:** Superseded in part by ADR-0115 (the workspace total keeps deleted spend)
 - **Date:** 2026-12-26
 - **Sources:** user decision in conversation (2026-12-26): "when a session history is deleted, the visual credits count should also be reset. The exception is the openspec change-related sessions which should never get reset. even if I delete all sessions I still want to keep track of the total cost of the change. Howver if i delete history of change master session, I want the change master session visual cost to be reset", and the two choices confirming the conflict with ADR-0023; `apps/engine/src/sessions.ts` (`RemoveReason`, `RemoveListener`, `clearHistory`); `apps/engine/src/features/openspec/cost.ts` (`RemovedCosts`, `removedCostOf`); `apps/engine/src/features/openspec/index.ts`; `apps/desktop/src/lib/orchestration.ts` (`leadClearNote`), `store.svelte.ts` (`clearHistory`), `components/ChatView.svelte`, `components/ScopeRail.svelte`; supersedes ADR-0023 in part (its cost and token totals clause only)
 
