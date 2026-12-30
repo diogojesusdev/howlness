@@ -1,9 +1,9 @@
 # Cost metrics: designs
 
 Two variants per screen, for [the plan](COST-METRICS.md). They are drawn on the running app with its own styles; the figures are
-examples, except the sizes of howlness's own instructions, which are measured. **No variant has been picked yet.**
+examples, except the sizes of howlness's own instructions, which are measured. The user picked the variants on 2026-12-30.
 
-| Screen | Recommended | Why |
+| Screen | Picked | Why |
 |---|---|---|
 | Session cost breakdown | B | Links each cost to what you asked for |
 | Hint | A | Shown once at most, so it can be seen without being a nuisance |
@@ -11,6 +11,37 @@ examples, except the sizes of howlness's own instructions, which are measured. *
 | Whole app | B | Compare needs room; Overview keeps A's top half |
 | howlness internals | B | Shows what each part costs and what changed since the last version |
 | Review costs with AI | B | Uses the normal message box, with its model picker |
+
+## Time periods
+
+The user asked for periods that are easier to read and filter. This control replaces the "Last 30 days" menu in the pictures
+further down, on the workspace Cost view and on every tab of the app's Cost page.
+
+- **Day, Week, Month, Year**: the last 24 hours, 7 days, 30 days and 12 months. Month is the default. The arrows go back and forward.
+- **Drag across the chart** to pick any time span, or click one bar. The total, the comparison and the list follow at once.
+  **Zoom in** opens that span with finer bars; Back returns.
+- **Click the dates** to type exact ones.
+- **Grey marks** show the period before, and the line under the total says how much more or less it was.
+- **Point at a row** to see when that session, workspace or model spent its money.
+- The most expensive bar names what caused it.
+
+![A month](images/cost-metrics/time-month.png)
+
+**A span picked by dragging**
+
+![A picked time span](images/cost-metrics/time-select.png)
+
+**The last 24 hours, by hour**
+
+![Day](images/cost-metrics/time-day.png)
+
+**The last 12 months, on the whole app**
+
+![Year, whole app](images/cost-metrics/time-app.png)
+
+**Pointing at a row**
+
+![Row pointed at](images/cost-metrics/time-hover.png)
 
 ## 1. Session cost breakdown
 

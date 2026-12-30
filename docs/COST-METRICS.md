@@ -15,8 +15,8 @@ made cheaper. Agreed with the user on 2026-12-30. **Nothing here is built yet.**
 | C6 | Quality | An optional thumbs up or down per reply. No automatic scoring. |
 | C7 | Money | Dollars only, at ADR-0099's rate. Copilot credits stay credits in storage. |
 | C8 | Session view | A "Cost breakdown" tab in the side panel, next to Session artifacts. |
-
-**Still open:** which variant of each screen. The recommendation is in the designs document.
+| C9 | Variants | Session B, hint A, workspace B, app B, internals B, AI review B. |
+| C10 | Time periods | Day, Week, Month (default) and Year, always the time up to now. Any other span is picked by dragging on the chart or typing dates. One control for the workspace and app views. |
 
 ## 2. What the backends report
 
@@ -68,8 +68,9 @@ Each step lands on its own and is useful alone. Step 1 comes first because histo
 ### Step 2: summaries
 
 - Types in `packages/protocol` (needs a worktree made with `--install`).
-- `GET /api/costs?level=session|workspace|app&id=&days=&groupBy=`: totals, per turn, per day, by part, by tool, by
-  session, by setup. Summaries are cached per month file, so opening a page does not read everything again.
+- `GET /api/costs?level=session|workspace|app&id=&from=&to=&bucket=hour|day|month&groupBy=`: totals, per turn, per bar, by
+  part, by tool, by session, by setup, each with its share per bar so the page can follow a drag without asking again. The
+  period before comes with it. Bars follow the computer's own time zone, also over a clock change. Summaries are cached per month file, so opening a page does not read everything again.
 - **Done when:** a year of generated records (about 40,000 calls) answers in under 300 ms.
 
 ### Step 3: the session's Cost breakdown
@@ -85,6 +86,12 @@ Each step lands on its own and is useful alone. Step 1 comes first because histo
 - App: today's cost in the top bar becomes a button that opens the Cost page, with Overview, Compare and howlness internals.
 - Compare groups turns by model and effort, context limit, or Smart compact. It always shows the number of turns, greys out
   a setup with fewer than 10, and says that harder tasks often get the stronger model.
+
+- Time control (C10), one component in `lib/ui`: bars per hour up to 2 days, per day up to 2 months, per month beyond that.
+  A drag, a click and the arrow keys (Shift extends, Enter zooms in, Escape clears) all pick a span. The choice is kept while
+  the user moves between the tabs, and "Review costs with AI" starts with the same span.
+- Without a full period before, it says so instead of showing a misleading "more".
+- Recording starts with step 1, so Year fills up over time. The chart marks the day recording began.
 
 ### Step 5: hints
 
@@ -125,6 +132,7 @@ Each step lands on its own and is useful alone. Step 1 comes first because histo
 - Unit tests for the split, the summaries and each hint rule; integration tests for the ledger on both backends.
 - Only the mock model and the fake Copilot: tests never spend the user's credits.
 - Each screen at 1440 and 900 px wide, with no data, one turn and very long names.
+- The time control in every period, by mouse and by keyboard; the bars always add up to the total shown.
 - The user looks at the result in the desktop window.
 
 ## 6. Not in this plan
