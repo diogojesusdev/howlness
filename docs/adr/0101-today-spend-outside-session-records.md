@@ -1,6 +1,6 @@
 # ADR-0101: Keep today's spend outside session records
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0103
 - **Date:** 2026-12-30
 - **Sources:** The user's daily-spend request; ADR-0051; ADR-0099
 

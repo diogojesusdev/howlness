@@ -116,6 +116,7 @@ describe('Smart compact before a prompt', () => {
       };
       await r.send('Do more work.');
       await vi.waitFor(() => expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 }));
+      expect(r.host.todaySpendByBackend()).toEqual({ copilot: { usd: 0, credits: 3 } });
       r.host.summary(r.record);
       expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
       await vi.waitFor(() => expect(r.host.summary(r.record).state).toBe('idle'));
@@ -123,6 +124,7 @@ describe('Smart compact before a prompt', () => {
       expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
       await r.host.remove(r.record.id);
       expect(r.host.todaySpend()).toEqual({ usd: 0, credits: 3 });
+      expect(r.host.todaySpendByBackend()).toEqual({ copilot: { usd: 0, credits: 3 } });
     } finally {
       await r.host.dispose();
       readCredits.mockRestore();

@@ -1,4 +1,4 @@
-import type { CopilotQuota } from '@howlness/protocol';
+import type { BackendId, CopilotQuota } from '@howlness/protocol';
 
 export type QuotaTone = 'ok' | 'warn' | 'danger';
 
@@ -25,8 +25,8 @@ export function quotaResetDate(value: string | null | undefined): string | null 
 }
 
 /**
- * What the top bar shows beside the backend for the account's monthly Copilot quota, as the share already used, or null when nothing
- * should show: no figure yet, or an unlimited plan (there is nothing to watch).
+ * What the top bar shows beside Copilot for the account's monthly quota, as the share already used, or null when
+ * nothing should show: no figure yet, or an unlimited plan (there is nothing to watch).
  */
 export function quotaMeter(quota: CopilotQuota | null | undefined): QuotaMeter | null {
   if (!quota || quota.unlimited || quota.percentLeft === null || !Number.isFinite(quota.percentLeft)) return null;
@@ -39,4 +39,12 @@ export function quotaMeter(quota: CopilotQuota | null | undefined): QuotaMeter |
   const reset = quotaResetDate(quota.resetsAt);
   if (reset) lines.push(`Resets ${reset}`);
   return { percent, tone, title: lines.join('. ') };
+}
+
+/**
+ * The Copilot quota the top bar shows: only while Copilot is the active backend, since the figure belongs to
+ * Copilot and would otherwise read as the active backend's own usage.
+ */
+export function activeQuotaMeter(backend: BackendId, quota: CopilotQuota | null | undefined): QuotaMeter | null {
+  return backend === 'copilot' ? quotaMeter(quota) : null;
 }

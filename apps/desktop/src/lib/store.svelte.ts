@@ -1211,7 +1211,10 @@ export class Store {
         return;
       }
       case 'today-spend': {
-        if (this.app) this.app.todaySpend = event.spend;
+        if (this.app) {
+          this.app.todaySpend = event.spend;
+          this.app.todaySpendByBackend = event.byBackend ?? {};
+        }
         return;
       }
       case 'message.user': {

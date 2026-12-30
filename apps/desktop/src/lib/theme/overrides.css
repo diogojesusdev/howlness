@@ -513,6 +513,8 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 @media (max-width: 1200px) {
   .hl-top .hl-key { display: none; }
   .hl-top .ws-btn-small { padding-inline: 7px; }
+  /* The cost stays; its hourly rate is the first thing to go before the bar runs out of room. */
+  .hl-top .hl-top-rate { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Narrower still, the buttons on the right are their icons: the words stay for a screen reader, and nothing is cut off. */

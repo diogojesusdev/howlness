@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CopilotQuota } from '@howlness/protocol';
-import { quotaMeter, quotaResetDate } from './copilotQuota';
+import { activeQuotaMeter, quotaMeter, quotaResetDate } from './copilotQuota';
 
 const quota = (patch: Partial<CopilotQuota> = {}): CopilotQuota => ({
   percentLeft: 73, unlimited: false, used: 40_500, total: 150_000, resetsAt: '2027-01-01', fetchedAt: '2026-12-16T11:00:00Z', ...patch,
@@ -32,6 +32,16 @@ describe('quotaMeter', () => {
 
   it('leaves out what GitHub did not say', () => {
     expect(quotaMeter(quota({ used: null, total: null, resetsAt: null }))?.title).toBe('Copilot plan this month: 27% used');
+  });
+});
+
+describe('activeQuotaMeter', () => {
+  it('shows the quota on Copilot only, not on another backend', () => {
+    expect(activeQuotaMeter('copilot', quota())).toEqual(quotaMeter(quota()));
+    expect(activeQuotaMeter('deepseek', quota())).toBeNull();
+    expect(activeQuotaMeter('openrouter', quota())).toBeNull();
+    expect(activeQuotaMeter('copilot', null)).toBeNull();
+    expect(activeQuotaMeter('copilot', quota({ unlimited: true, percentLeft: null }))).toBeNull();
   });
 });
 

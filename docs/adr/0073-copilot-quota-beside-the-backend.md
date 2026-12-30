@@ -1,6 +1,6 @@
 # ADR-0073: The Copilot plan's usage is a short figure beside the backend indicator
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0103
 - **Date:** 2026-12-28
 - **Sources:** the user's request in the session of 2026-12-28 ("the copilot budget usage information occupies too much
   space in text, could we make that info more compact and near the copilot backend indicator on the top left?");

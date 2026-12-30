@@ -17,8 +17,8 @@ import ShortcutsDialog from './ShortcutsDialog.svelte';
 import { releases } from '../releases.svelte';
 import FeedbackDialog from './FeedbackDialog.svelte';
 import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
-import { quotaMeter } from '../copilotQuota';
-import { fmtSpent } from '../format';
+import { activeQuotaMeter } from '../copilotQuota';
+import { todaySpendView } from '../todaySpend';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -42,12 +42,19 @@ $effect(() => {
 $effect(() => {
   if (store.app?.devBuild) void releases.ensureLatest();
 });
+// The burn rate falls as the day goes on even when no more spend arrives, so refresh its window once a minute.
+let now = $state(new Date());
+$effect(() => {
+  const timer = setInterval(() => (now = new Date()), 60_000);
+  return () => clearInterval(timer);
+});
 const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
 const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
-/** The Copilot account's monthly quota, on every page: the engine has a figure only while the Copilot CLI is signed in. */
-const quota = $derived(quotaMeter(store.app?.copilotQuota));
-const todaySpendLabel = $derived(fmtSpent(store.app?.todaySpend));
+/** The Copilot account's monthly quota, only while Copilot is the active backend: the engine has a figure only while the Copilot CLI is signed in. */
+const quota = $derived(activeQuotaMeter(backend, store.app?.copilotQuota));
+/** Today's spend and average hourly rate for the active backend only, with the exact figures in its tooltip. */
+const todaySpend = $derived(todaySpendView(backend, store.app?.todaySpendByBackend, now));
 const copilotWarning = $derived(!copilot?.installed
   ? 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.'
   : copilot.signedIn ? '' : 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.');
@@ -63,19 +70,15 @@ const copilotWarning = $derived(!copilot?.installed
           <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
             <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
           </span>
-          <!-- The Copilot plan's share used, beside the backend: the words and the exact figures are in its tooltip. -->
+          <!-- The Copilot plan's share used, only while Copilot is the active backend: exact figures are in its tooltip. -->
           {#if quota}
-            <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title} role="img" aria-label={quota.title}>{#if backend !== 'copilot'}<Icon name="copilot" size={11} />{/if}<span>({quota.percent}%<span class="hl-top-word">&nbsp;used</span>)</span></span>
+            <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title} role="img" aria-label={quota.title}><span>({quota.percent}%<span class="hl-top-word">&nbsp;used</span>)</span></span>
+          {/if}
+          {#if todaySpend}
+            <span class="hl-today-spend" data-tip={todaySpend.title} role="img" aria-label={todaySpend.ariaLabel}
+            >{todaySpend.today}<span class="hl-top-word hl-top-rate">&nbsp;· {todaySpend.rate}</span></span>
           {/if}
         </span>
-        {#if todaySpendLabel}
-          <span
-            class="hl-today-spend"
-            data-tip="Recorded across all sessions since midnight. On the first day, only spend after tracking starts is included."
-            role="img"
-            aria-label={`Recorded across all sessions since midnight: ${todaySpendLabel} today. On the first day, only spend after tracking starts is included.`}
-          >{todaySpendLabel} today</span>
-        {/if}
       </span>
     </div>
     <nav class="hl-tabs" aria-label="Sections">

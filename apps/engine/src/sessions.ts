@@ -41,6 +41,7 @@ import type {
   SessionMetrics,
   SessionMode,
   ReviewCost,
+  SpendByBackend,
   ArtifactContent,
   RepoArtifact,
   SessionPlan,
@@ -1069,6 +1070,13 @@ export class SessionHost {
     this.#attachments = options.attachments;
     this.#secrets = options.secrets;
     this.#ui = options.ui;
+    // A daily total saved before per-backend totals existed has no backend of its own: it stays with the backend
+    // that is active now rather than disappearing from the top bar on the first run after the update.
+    try {
+      this.#dailySpend.adoptLegacy(this.#settings.get().backend);
+    } catch (error) {
+      console.error(`[daily-spend] could not attribute today's earlier total: ${error instanceof Error ? error.message : String(error)}`);
+    }
     this.#load();
     this.#background = new BackgroundCommands({
       run: runBackgroundShell,
@@ -1132,6 +1140,10 @@ export class SessionHost {
     return this.#dailySpend.today();
   }
 
+  todaySpendByBackend(): SpendByBackend {
+    return this.#dailySpend.todayByBackend();
+  }
+
   #scheduleDailySpendRollover(): void {
     if (this.#disposed) return;
     const now = new Date();
@@ -1144,13 +1156,23 @@ export class SessionHost {
   }
 
   #publishTodaySpend(): void {
-    this.#hub.publish({ type: 'today-spend', sessionId: '', spend: this.#dailySpend.today() });
+    this.#hub.publish({
+      type: 'today-spend',
+      sessionId: '',
+      spend: this.#dailySpend.today(),
+      byBackend: this.#dailySpend.todayByBackend(),
+    });
   }
 
-  #recordDailySpend(spend: ReviewCost): boolean {
+  #recordDailySpend(spend: ReviewCost, backend: BackendId): boolean {
     try {
-      const today = this.#dailySpend.add(spend);
-      this.#hub.publish({ type: 'today-spend', sessionId: '', spend: today });
+      const today = this.#dailySpend.add(spend, backend);
+      this.#hub.publish({
+        type: 'today-spend',
+        sessionId: '',
+        spend: today,
+        byBackend: this.#dailySpend.todayByBackend(),
+      });
       this.#dailySpendWriteFailed = false;
       return true;
     } catch (error) {
@@ -1862,7 +1884,7 @@ export class SessionHost {
       }
       const model = withContextLimit(this.#models.find(target.ref), Math.max(8_000, hook.contextLimit));
       const answer = await this.#models.completeText(model, { system, prompt, signal });
-      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
       return { text: answer.text, costUsd: answer.costUsd, model: target.ref, contextWindow: (model as { contextWindow?: number }).contextWindow };
     }
     const parent = event.session ? this.#records.get(event.session.id) ?? null : null;
@@ -2067,7 +2089,7 @@ export class SessionHost {
   ): Promise<{ text: string; costUsd: number }> {
     if (isPiBackend(target.backend)) {
       const answer = await this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
-      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, target.backend);
       return answer;
     }
     const scope = this.#scopes.get(record.scopeId) ?? null;
@@ -2182,7 +2204,7 @@ export class SessionHost {
     const credits = readSessionCredits(record.copilotSessionId);
     if (credits == null) return;
     const seen = this.#dailyCreditsSeen.get(record.copilotSessionId);
-    if (seen != null && credits > seen && this.#recordDailySpend({ usd: 0, credits: credits - seen })) {
+    if (seen != null && credits > seen && this.#recordDailySpend({ usd: 0, credits: credits - seen }, 'copilot')) {
       this.#dailyCreditsSeen.set(record.copilotSessionId, credits);
     }
     record.credits = Math.round(((record.copilotCreditsBefore ?? 0) + credits) * 1000) / 1000;
@@ -3960,7 +3982,7 @@ export class SessionHost {
         prompt: handoffMaterial(source),
         signal: controller.signal,
       });
-      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd });
+      if (answer.costUsd > 0) this.#recordDailySpend({ usd: answer.costUsd }, backendOfModel(ref));
       return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null };
     } catch (error) {
       const provider = backendOfModel(ref) === 'deepseek' ? 'deepseek' : 'openrouter';
@@ -7642,7 +7664,7 @@ export class SessionHost {
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + cacheWrite;
     record.updatedAt = nowIso();
     this.#save();
-    if (Number.isFinite(costUsd) && costUsd > 0) this.#recordDailySpend({ usd: costUsd });
+    if (Number.isFinite(costUsd) && costUsd > 0) this.#recordDailySpend({ usd: costUsd }, record.backend ?? 'openrouter');
     this.#hub.publish({
       type: 'usage',
       sessionId: record.id,

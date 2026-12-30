@@ -46,7 +46,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0005](0005-pi-pinned-and-isolated.md) | PI runs in-process, pinned exactly and isolated in `apps/engine/src/pi` (lazy imports) | Accepted | 2026-12-08 (updated 2026-12-12) |
 | [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted (cost display superseded by ADR-0099) | 2026-12-08 (DeepSeek 2026-12-17) |
 | [0099](0099-copilot-cost-in-dollars.md) | Show Copilot spending in dollars at one cent per credit | Accepted | 2026-12-30 |
-| [0101](0101-today-spend-outside-session-records.md) | Keep today's spend outside session records | Accepted | 2026-12-30 |
+| [0101](0101-today-spend-outside-session-records.md) | Keep today's spend outside session records | Superseded by ADR-0103 | 2026-12-30 |
 | [0007](0007-no-read-only-review-scope.md) | No read-only reviewer scope: review sessions run like any other | Accepted | 2026-12-15 |
 | [0008](0008-no-workspace-scratch-scope.md) | Sessions with no workspace run in an internal scratch scope shown as their own section | Accepted | 2026-12-13 |
 | [0015](0015-orchestration-patterns.md) | Teach seven orchestration patterns from one catalog; agents choose and announce them, native executors come later | Accepted | 2026-12-19 |
@@ -128,7 +128,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0082](0082-branch-picker-is-the-only-change-switch.md) | In an OpenSpec workspace the branch picker is the only way to switch the active change | Accepted (superseded in part by ADR-0098) | 2026-12-29 |
 | [0098](0098-no-all-changes-tab.md) | The side panel has no All changes tab; an OpenSpec workspace opens on OpenSpec Overview | Accepted | 2026-12-29 |
 | [0055](0055-copilot-quota-in-the-top-bar.md) | The Copilot plan's monthly usage shows in the top bar, as the share used | Superseded by ADR-0073 | 2026-12-28 |
-| [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Accepted | 2026-12-28 |
+| [0073](0073-copilot-quota-beside-the-backend.md) | The Copilot plan's usage is a short figure beside the backend indicator | Superseded by ADR-0103 | 2026-12-28 |
+| [0103](0103-per-backend-today-spend-and-rate.md) | Today's spend, hourly rate and Copilot quota show for the active backend only, on a per-backend daily ledger | Accepted | 2026-12-30 |
 | [0091](0091-quotes-in-one-strip-with-notes.md) | Every quote, from any surface, goes to one strip above the composer with its own optional note; a message can be quotes and notes only | Accepted | 2026-12-29 |
 
 ### Distribution & release

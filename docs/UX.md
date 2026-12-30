@@ -209,6 +209,10 @@ the thing being read get emphasis.
   (`--titlebar-h`), reserves the caption buttons' corner from `titlebar-area-*` so no control sits under them, and every
   tab, button, chip and link in it remains clickable (controls opt out of the drag region, the bar's background does
   not).
+- **The top bar's figures describe the active backend only.** Under the app name, today's spend (`$X today`) and its
+  average hourly rate (`$Y/hour`, over the day elapsed so far with one hour as the shortest window) follow the active
+  backend and hide when it has spent nothing today; in a narrow bar the rate goes before the cost. The Copilot plan's
+  `(N% used)` shows only while Copilot is the active backend. The exact figures are in the tooltips (ADR-0103).
 - **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (
   counts) before anything wraps or clips. Popovers and menus stay inside the window.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can

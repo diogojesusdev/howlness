@@ -27,18 +27,22 @@ describe('engine and chat flows (mock provider)', () => {
   });
 
   it('streams an answer with usage and cost', async () => {
-    const before = await harness.api<{ todaySpend: { usd: number } }>('GET', '/api/state');
+    type SpendState = { todaySpend: { usd: number }; todaySpendByBackend?: Record<string, { usd: number }> };
+    const before = await harness.api<SpendState>('GET', '/api/state');
     const session = await createSession('Say hello in the mock provider.');
+    const backend = session.backend ?? 'openrouter';
     const assistant = await waitForAssistant(session.id);
     expect(assistant.text).toContain('mock provider');
     const data = await chat(session.id);
     expect(data.metrics.costUsd).toBeGreaterThan(0);
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
     const state = await harness.waitFor(async () => {
-      const current = await harness.api<{ todaySpend: { usd: number } }>('GET', '/api/state');
+      const current = await harness.api<SpendState>('GET', '/api/state');
       return current.todaySpend.usd > before.todaySpend.usd ? current : null;
     });
     expect(state.todaySpend.usd - before.todaySpend.usd).toBeCloseTo(data.metrics.costUsd, 6);
+    const backendUsd = (spent: SpendState): number => spent.todaySpendByBackend?.[backend]?.usd ?? 0;
+    expect(backendUsd(state) - backendUsd(before)).toBeCloseTo(data.metrics.costUsd, 6);
   }, 60_000);
 
   it('publishes the session\'s context window with every usage, so the chat keeps its bar', async () => {
@@ -59,6 +63,7 @@ describe('engine and chat flows (mock provider)', () => {
       await harness.waitFor(async () => contexts()[0] ?? null);
       const spend = await harness.waitFor(async () => events.find((event): event is Extract<EngineEvent, { type: 'today-spend' }> => event.type === 'today-spend') ?? null);
       expect(spend.spend.usd).toBeGreaterThan(0);
+      expect(spend.byBackend?.[session.backend ?? 'openrouter']?.usd).toBeGreaterThan(0);
       // A PI usage record knows the tokens used but not the window: publishing null there took the window away from
       // the chat, which draws its "Context N%" bar from it, so the bar vanished after the first answer.
       for (const event of contexts()) {
